@@ -116,6 +116,25 @@ function stepIn(raw) {
   return null;
 }
 
+// The steps in a worker's answer: its tool calls, each as { tool, its
+// arguments } (thought among them), from an answer with tools called
+// natively ({ content, tool_calls }); or the one step of an older answer,
+// written out in JSON. [] when it took none.
+function stepsIn(raw) {
+  const v = stepIn(raw);
+  if (!v) return [];
+  if (!Array.isArray(v.tool_calls)) return v.tool ? [v] : [];
+  return v.tool_calls.map((c) => {
+    let args = c.function?.arguments;
+    try {
+      if (typeof args === 'string') args = JSON.parse(args);
+    } catch {
+      args = null;
+    }
+    return { ...(args && typeof args === 'object' ? args : {}), tool: c.function?.name ?? '?' };
+  });
+}
+
 // The workers' run logs: a list, one worker's or everyone's, and the run
 // picked, step by step, fetched again every few seconds while it goes on.
 function runsPanel({ h, ago, time, opened }) {
@@ -208,9 +227,10 @@ function runsPanel({ h, ago, time, opened }) {
       if (e.type === 'start') {
         cards.push(...e.messages.map((m, j) => fold(key(`m${j}`), `${m.role === 'system' ? 'System prompt' : 'First message'} (${num.format(m.content.length)} characters)`, text(m.content))));
       } else if (e.type === 'call') {
-        const step = stepIn(e.raw);
+        const steps = stepsIn(e.raw);
         const u = e.usage;
-        const what = step?.tool ? [h('b', {}, step.tool), step.path || step.query ? h('code', {}, ` ${step.path || ''}${step.query ? ` “${step.query}”` : ''}${step.from ? ` ${step.from}-${step.to ?? ''}` : ''}`) : ''] : s.kind === 'task' ? h('b', {}, 'no step') : h('b', {}, 'answer');
+        const one = (step) => [h('b', {}, step.tool), step.path || step.query ? h('code', {}, ` ${step.path || ''}${step.query ? ` “${step.query}”` : ''}${step.from ? ` ${step.from}-${step.to ?? ''}` : ''}`) : ''];
+        const what = steps.length ? steps.flatMap((step, k) => [k ? ' · ' : '', ...one(step)]) : s.kind === 'task' ? h('b', {}, 'no step') : h('b', {}, 'answer');
         card = h(
           'article',
           { class: `run-call${e.error ? ' failed' : ''}`, 'data-step': e.step || null },
@@ -224,7 +244,7 @@ function runsPanel({ h, ago, time, opened }) {
             h('span', { class: 'muted' }, ` · ${time.format(e.at)} · ${took(e.ms)}${u ? ` · ${num.format(u.prompt ?? 0)} in (${num.format(u.cached ?? 0)} cached) · ${num.format(u.completion ?? 0)} out (${num.format(u.reasoning ?? 0)} thinking)` : ''} · stop: ${e.finish || '?'}`),
           ),
           e.error ? h('div', { class: 'run-error' }, e.error) : null,
-          step?.thought ? h('div', { class: 'run-thought' }, step.thought) : null,
+          ...steps.filter((t) => t.thought).map((t) => h('div', { class: 'run-thought' }, String(t.thought))),
           e.reasoning ? fold(key(`r${i}`), `Its thinking (${num.format(e.reasoning.length)} characters)`, text(e.reasoning)) : null,
           fold(key(`a${i}`), e.raw ? `Its answer as it came (${num.format(e.raw.length)} characters)` : 'Its answer: empty', text(e.raw || '(nothing)')),
         );

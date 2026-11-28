@@ -19,7 +19,7 @@ import { PROTOCOL } from '../public/js/shared/room.js';
 import { placeTemplate } from '../public/js/shared/stamps.js';
 import { World } from '../public/js/shared/world.js';
 import { adminHandler } from '../server/admin.js';
-import { Agent, inside, layoutOf, STEP_SCHEMA } from '../server/ctb-agent.js';
+import { Agent, inside, layoutOf, TOOLS } from '../server/ctb-agent.js';
 import { LABELS, repoOf } from '../server/ctb-github.js';
 import { deskSpots, GROUNDS, GUIDE, ISLAND_NAME, Office, OFFICE_VERSION, officeCells, workerName } from '../server/ctb-office.js';
 import { RUNS_DIR, Runs, transcript } from '../server/ctb-runs.js';
@@ -57,9 +57,20 @@ async function project() {
   return { dir, origin, repo };
 }
 
+// A step as llm.act answers it, the tool called natively: a step ({ thought,
+// tool, …its arguments, or bad: arguments that are not JSON }), several at
+// once as a list, or words with no tool (content, or a handoff's summary).
+function answerOf(next, n) {
+  const steps = Array.isArray(next) ? next : [next];
+  if (!steps[0]?.tool) return { content: String(next?.content ?? next?.summary ?? ''), reasoning: '', calls: [] };
+  return { content: '', reasoning: `thinking ${n}`, calls: steps.map(({ tool, bad, ...args }, k) => ({ id: `call_${n}_${k}`, name: tool, args: bad === undefined ? args : null, ...(bad === undefined ? {} : { bad }) })) };
+}
+
 // A model that takes its steps from a list, then gives up; it remembers what it was sent.
 function scripted(steps) {
   const sent = [];
+  const pick = (messages) => (typeof steps === 'function' ? steps(messages) : steps.shift());
+  const spent = (trace) => trace && (trace.usage = [{ name: 'Z.ai', model: 'stand-in', promptTokens: 10, tokens: 5 }]);
   return {
     model: 'stand-in',
     sent,
@@ -67,9 +78,13 @@ function scripted(steps) {
     models: async () => ['stand-in', 'other'],
     chat: async (messages, schema, trace) => {
       sent.push({ messages: structuredClone(messages), schema });
-      if (trace) trace.usage = [{ name: 'Z.ai', model: 'stand-in', promptTokens: 10, tokens: 5 }];
-      const next = typeof steps === 'function' ? steps(messages) : steps.shift();
-      return next ?? { thought: 'out of ideas', tool: 'give_up', summary: 'nothing left to try' };
+      spent(trace);
+      return pick(messages) ?? { thought: 'out of ideas', tool: 'give_up', summary: 'nothing left to try' };
+    },
+    act: async (messages, tools, trace) => {
+      sent.push({ messages: structuredClone(messages), tools });
+      spent(trace);
+      return answerOf((await pick(messages)) ?? { thought: 'out of ideas', tool: 'give_up', summary: 'nothing left to try' }, sent.length);
     },
   };
 }
@@ -156,12 +171,21 @@ test('the agent works only inside its worktree: reading, searching, editing and 
   assert.deepEqual(result.changed, ['add.js']);
   assert.equal(await readFile(join(repo, 'add.js'), 'utf8'), 'export const add = (a, b) => a + b;\n');
   assert.equal(usage.length, 12, 'every answer counted');
-  const results = llm.sent.at(-1).messages.filter((m) => m.role === 'user').map((m) => m.content);
+  const last = llm.sent.at(-1).messages;
+  const results = last.filter((m) => m.role === 'tool').map((m) => m.content);
   assert.match(llm.sent[0].messages[0].content, /You are Ada, a software engineer at CTB/);
   assert.match(llm.sent[0].messages[0].content, /add\.js {3}adds/, 'the README’s layout');
   assert.match(llm.sent[0].messages[1].content, /issue #7: add subtracts\n\nFix it\./);
-  assert.deepEqual(llm.sent[0].schema, STEP_SCHEMA);
-  assert.ok(llm.sent.every((s) => s.messages.every((m) => Object.keys(m).sort().join() === 'content,role')), 'only role and content go to the model');
+  assert.deepEqual(llm.sent[0].tools.map((t) => t.function.name), TOOLS, 'the tools, called natively');
+  assert.ok(llm.sent[0].tools.every((t) => t.function.parameters.required[0] === 'thought'), 'each asks why first');
+  // Each answer goes back with its call and its thinking, each result naming
+  // the call it answers, and none of the agent's own bookkeeping.
+  const answers = last.filter((m) => m.role === 'assistant');
+  assert.equal(answers.length, 11);
+  assert.ok(answers.every((m, k) => m.tool_calls.length === 1 && m.reasoning_content === `thinking ${k + 1}`));
+  assert.deepEqual(last.filter((m) => m.role === 'tool').map((m) => m.tool_call_id), answers.map((m) => m.tool_calls[0].id));
+  assert.deepEqual(JSON.parse(answers[3].tool_calls[0].function.arguments), { thought: 'read it', path: 'add.js', from: 1, to: 5 });
+  assert.ok(last.every((m) => !('result' in m) && !('cut' in m) && !('calls' in m)));
   assert.ok(results.some((r) => /^Result of read:\nError: \.\.\/secret\.txt is not a path inside/.test(r)));
   assert.ok(results.some((r) => /add\.js:1:export const add/.test(r)), 'search found it');
   assert.ok(results.some((r) => /You have changed nothing yet/.test(r)));
@@ -187,7 +211,7 @@ test('the agent keeps what it read in view, says so when asked again, and is pus
   const agent = new Agent({ llm, root: repo, name: 'Ada', task, maxSteps: 30 });
   const result = await agent.run();
   assert.equal(result.ok, false);
-  const results = agent.messages.filter((m) => m.role === 'user' && m.result).map((m) => m.content);
+  const results = agent.messages.filter((m) => m.result).map((m) => m.content);
   assert.match(results[0], /export const add/, 'kept whole past ten newer results');
   assert.match(results[0], /\(Step 1 of 30\.\)$/);
   assert.match(results[10], /\(Step 11 of 30\.\)$/);
@@ -199,10 +223,151 @@ test('the agent keeps what it read in view, says so when asked again, and is pus
   // Still only looking past most of its steps: refused, and told to finish near the end.
   const idle = new Agent({ llm: scripted(Array.from({ length: 8 }, () => ({ thought: 'look', tool: 'list', path: '' }))), root: repo, name: 'Ada', task, maxSteps: 10 });
   await idle.run();
-  const said = idle.messages.filter((m) => m.role === 'user' && m.result).map((m) => m.content);
+  const said = idle.messages.filter((m) => m.result).map((m) => m.content);
   assert.match(said[5], /^Result of list:\nREADME\.md/);
   assert.match(said[6], /^Result of list:\nNo more looking around until you have changed something/);
   assert.match(said[6], /Step 7 of 10: 3 left\. Finish with done if the change is whole and its tests pass; if not, use them on it: what you have changed is kept/);
+});
+
+test('the agent takes several tools in one answer, each result answering its own call, and asks again when it calls none', async () => {
+  const { repo } = await project();
+  const llm = scripted([
+    [
+      { thought: 'read it', tool: 'read', path: 'add.js' },
+      { thought: 'and its test', tool: 'read', path: 'test/add.test.js' },
+    ],
+    { content: 'I will fix add.' },
+    [
+      { thought: 'fix', tool: 'edit', path: 'add.js', old: 'a - b', new: 'a + b' },
+      { thought: 'test', tool: 'test', path: 'test/add.test.js' },
+      { thought: 'done', tool: 'done', title: 'Make add add', summary: 'Fixed.' },
+      { thought: 'one more look', tool: 'list', path: '' },
+    ],
+  ]);
+  const steps = [];
+  const agent = new Agent({ llm, root: repo, name: 'Ada', task: { number: 7, title: 'add subtracts', body: 'Fix it.' }, onStep: (s, n) => steps.push(`${n} ${s.tool} ${s.thought}`) });
+  const result = await agent.run();
+  assert.equal(result.ok, true);
+  assert.equal(result.steps, 3, 'an answer is one step, however many tools it calls');
+  assert.deepEqual(steps, ['1 read read it', '1 read and its test', '3 edit fix', '3 test test', '3 done done'], 'nothing after done');
+  const sent = agent.sent();
+  assert.deepEqual(sent.slice(2).map((m) => m.role), ['assistant', 'tool', 'tool', 'assistant', 'user', 'assistant', 'tool', 'tool', 'tool', 'tool']);
+  assert.deepEqual(sent.filter((m) => m.role === 'tool').map((m) => m.tool_call_id), ['call_1_0', 'call_1_1', 'call_3_0', 'call_3_1', 'call_3_2', 'call_3_3']);
+  assert.match(sent[3].content, /^Result of read:\nadd\.js \(lines 1-2 of 2\)\n1\texport const add/);
+  assert.doesNotMatch(sent[3].content, /\(Step 1 of 100\.\)/, 'the step is told once, after the last result');
+  assert.match(sent[4].content, /^Result of read:\ntest\/add\.test\.js[\s\S]*\(Step 1 of 100\.\)$/);
+  assert.equal(sent[5].content, 'I will fix add.');
+  assert.equal(sent[5].tool_calls, undefined);
+  assert.match(sent[6].content, /^That is no step: take the next one by calling a tool\.\n\(Step 2 of 100\.\)$/);
+  assert.match(sent[8].content, /^Result of edit:\nEdited add\.js at line 1\.$/);
+  assert.match(sent[9].content, /^Result of test:\nPASSED/);
+  assert.equal(sent[10].content, 'Finished: all the unit tests are run now.');
+  assert.match(sent[11].content, /^Not done: you finished with an earlier call in this answer\.\n\(Step 3 of 100\.\)$/);
+});
+
+test('the agent says at once when a file will not load, refuses arguments that are not JSON, searches by pattern, and reads long lines in parts', async () => {
+  const { repo } = await project();
+  await writeFile(join(repo, 'long.txt'), `${'a'.repeat(30000)}\n${'b'.repeat(30000)}\n${'c'.repeat(50000)}\n`);
+  const llm = scripted([
+    { thought: 'break it', tool: 'edit', path: 'add.js', old: '(a, b) => a - b', new: "() => 'King's'" },
+    { thought: 'mend it', tool: 'edit', path: 'add.js', old: "() => 'King's'", new: '(a, b) => a + b' },
+    { thought: 'settings', tool: 'write', path: 'conf.json', content: '{"a": 1,}' },
+    { thought: 'half a call', tool: 'read', bad: '{"path": "add.js"' },
+    { thought: 'pattern', tool: 'search', query: 'a\\s*\\+\\s*b', regex: true },
+    { thought: 'any case', tool: 'search', query: 'EXPORT CONST', ignore_case: true },
+    { thought: 'exactly', tool: 'search', query: 'a\\s*\\+' },
+    { thought: 'bad pattern', tool: 'search', query: '(', regex: true },
+    { thought: 'long', tool: 'read', path: 'long.txt' },
+    { thought: 'on', tool: 'read', path: 'long.txt', from: 2 },
+    { thought: 'longest', tool: 'read', path: 'long.txt', from: 3 },
+    { thought: 'past the end', tool: 'read', path: 'long.txt', from: 9 },
+  ]);
+  const agent = new Agent({ llm, root: repo, name: 'Ada', task: { number: 7, title: 'add subtracts', body: 'Fix it.' } });
+  await agent.run();
+  const results = agent.messages.filter((m) => m.role === 'tool').map((m) => m.content);
+  assert.match(results[0], /^Result of edit:\nEdited add\.js at line 1\.\nIt has a syntax error now, which keeps it from loading at all; fix it:\nadd\.js:1\n[\s\S]*SyntaxError/);
+  assert.doesNotMatch(results[0], /\n\s+at |Node\.js v/, 'the error, not the stack');
+  assert.match(results[1], /^Result of edit:\nEdited add\.js at line 1\.\n\(Step 2/, 'mended');
+  assert.match(results[2], /^Result of write:\nWrote conf\.json \(1 lines\)\.\nIt is not JSON a program can read now; fix it: /);
+  assert.match(results[3], /^Error: the arguments were not one JSON object, so nothing was done\. Call read again with them as one\./);
+  assert.match(results[4], /^Result of search:\nadd\.js:1:export const add = \(a, b\) => a \+ b;/);
+  assert.match(results[5], /add\.js:1:export const add/);
+  assert.match(results[6], /^Result of search:\nNo matches\. The query has a backslash and was looked for exactly as written: give regex true/, 'exact text unless asked for a pattern');
+  assert.match(results[7], /^Result of search:\nError: /);
+  assert.match(results[8], /^Result of read:\nlong\.txt \(lines 1-1 of 4; the rest did not fit, so read on from line 2\)\n1\ta{30000}\n/);
+  assert.match(results[9], /^Result of read:\nlong\.txt \(lines 2-2 of 4; the rest did not fit, so read on from line 3\)\n2\tb{30000}\n/);
+  assert.match(results[10], /^Result of read:\nlong\.txt \(lines 3-3 of 4; the rest did not fit, so read on from line 4\)\n3\tc{39998} … \(10002 more characters of this line cut\)/);
+  assert.match(results[11], /^Result of read:\nError: long\.txt has 4 lines\./);
+});
+
+test('the agent runs tests by name, the end-to-end ones only so, and says when a name matches none', async () => {
+  const { repo } = await project();
+  const llm = scripted([
+    { thought: 'fix', tool: 'edit', path: 'add.js', old: 'a - b', new: 'a + b' },
+    { thought: 'by name', tool: 'test', path: 'test/add.test.js', name: 'adds' },
+    { thought: 'a name that is not there', tool: 'test', path: 'test/add.test.js', name: 'subtracts (a.b)' },
+    { thought: 'all of them', tool: 'test', path: 'test/e2e.test.js' },
+  ]);
+  const agent = new Agent({ llm, root: repo, name: 'Ada', task: { number: 7, title: 'add subtracts', body: 'Fix it.' } });
+  await agent.run();
+  const results = agent.messages.filter((m) => m.role === 'tool').map((m) => m.content);
+  assert.match(results[1], /^Result of test:\nPASSED \(exit 0\)\n[\s\S]*✔ adds/);
+  assert.match(results[2], /^Result of test:\nNo test has “subtracts \(a\.b\)” in its title, so none ran\. FAILED \(exit 0\)/);
+  assert.match(results[3], /^Result of test:\nError: test\/e2e\.test\.js is far too long to run whole: give name, part of the titles of the tests to run\./);
+});
+
+test('a run cut off comes back as it was: the calls of one answer together, its words and the tests failing between, and older logs too', async () => {
+  const { repo } = await project();
+  const agent = new Agent({ llm: scripted([]), root: repo, name: 'Ada', task: { number: 7, title: 'add subtracts', body: 'Fix it.' } });
+  const steps = agent.resume([
+    // From before the tools were called natively: one step an answer, no ids.
+    { type: 'step', n: 1, step: { thought: 'look', tool: 'list', path: '' }, result: 'Result of list:\nadd.js' },
+    { type: 'step', n: 2, step: { thought: 'read it', tool: 'read', path: 'add.js', id: 'call_x' }, result: 'Result of read:\none' },
+    { type: 'step', n: 2, step: { thought: 'and the readme', tool: 'read', path: 'README.md', id: 'call_y' }, result: 'Result of read:\ntwo' },
+    { type: 'step', n: 3, step: { thought: 'hmm', said: 'Let me think.' }, result: 'That is no step: take the next one by calling a tool.' },
+    { type: 'step', n: 3, step: { tool: 'gate' }, result: 'All the unit tests were run, and some fail.' },
+    { type: 'step', n: 4, step: { thoughtkseniya: 'garbled' }, result: 'That is not a step: answer with one JSON object.' },
+  ]);
+  assert.equal(steps, 4);
+  const sent = agent.sent();
+  assert.deepEqual(sent.slice(2).map((m) => m.role), ['assistant', 'tool', 'assistant', 'tool', 'tool', 'assistant', 'user', 'user', 'assistant', 'user']);
+  assert.equal(sent[3].tool_call_id, sent[2].tool_calls[0].id);
+  assert.deepEqual(JSON.parse(sent[2].tool_calls[0].function.arguments), { thought: 'look', path: '' });
+  assert.deepEqual(sent[4].tool_calls.map((c) => c.id), ['call_x', 'call_y']);
+  assert.deepEqual(JSON.parse(sent[4].tool_calls[1].function.arguments), { thought: 'and the readme', path: 'README.md' });
+  assert.deepEqual([sent[5].content, sent[6].content], ['Result of read:\none', 'Result of read:\ntwo']);
+  assert.equal(sent[7].content, 'Let me think.');
+  assert.equal(sent[9].content, 'All the unit tests were run, and some fail.');
+  assert.equal(sent[10].content, '{"thoughtkseniya":"garbled"}');
+  assert.ok(sent.every((m) => !('reasoning_content' in m)), 'its thinking was not kept in the log');
+});
+
+test('older results are cut short, and older thinking left out, in one go past their limits', async () => {
+  const { repo } = await project();
+  const agent = new Agent({ llm: scripted([]), root: repo, name: 'Ada', task: { number: 7, title: 'add subtracts', body: 'Fix it.' } });
+  for (let k = 0; k < 4; k++) {
+    agent.messages.push({ role: 'assistant', content: '', reasoning: `${k}`.repeat(30000), calls: [{ id: `c${k}`, name: 'read', args: { path: 'add.js' } }] });
+    agent.messages.push({ role: 'tool', id: `c${k}`, content: `${k}`.repeat(100000), result: true });
+  }
+  agent.shorten();
+  // 400,000 characters of results, past 320,000: the oldest are cut until
+  // what is left whole is under 60% of that. 120,000 of thinking, past
+  // 80,000: the oldest left out until under 48,000.
+  const cut = () => agent.messages.filter((m) => m.result).map((m) => Boolean(m.cut));
+  const thinking = () => agent.sent().filter((m) => m.role === 'assistant').map((m) => Boolean(m.reasoning_content));
+  assert.deepEqual(cut(), [true, true, true, false]);
+  assert.match(agent.messages[3].content, /^0{400}\n… \(older result cut short; read it again if you need it\)$/);
+  assert.deepEqual(thinking(), [false, false, false, true]);
+  // Below the limits again, the next steps change nothing before them, so
+  // the start of the prompt stays as the model has it cached.
+  const before = JSON.stringify(agent.sent());
+  for (let k = 4; k < 6; k++) {
+    agent.messages.push({ role: 'assistant', content: '', reasoning: 'r'.repeat(1000), calls: [{ id: `c${k}`, name: 'read', args: {} }] });
+    agent.messages.push({ role: 'tool', id: `c${k}`, content: 'x'.repeat(50000), result: true });
+    agent.shorten();
+  }
+  assert.ok(JSON.stringify(agent.sent()).startsWith(before.slice(0, -1)));
+  assert.deepEqual(cut(), [true, true, true, false, false, false]);
 });
 
 test('a task becomes a branch, a commit and a pull request once all the unit tests pass', async () => {
@@ -456,7 +621,7 @@ test('a task a restart cuts off carries on where it was, worktree and conversati
   await eventually(() => github.pullsMade.length === 1 && github.issues[0].labels.includes(LABELS.stuck) && !b.workers.some((w) => w.issue));
   assert.equal(runs.list(1)[0].issue.number, 13, 'Ben took the older task');
   // The model had its two steps back, as it took them, with their results.
-  assert.deepEqual(given.filter((m) => m.role === 'assistant').map((m) => JSON.parse(m.content).tool), ['write', 'list']);
+  assert.deepEqual(given.filter((m) => m.role === 'assistant').map((m) => m.tool_calls[0].function.name), ['write', 'list']);
   assert.match(given[3].content, /^Result of write:\nWrote mul\.js/);
   assert.equal(git(origin, 'diff', '--name-only', 'main', 'ctb/issue-14'), 'add.js\nmul.js', 'mul.js from before the restart, add.js after');
   const [resumed] = runs.list(0);
@@ -917,10 +1082,10 @@ test('a worker waits while the model is busy, longer each time, and then carries
   let calls = 0;
   const llm = {
     model: 'stand-in',
-    chat: async () => {
+    act: async () => {
       calls++;
       if (calls <= 6) throw busy(calls === 2 ? 60000 : 0);
-      return { thought: 'no', tool: 'give_up', summary: 'not this one' };
+      return answerOf({ thought: 'no', tool: 'give_up', summary: 'not this one' }, calls);
     },
   };
   const waits = [];
@@ -930,14 +1095,14 @@ test('a worker waits while the model is busy, longer each time, and then carries
   assert.equal(result.why, 'not this one', 'carried on once it answered');
 
   // Busy for good: after the waits, the usual five failures, and stuck.
-  const always = new Agent({ llm: { model: 'stand-in', chat: async () => { throw busy(); } }, root: repo, name: 'Ada', task, pause: async (ms) => waits.push(ms) });
+  const always = new Agent({ llm: { model: 'stand-in', act: async () => { throw busy(); } }, root: repo, name: 'Ada', task, pause: async (ms) => waits.push(ms) });
   waits.length = 0;
   const stuck = await always.run();
   assert.equal(waits.length, 6);
   assert.match(stuck.why, /^the model failed: Z.ai answered 429: overloaded/);
 
   // Not busy (out of credit, say): no waiting.
-  const broke = new Agent({ llm: { model: 'stand-in', chat: async () => { throw new Error('Z.ai answered 429: Insufficient balance'); } }, root: repo, name: 'Ada', task, pause: async (ms) => waits.push(ms) });
+  const broke = new Agent({ llm: { model: 'stand-in', act: async () => { throw new Error('Z.ai answered 429: Insufficient balance'); } }, root: repo, name: 'Ada', task, pause: async (ms) => waits.push(ms) });
   waits.length = 0;
   assert.match((await broke.run()).why, /Insufficient balance/);
   assert.deepEqual(waits, []);
