@@ -4,6 +4,7 @@
 import * as THREE from '../../../vendor/three.module.js';
 import { NOISE } from './skins.js';
 import { nodMaterial } from './light.js';
+import { chestMaterials } from '../chest-model.js';
 
 const tmpV = new THREE.Vector3();
 const tmpN = new THREE.Matrix3();
@@ -85,6 +86,17 @@ export function finishOf(name, mode = 'instanced') {
     mats.set(key, nodMaterial({ vertexColors: true, ...f.params }, { skin: f.skin, head: NOISE, key: `kit-${name}`, mode }));
   }
   return mats.get(key);
+}
+
+// A treasure chest's materials as the Land of Nod draws one (render/chest-model.js
+// chestMaterials), made once: the chests' own (nod/chests-view.js), and a
+// Golden Mimic's, which is one of them (frights-mimic.js).
+let chestFinish = null;
+// How big one is drawn here, against an island's.
+export const NOD_CHEST_BIG = 1.35;
+export function nodChestFinish() {
+  chestFinish ??= chestMaterials((f) => nodMaterial({ ...f, envMapIntensity: (f.envMapIntensity ?? 0.5) * 0.8 }, { skin: 'fuzz = 0.1;', key: 'chest', mode: 'object' }));
+  return chestFinish;
 }
 
 // A spot's frame as a matrix: standing up its up, facing its dir, k times as big.

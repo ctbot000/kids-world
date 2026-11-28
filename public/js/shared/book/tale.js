@@ -8,7 +8,9 @@
 // goes back to the start of the fight if everyone leaves. Everyone in it is in
 // it together. And its treasure chests, as on every island of the isle: a few
 // out at a time at spots of its own, one of them golden (the same as a dream's
-// of the Land of Nod: nod/chests.js).
+// of the Land of Nod: nod/chests.js) — and till the story is over, one golden
+// chest more that is a fake: whoever comes up to it wakes a Golden Mimic
+// (mimic.js), a foe of the story from then on, three hits to pop.
 //
 // Where everything is, is the story's clock's to say (foes.js foeAt, bosses.js
 // bossAt): ms since it began, the island's; every page keeps in step with it.
@@ -19,6 +21,7 @@ import { DreamChests } from '../nod/chests.js';
 import { bossAt, bossSpec, hitBoss, newBoss, packBoss, stepBoss } from './bosses.js';
 import { FOES, foeAt, foeBox } from './foes.js';
 import { HERO } from './hero.js';
+import { BOOK_FAKE_NEAR, MIMIC_HIT_MS, MIMIC_IDS, MIMIC_LONELY_MS, MIMIC_NEAR, mimicAt, mimicBox, newMimic, packMimic } from './mimic.js';
 import { bookLevel } from './stories/index.js';
 
 // A popped foe is back this long after (once nobody is near where it lives).
@@ -66,9 +69,12 @@ export class Tale {
     // Where each person was last, as the island has it, and the people on the
     // boss's page.
     this.where = new Map();
-    // (Upright, every one of them: the page is flat.)
-    this.chests = new DreamChests(this.level.chests.map((c) => ({ x: c.x, y: c.y, z: 0, up: UP, dir: FRONT })), (seed ^ 0x3c6ef372) >>> 0);
+    // Golden Mimics woken out of fake golden chests, by their ids.
+    this.mimics = new Map();
+    this.nextMimic = MIMIC_IDS;
     this.restore(done);
+    // (Upright, every one of them: the page is flat.)
+    this.chests = new DreamChests(this.level.chests.map((c) => ({ x: c.x, y: c.y, z: 0, up: UP, dir: FRONT })), (seed ^ 0x3c6ef372) >>> 0, { fakes: !this.won });
   }
 
   // The bookmarks' ids, and the boss's after them.
@@ -154,8 +160,70 @@ export class Tale {
       out.fx.push({ k: 'back', f: id });
     }
     this.stepBoss(now, clock, up, out);
-    if (this.chests.step(now)) out.fx.push({ k: 'chests', c: this.chests.pack() });
+    this.stepMimics(now, clock, up, out);
+    if (this.chests.step(now, { lurking: this.mimics.size > 0 })) out.fx.push({ k: 'chests', c: this.chests.pack() });
     return out;
+  }
+
+  // A fake golden chest somebody came up to: a Golden Mimic, there and then;
+  // one with nobody near it for long, off in a puff of smoke; and with the
+  // story over, any chest still a fake goes, and every Golden Mimic.
+  stepMimics(now, clock, people, out) {
+    if (this.won) {
+      const spots = this.chests.dropFakes();
+      for (const s of spots) out.fx.push({ k: 'mgone', x: s.x, y: s.y });
+      if (spots.length) out.fx.push({ k: 'chests', c: this.chests.pack() });
+      for (const m of this.mimics.values()) out.fx.push({ k: 'mgone', id: m.id, x: m.x, y: m.y });
+      this.mimics.clear();
+      return;
+    }
+    for (const { chest, person } of this.chests.fakesWoken(people.map((p) => ({ ...p, z: 0 })), BOOK_FAKE_NEAR)) this.springFake(chest, person, clock, out);
+    for (const m of [...this.mimics.values()]) {
+      const pose = mimicAt(m, clock, this.fast);
+      m.lonely = people.some((p) => Math.abs(p.x - pose.x) < MIMIC_NEAR) ? now : (m.lonely ?? now);
+      if (now - m.lonely <= MIMIC_LONELY_MS) continue;
+      this.mimics.delete(m.id);
+      out.fx.push({ k: 'mgone', id: m.id, x: pose.x, y: pose.y });
+    }
+  }
+
+  // A fake golden chest found out by person: a chest no more, but a Golden
+  // Mimic where it stood, from clock on (ms on the story's clock).
+  springFake(chest, person, clock, out) {
+    const spot = this.chests.unmask(chest);
+    const m = newMimic(this.level, spot, this.nextMimic++, clock);
+    m.lonely = null;
+    this.mimics.set(m.id, m);
+    out.fx.push({ k: 'mimic', i: chest.i, m: packMimic(m), pid: person.id });
+    out.fx.push({ k: 'chests', c: this.chests.pack() });
+    return m;
+  }
+
+  // Someone (p, where the island has them) trying a key in the chest at spot
+  // i: if it is a fake one, it wakes (out: as step's); whether it was.
+  tryFake(p, i, out) {
+    const chest = this.won ? null : this.chests.fakeAt(i);
+    const spot = this.chests.spots[i];
+    if (!chest || Math.hypot(spot.x - p.x, spot.y - p.y) > BOOK_FAKE_NEAR + 1) return false;
+    this.springFake(chest, p, this.clock, out);
+    return true;
+  }
+
+  // Someone landing on a Golden Mimic, or bopping it (bop), at time t: a
+  // heart off it, if it was there to be (and the last hit not just now):
+  // { m, hearts, popped } or null. Popped, it is gone for good.
+  hitMimic(p, id, t, bop = false) {
+    const m = this.mimics.get(id);
+    if (!m) return null;
+    const at = this.when(t);
+    if (at - (m.hitAt ?? -Infinity) < MIMIC_HIT_MS) return null;
+    const box = mimicBox(m, mimicAt(m, at, this.fast));
+    if (Math.abs(box.x - p.x) > REACH + box.w / 2 || Math.abs(box.y + box.h / 2 - (p.y + HERO.h / 2)) > REACH + 1) return null;
+    m.hitAt = at;
+    m.hearts = Math.max(0, m.hearts - 1);
+    (m.hits ??= new Map()).set(p.id, this.clock);
+    if (m.hearts === 0) this.mimics.delete(id);
+    return { m, hearts: m.hearts, popped: m.hearts === 0, bop };
   }
 
   stepBoss(now, clock, people, out) {
@@ -297,6 +365,7 @@ export class Tale {
       bs: this.bossState,
       fast: this.fast,
       chests: this.chests.pack(),
+      mimics: [...this.mimics.values()].map(packMimic),
     };
   }
 

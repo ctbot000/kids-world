@@ -99,7 +99,8 @@ export const bossCoins = (level = 1) => 14 + 2 * Math.min(10, Math.max(1, level)
 export function lootOf(kind, rand = Math.random, { level = 1, march = false, nod = null } = {}) {
   const tier = TIERS[tierOf(kind, { march, nod })];
   const luck = 1 + Math.min(1, Math.max(0, level - 1) / 20);
-  const beast = nod ? null : BEASTS[kind];
+  // (A Golden Mimic is one wherever it is: on the isle, in a dream or in a story.)
+  const beast = nod && kind !== GOLD_MIMIC ? null : BEASTS[kind];
   const boss = tier === TIERS.boss;
   const [lo, hi] = tier.coins ?? [0, 0];
   const coins = boss ? bossCoins(level) : beast ? beast.coins : lo + Math.floor(rand() * (hi - lo + 1));

@@ -41,7 +41,8 @@ import { underTent } from './tents.js';
 import { FIG_HEARTS, isMonsterGashapon, kindsOfFigures } from './gashapon.js';
 import { cleanDishFood, DISH_MAX, isDish } from './dish.js';
 import { CHEST_REACH } from './treasure.js';
-import { isBeast } from './beasts.js';
+import { GOLD_MIMIC, isBeast } from './beasts.js';
+import { mimicAt } from './book/mimic.js';
 import { BOSS_LINES } from './boss-lines.js';
 import { isBoss } from './bosses.js';
 import { ARM_REACH, BOP_SLACK, bopGap, BUMP_HP, GHOST_FIRE, hpAfterBump, hpBack, isHeavy, KING_PUSH, KING_REACH, kindOf, LAVA_BUMPS, maxHp, MonsterSim, SAFE_MS, SPORES, STOMP } from './monsters.js';
@@ -3161,13 +3162,24 @@ export class Room {
     }
     const out = dream.step(dt, now, people);
     for (const a of out.acts) this.broadcast({ t: 'na', ...a });
-    for (const fx of out.fx) this.broadcast({ t: 'nx', ...fx });
+    this.dreamNews(dream, out.fx);
     if (out.gone.length) this.broadcast({ t: 'nx', k: 'gone', ids: out.gone });
     for (const { n, by } of out.done) this.nightmareOver(n, by);
     // Where they all are, ten times a second while there are any.
     const any = dream.frights.list.length > 0;
     if ((any || this.frightsSent) && this.online > 0) this.broadcast({ t: 'nf', f: dream.frights.pack() });
     this.frightsSent = any;
+  }
+
+  // What there is to see in a dream (nod/dream.js): everyone told. A Golden
+  // Mimic just woken out of a fake golden chest is among the frights before
+  // the chest goes, so it never blinks out between the two on anyone's page.
+  dreamNews(dream, fx) {
+    if (fx.some((f) => f.k === 'mimic')) {
+      this.broadcast({ t: 'nf', f: dream.frights.pack() });
+      this.frightsSent = true;
+    }
+    for (const f of fx) this.broadcast({ t: 'nx', ...f });
   }
 
   // How the adventure is going, for someone (me) arriving: in a story of the
@@ -3206,6 +3218,23 @@ export class Room {
     adv.credit(by, 'play', 10);
     this.broadcast({ t: 'bookmark', id, by });
     this.changed();
+  }
+
+  // A Golden Mimic of a story popped by p (book/mimic.js): what was in it
+  // (loot.js lootOf, as a Golden Mimic's anywhere) for p and everyone who hit it
+  // lately, a heart's HP given here and the rest on their pages.
+  mimicPopped(tale, m, p, now) {
+    const got = lootOf(GOLD_MIMIC, () => this.loot.rng.next(), { level: this.adventure.story.level });
+    const to = [p.id, ...[...(m.hits ?? [])].filter(([pid, at]) => pid !== p.id && tale.clock - at <= HELP_MS).map(([pid]) => pid)].filter((pid) => this.players.get(pid)?.online);
+    const hearts = got.filter((d) => d.k === 'heart').reduce((n, d) => n + d.n, 0);
+    for (const pid of hearts ? to : []) {
+      const q = this.players.get(pid);
+      if ((q.dizzyUntil ?? 0) > now || q.hp >= q.maxHp) continue;
+      q.hp = Math.min(q.maxHp, q.hp + HEART_HP * hearts);
+      this.sendToPid(pid, { t: 'hp', ...this.hpOf(q) });
+    }
+    const pose = mimicAt(m, tale.clock, tale.fast);
+    this.broadcast({ t: 'bx', k: 'mpop', id: m.id, pid: p.id, x: +pose.x.toFixed(2), y: +pose.y.toFixed(2), to, got });
   }
 
   // A story's boss gone pop: the stage is won.
@@ -3251,8 +3280,14 @@ export class Room {
         break;
       }
       // A treasure chest (by its spot) opened with a key: everyone sees it,
-      // and whoever opened it spends the key and gets what is inside.
+      // and whoever opened it spends the key and gets what is inside. (A fake
+      // golden one: a Golden Mimic, and the key kept: book/mimic.js.)
       case 'chest': {
+        const woke = { fx: [] };
+        if (Number.isInteger(msg.i) && tale.tryFake(at, msg.i, woke)) {
+          for (const fx of woke.fx) this.broadcast({ t: 'bx', ...fx });
+          break;
+        }
         const c = Number.isInteger(msg.i) ? tale.openChest(at, msg.i, now) : null;
         if (!c) break;
         p.chestAt = now;
@@ -3262,6 +3297,19 @@ export class Room {
       case 'star':
         if (Number.isInteger(msg.i) && (msg.i >= 1000 ? tale.crateStar(at, msg.i - 1000) : tale.star(at, msg.i))) this.adventure.credit(p.id, 'play', 1);
         break;
+      // A Golden Mimic landed on or bopped: a heart off it, or popped, and
+      // out of it a shower of treasure for whoever helped.
+      case 'mimic': {
+        const hit = Number.isInteger(msg.id) ? tale.hitMimic(at, msg.id, t, msg.how === 'bop') : null;
+        if (!hit) break;
+        if (!hit.popped) {
+          this.broadcast({ t: 'bx', k: 'mhit', id: msg.id, hearts: hit.hearts, pid: p.id, how: msg.how === 'bop' ? 'bop' : 'stomp' });
+          break;
+        }
+        this.adventure.credit(p.id, 'pops', 3);
+        this.mimicPopped(tale, hit.m, p, now);
+        break;
+      }
       case 'boss':
         if (tale.stompBoss(at, t)) {
           this.adventure.credit(p.id, 'boss', 5);
@@ -3380,6 +3428,12 @@ export class Room {
         }
         break;
       case 'chest': {
+        // A fake golden chest (nod/chests.js): a Golden Mimic, and the key kept.
+        const woke = { fx: [] };
+        if (Number.isInteger(msg.i) && dream.tryFake(msg.i, at, now, woke)) {
+          this.dreamNews(dream, woke.fx);
+          break;
+        }
         // (Whoever the island says opened it spends the key: chestOp.)
         const chest = Number.isInteger(msg.i) ? dream.chests.open(at, msg.i, now) : null;
         if (chest) {

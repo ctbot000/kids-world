@@ -9,6 +9,24 @@ import { Rng } from '../rng.js';
 import { foeSpec } from './foes.js';
 import { Level, TILE } from './level.js';
 
+// How far a foe standing at (x, y) of level L can go either way along its
+// ledge, at most range: where its middle can be, [x0, x1]. (Over solid ground
+// or a plank all the way, with room for it, and no thorns.)
+export function ledgeOf(L, x, y, spec, range) {
+  const half = spec.w / 2;
+  const rows = Math.max(1, Math.ceil(spec.h));
+  const fits = (i) => {
+    if (L.solid(i, Math.floor(y) - 1) === false && !L.plank(i, Math.floor(y) - 1)) return false;
+    for (let j = Math.floor(y); j < Math.floor(y) + rows; j++) if (L.solid(i, j) || L.at(i, j) === TILE.THORNS) return false;
+    return true;
+  };
+  let a = Math.floor(x);
+  let b = Math.floor(x);
+  while (a - 1 >= Math.floor(x - range) && fits(a - 1)) a--;
+  while (b + 1 <= Math.floor(x + range) && fits(b + 1)) b++;
+  return [+(a + half + 0.05).toFixed(2), +(b + 1 - half - 0.05).toFixed(2)];
+}
+
 export class Maker {
   // key: the chapter's; w, h: how big the page is; gravity, jump: how strongly
   // things fall there and you jump (1 as anywhere); seed: for whatever is
@@ -160,20 +178,9 @@ export class Maker {
   }
 
   // How far a foe standing at (x, y) can go either way along its ledge, at
-  // most range: where its middle can be, [x0, x1].
+  // most range: where its middle can be, [x0, x1] (ledgeOf).
   ledge(x, y, spec, range) {
-    const half = spec.w / 2;
-    const rows = Math.max(1, Math.ceil(spec.h));
-    const fits = (i) => {
-      if (this.L.solid(i, Math.floor(y) - 1) === false && !this.L.plank(i, Math.floor(y) - 1)) return false;
-      for (let j = Math.floor(y); j < Math.floor(y) + rows; j++) if (this.L.solid(i, j) || this.L.at(i, j) === TILE.THORNS) return false;
-      return true;
-    };
-    let a = Math.floor(x);
-    let b = Math.floor(x);
-    while (a - 1 >= Math.floor(x - range) && fits(a - 1)) a--;
-    while (b + 1 <= Math.floor(x + range) && fits(b + 1)) b++;
-    return [+(a + half + 0.05).toFixed(2), +(b + 1 - half - 0.05).toFixed(2)];
+    return ledgeOf(this.L, x, y, spec, range);
   }
 
   // How far there is to go from (x, y) along its row before something solid.

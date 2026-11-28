@@ -714,6 +714,112 @@ export function paintChest(ctx, S, gold, open) {
   ctx.fillRect(S / 2 - S * 0.012, rim + S * 0.02, S * 0.024, S * 0.06);
 }
 
+// A Golden Mimic (shared/book/mimic.js), a fake golden chest found out, in its
+// frames: 'a' its lid flung up on rows of teeth, a tongue out, glaring, up on
+// four golden legs; 'b' the lid halfway down, chomping, its legs in mid-hop;
+// 'flat' squashed, seeing stars. Its box is the golden chest's own (paintChest),
+// lifted on its legs; shut, it is drawn as nothing but the chest itself.
+export function paintMimic(ctx, S, frame) {
+  const wood = '#ffcb3d';
+  const band = '#c96f1c';
+  const flat = frame === 'flat';
+  const lift = flat ? 0 : S * 0.1;
+  const L = S * 0.1;
+  const R = S * 0.9;
+  const w = R - L;
+  const foot = S * 0.95 - lift;
+  const rim = (flat ? S * 0.76 : S * 0.6) - lift;
+  // Legs under it: four stubby golden ones, clawed.
+  if (!flat) {
+    for (const [k, x] of [[0, 0.24], [1, 0.42], [2, 0.6], [3, 0.78]]) {
+      const kick = frame === 'b' ? (k % 2 ? -1 : 1) * S * 0.025 : 0;
+      const lx = S * x;
+      cutout(ctx, rounded(lx - S * 0.035 + kick, foot - 4, S * 0.07, lift + 6, 5), '#e3b23b', { line: 3, edge: 2, grain: 0, ink: '#8a5210' });
+      cutout(ctx, ellipse(lx + kick + S * 0.02, S * 0.95 - S * 0.015, S * 0.06, S * 0.025), '#e3b23b', { line: 3, edge: 0, grain: 0, ink: '#8a5210' });
+      ctx.fillStyle = '#fff4d6';
+      for (const c of [-1, 0, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(lx + kick + S * 0.05 + c * 3, S * 0.95 - S * 0.03);
+        ctx.lineTo(lx + kick + S * 0.085 + c * 3, S * 0.95 - S * 0.012);
+        ctx.lineTo(lx + kick + S * 0.05 + c * 3, S * 0.95 - S * 0.002);
+        ctx.fill();
+      }
+    }
+  }
+  // Its mouth: the lid up behind, dark inside, a tongue lolling out.
+  const gape = flat ? 0 : frame === 'a' ? S * 0.36 : S * 0.17;
+  if (!flat) {
+    const lidTop = rim - gape - S * 0.08;
+    cutout(ctx, polygon([[L + 3, rim], [L + 6, lidTop + S * 0.05], [S / 2, lidTop - S * 0.02], [R - 6, lidTop + S * 0.05], [R - 3, rim]]), shade(wood, -0.15), { line: 4, edge: 6, top: lidTop, bottom: rim });
+    ctx.fillStyle = band;
+    for (const x of [L + w * 0.2, R - w * 0.2]) ctx.fillRect(x - w * 0.05, lidTop + S * 0.03, w * 0.1, rim - lidTop - S * 0.06);
+    // The dark inside of its mouth, under the lid's rim.
+    cutout(ctx, rounded(L + 8, rim - gape * 0.92, w - 16, gape * 0.92 + 4, 10), '#5a1428', { line: 3, edge: 0, grain: 0 });
+    // Teeth down from the lid, and up from the box.
+    ctx.fillStyle = '#fffdf0';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+      const x0 = L + 10 + ((w - 20) * i) / n;
+      const x1 = L + 10 + ((w - 20) * (i + 1)) / n;
+      const top = rim - gape * 0.92;
+      for (const [y0, y1] of [[top, top + S * 0.07], [rim + 2, rim - S * 0.07]]) {
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo((x0 + x1) / 2, y1);
+        ctx.lineTo(x1, y0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    // Two glaring eyes in the dark, a cross brow over each, in gold (ink would
+    // not show on the dark).
+    const ey = rim - gape * 0.55;
+    const er = S * 0.055;
+    eyes(ctx, S / 2, ey, er, S * 0.24, { dx: 0.2 });
+    ctx.strokeStyle = '#ffd84d';
+    ctx.lineWidth = Math.max(3, er * 0.5);
+    ctx.lineCap = 'round';
+    for (const s of [-1, 1]) {
+      const ex = S / 2 + s * S * 0.12;
+      ctx.beginPath();
+      ctx.moveTo(ex + s * er * 1.3, ey - er * 1.75);
+      ctx.lineTo(ex - s * er * 0.7, ey - er * 1.05);
+      ctx.stroke();
+    }
+  }
+  // The box: as a golden chest's.
+  cutout(ctx, rounded(L, rim, w, foot - rim, 7), wood, { line: 4, edge: 6, top: rim, bottom: foot });
+  ctx.strokeStyle = shade(wood, -0.3);
+  ctx.lineWidth = 2.5;
+  for (const y of [rim + (foot - rim) * 0.36, rim + (foot - rim) * 0.7]) {
+    ctx.beginPath();
+    ctx.moveTo(L + 6, y);
+    ctx.lineTo(R - 6, y);
+    ctx.stroke();
+  }
+  for (const x of [L + w * 0.2, R - w * 0.2]) cutout(ctx, rounded(x - w * 0.05, rim + 2, w * 0.1, foot - rim - 4, 3), band, { line: 2, edge: 0, grain: 0 });
+  if (flat) {
+    // Squashed, its lid down on top, seeing stars.
+    cutout(ctx, (p) => {
+      p.moveTo(L, rim + 1);
+      p.ellipse(S / 2, rim + 1, w / 2, S * 0.12, 0, Math.PI, 0);
+      p.closePath();
+    }, wood, { line: 4, edge: 6, top: rim - S * 0.12, bottom: rim });
+    eyes(ctx, S / 2, rim + (foot - rim) * 0.45, S * 0.05, S * 0.22, { mood: 'dizzy' });
+    return;
+  }
+  // Its tongue, lolling out over the front of the box.
+  cutout(ctx, (p) => {
+    p.moveTo(S * 0.4, rim - 2);
+    p.quadraticCurveTo(S * 0.36, rim + S * 0.16, S * 0.47, rim + S * 0.2);
+    p.quadraticCurveTo(S * 0.58, rim + S * 0.2, S * 0.6, rim - 2);
+    p.closePath();
+  }, '#ff6f8e', { line: 3, edge: 0, grain: 0, ink: '#a8304e' });
+}
+
 // ------------------------------------------------ for show
 
 // Each kind, drawn in a cell w by h cells (of S px): [w, h, draw(ctx, W, H)].

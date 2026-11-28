@@ -59,7 +59,7 @@ export class SoulDuel {
     this.rng = new Rng(seed);
     this.won = false;
     this.lost = false;
-    this.dream = new Dream({ key: `soul${key}`, story: this.story, level: this.story.level }, (seed ^ 0x2545f491) >>> 0);
+    this.dream = new Dream({ key: `soul${key}`, story: this.story, level: this.story.level, fakes: false }, (seed ^ 0x2545f491) >>> 0);
   }
 
   get active() {
