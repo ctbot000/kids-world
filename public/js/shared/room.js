@@ -808,7 +808,7 @@ export class Room {
     // the title; episode: of which episode of its story, the first unless
     // said): told where that one is, and nothing more — it goes there.
     if (msg.isle === 'new' && this.shared) {
-      this.sendTo(conn, { t: 'isle-run', ...this.newIsleGame(cleanName(msg.name), msg) });
+      this.sendTo(conn, { t: 'isle-run', ...this.newIsleGame(cleanName(msg.name), msg, isWho(msg.who) ? msg.who : '') });
       return;
     }
     // An episode of the isle's story after the first is only for those who
@@ -3578,16 +3578,17 @@ export class Room {
     const now = this.now();
     if (now - (p.isleNewAt ?? -Infinity) < ISLE_NEW_MS) return;
     p.isleNewAt = now;
-    this.sendTo(conn, { t: 'isle-run', ...this.newIsleGame(p.name, msg) });
+    this.sendTo(conn, { t: 'isle-run', ...this.newIsleGame(p.name, msg, p.who ?? '') });
   }
 
   // A new game of the isle as someone asks for it ({ episode, tickets }): where
   // it is ({ code, stage }), or { error } — an episode after the first only
-  // for someone holding its ticket (isle-story.js).
-  newIsleGame(name, msg) {
+  // for someone holding its ticket (isle-story.js). who: their login's, which
+  // counts their games (each may have only so many).
+  newIsleGame(name, msg, who = '') {
     const episode = episodeAsked(msg.episode);
     if (!ticketFits(episode, ticketsSaid(msg.tickets))) return { error: Array.isArray(msg.tickets) ? ticketNeeded(episode) : ticketsNotSaid };
-    return this.onIsleNew?.(name, episode) ?? { error: 'A new game cannot be started here.' };
+    return this.onIsleNew?.(name, episode, who) ?? { error: 'A new game cannot be started here.' };
   }
 
   // Gates the adventure opened (Adventure Isle's, shut across its way until

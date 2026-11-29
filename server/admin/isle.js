@@ -74,14 +74,14 @@ export function setUpIsle({ h, ago }) {
     }
     section.hidden = !Array.isArray(reply?.games);
     if (section.hidden) return;
-    const { games, max } = reply;
+    const { games, each } = reply;
     $('isle-count').textContent = games.length || '';
     // (The times shown move on: drawn again every minute at least.)
     const key = JSON.stringify([games, note, Math.floor(Date.now() / 60000)]);
     if (key === shown) return;
     shown = key;
     $('isle').replaceChildren(
-      h('p', { class: 'muted' }, `Adventure Isle’s games, each kept apart at its own stage. ↺ Start over sends a game back to stage 1; 🗑 Remove ends it for good. Whoever is playing goes on by themselves: to the new stage 1, or to another game. At most ${max} games go on at once.`),
+      h('p', { class: 'muted' }, `Adventure Isle’s games, each kept apart at its own stage. ↺ Start over sends a game back to stage 1; 🗑 Remove ends it for good. Whoever is playing goes on by themselves: to the new stage 1, or to another game. Each player can have at most ${each} games of their own going at once; those started here count for nobody.`),
       note ? h('p', { class: 'error', role: 'alert' }, note) : '',
       h('ol', { class: 'recent island-list card' }, ...games.map((g) => row(g, games.length))),
       h(

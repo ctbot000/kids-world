@@ -31,7 +31,7 @@
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import send from 'send';
-import { MAX_RUNS } from './adventure.js';
+import { RUNS_EACH } from './adventure.js';
 import { isLoopbackIp, isPublicIp, KeepError } from './keeper.js';
 import { TestRuns } from './test-runs.js';
 
@@ -189,7 +189,7 @@ async function ctbApiFor(ctb, req, res, rest) {
 // the games as they are now.
 async function isleApiFor(isle, req, res, rest) {
   if (!isle) return json(res, 404, { error: 'Adventure Isle is not kept here.' });
-  const games = () => ({ games: isle.adminList(), max: MAX_RUNS });
+  const games = () => ({ games: isle.adminList(), each: RUNS_EACH });
   if (rest === '') {
     if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
     return json(res, 200, games());

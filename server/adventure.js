@@ -13,11 +13,11 @@
 //
 // More than one game can go on at once (a run, here), each kept apart at its
 // own stage: anyone can start a new one from the first stage of an episode
-// (newRun) — from the title, or from the isle — while the others keep going
-// for whoever is on
-// them. Each game is listed as an island of its own, and keeps its stage, its
-// journey (times round the story) and its camps freed so far over a restart
-// (in `file`, when given). The island of a stage of a game is always the same
+// (newRun) — from the title, or from the isle — up to RUNS_EACH of their own,
+// while the others keep going for whoever is on them. Each game is listed as
+// an island of its own, and keeps its stage, its journey (times round the
+// story), who started it and its camps freed so far over a restart (in
+// `file`, when given). The island of a stage of a game is always the same
 // one, so a restart puts back just the island it had.
 //
 // The keeper's admin page lists the games, and can start one over from stage 1
@@ -30,17 +30,19 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { generateCode } from '../public/js/shared/codes.js';
 import { chapterOf, episodeOf, firstStage, stageName, STAGES } from '../public/js/shared/isle-story.js';
-import { Room } from '../public/js/shared/room.js';
+import { isWho, Room } from '../public/js/shared/room.js';
 import { cleanName, NAME_MAX } from '../public/js/shared/words.js';
 import { PeerHost } from './host.js';
 
 export const PUBLIC_ISLAND_NAME = 'Adventure Isle';
 // How long a retired island is kept after everyone leaves it.
 export const RETIRED_KEEP_MS = 10 * 60 * 1000;
-// How many games may go on at once; how long one nobody has played is kept
-// before a new one may take its place once there are that many; and how soon
-// after one is started another may be (one asked for sooner joins that one).
-export const MAX_RUNS = 8;
+// How many games each player may have going at once (the first game, and
+// those the admin page starts, are nobody's, so count for nobody); how long
+// one of theirs nobody has played is kept before their next may take its
+// place once they have that many; and how soon after one is started another
+// may be (one asked for sooner joins that one).
+export const RUNS_EACH = 5;
 export const RUN_IDLE_MS = 3 * 24 * 60 * 60 * 1000;
 export const NEW_RUN_MS = 20 * 1000;
 // How often a game being played writes down when it was last played, and
@@ -82,7 +84,9 @@ export class PublicAdventure {
     this.onGone = null;
     // The games going on, the first one first: each { id, journey (times
     // round the story, 1 the first), stage, by (who started it, '' for the
-    // first), startedAt, playedAt, entry (its island now), retired, freed }.
+    // first), who (their login's room.js `who`, '' for none or for a game
+    // from before games knew it), startedAt, playedAt, entry (its island
+    // now), retired, freed }.
     this.runs = [];
     this.nextId = 1;
     // The islands of games removed (removeRun), kept until whoever is on them
@@ -138,7 +142,7 @@ export class PublicAdventure {
     if (kept?.single) runs.unshift({ id: this.nextId++, journey: 1, stage: 1, by: '', startedAt: now, playedAt: now, freed: [] });
     if (!runs.length) runs.push({ id: this.nextId++, journey: 1, stage: 1, by: '', startedAt: now, playedAt: now, freed: [] });
     for (const r of runs) {
-      const run = { id: r.id, journey: r.journey, stage: r.stage, by: r.by, startedAt: r.startedAt, playedAt: r.playedAt, entry: null, retired: [], freed: 0, keptPlayed: r.playedAt };
+      const run = { id: r.id, journey: r.journey, stage: r.stage, by: r.by, who: r.who ?? '', startedAt: r.startedAt, playedAt: r.playedAt, entry: null, retired: [], freed: 0, keptPlayed: r.playedAt };
       this.runs.push(run);
       this.open(run, r.stage, r.journey, r.freed, r.fog);
     }
@@ -166,14 +170,14 @@ export class PublicAdventure {
       if (!Number.isInteger(r?.stage) || r.stage < 1) return null;
       const journey = int(r.journey, 1, 1);
       const time = (v) => (Number.isFinite(v) && v > 0 && v <= now ? v : now);
-      const base = { id, by: typeof r.by === 'string' ? whoStarted(r.by) : '', startedAt: time(r.startedAt), playedAt: time(r.playedAt) };
+      const base = { id, by: typeof r.by === 'string' ? whoStarted(r.by) : '', who: isWho(r.who) ? r.who : '', startedAt: time(r.startedAt), playedAt: time(r.playedAt) };
       if (r.stage > STAGES) return { ...base, journey: journey + 1, stage: 1, freed: [] };
       // (And on Toon Isle, the clouds rolled back so far: isle-battles.js Fog.)
       return { ...base, journey, stage: r.stage, freed: Array.isArray(r.freed) ? r.freed.filter(Number.isInteger) : [], fog: typeof r.fog === 'string' ? r.fog.slice(0, 8192) : '' };
     };
     if (Array.isArray(kept?.runs)) {
       const runs = [];
-      for (const r of kept.runs.slice(0, MAX_RUNS)) {
+      for (const r of kept.runs) {
         const id = int(r?.id, 1, 0);
         const run = id && !runs.some((o) => o.id === id) ? one(r, id) : null;
         if (run) runs.push(run);
@@ -198,6 +202,7 @@ export class PublicAdventure {
       freed: r.entry ? r.entry.room.adventure.doneIds() : [],
       ...(r.entry?.room.adventure.battles ? { fog: r.entry.room.adventure.keptFog() } : {}),
       ...(r.by ? { by: r.by } : {}),
+      ...(r.who ? { who: r.who } : {}),
       startedAt: r.startedAt,
       playedAt: r.playedAt,
     }));
@@ -239,7 +244,7 @@ export class PublicAdventure {
     room.isleRun = { id: run.id, by: run.by };
     // (Its pages are told which game it is: its intro plays at each game's start, ui.js.)
     room.adventure.run = run.id;
-    room.onIsleNew = (name, episode = 1) => this.newRun(name, this.now(), episode);
+    room.onIsleNew = (name, episode = 1, who = '') => this.newRun(name, this.now(), episode, who);
     for (const id of room.adventure.quests || room.adventure.battles || room.adventure.dream || room.adventure.tale ? [] : freed) {
       const camp = room.adventure.campById(id);
       if (camp?.kind === 'camp' && !camp.freed) room.campFreed(room.adventure.free(camp, [], room.monsters));
@@ -268,26 +273,41 @@ export class PublicAdventure {
   }
 
   // A new game from the first stage of an episode (the first, unless said),
-  // kept apart from the others, as `by` asked: { code, stage } of its island;
-  // or, a moment after another of that episode was started, that one's (they
-  // start it together); or { error } when there are as many games as there may
-  // be and none of them can make room (nobody has played it for RUN_IDLE_MS).
-  newRun(by = '', now = this.now(), episode = 1) {
+  // kept apart from the others, as `by` asked (who: their login's, when they
+  // have one): { code, stage } of its island; or, a moment after another of
+  // that episode was started, that one's (they start it together); or
+  // { error } when they have RUNS_EACH games of their own already and none of
+  // those can make room (nobody has played it for RUN_IDLE_MS). The admin
+  // page's (no `by`) count for nobody.
+  newRun(by = '', now = this.now(), episode = 1, who = '') {
     if (this.stopped) return { error: 'Adventure Isle is closing. Try again in a moment!' };
     const start = firstStage(episodeOf(episode).n);
     const last = this.runs.at(-1);
     if (last && this.runs.length > 1 && now - last.startedAt < NEW_RUN_MS && last.stage === start && last.journey === 1) return { code: last.entry.code, stage: start };
-    if (this.runs.length >= MAX_RUNS) {
-      const idle = this.runs.filter((r) => r.entry.room.online === 0 && r.retired.every((o) => o.room.online === 0) && now - r.playedAt >= RUN_IDLE_MS).sort((a, b) => a.playedAt - b.playedAt)[0];
-      if (!idle) return { error: `There are ${MAX_RUNS} games on Adventure Isle already — come and join one of them!` };
-      this.drop(idle, now);
+    const name = whoStarted(by);
+    const login = isWho(who) ? who : '';
+    const mine = this.runsOf(login, name);
+    // As many of theirs make room as it takes: one, but for someone with more
+    // from before each player had a limit.
+    const over = mine.length + 1 - RUNS_EACH;
+    if (over > 0) {
+      const idle = mine.filter((r) => r.entry.room.online === 0 && r.retired.every((o) => o.room.online === 0) && now - r.playedAt >= RUN_IDLE_MS).sort((a, b) => a.playedAt - b.playedAt);
+      if (idle.length < over) return { error: `You have ${mine.length} games of Adventure Isle going already — carry on with one of them!` };
+      for (const r of idle.slice(0, over)) this.drop(r, now);
     }
-    const run = { id: this.nextId++, journey: 1, stage: start, by: whoStarted(by), startedAt: now, playedAt: now, entry: null, retired: [], freed: 0, keptPlayed: now };
+    const run = { id: this.nextId++, journey: 1, stage: start, by: name, who: login, startedAt: now, playedAt: now, entry: null, retired: [], freed: 0, keptPlayed: now };
     this.runs.push(run);
     this.open(run, start, 1);
     this.keep();
     this.say(`${run.by || 'someone'} started game ${run.id} at ${stageName(start, true)} (code ${run.entry.code}).`);
     return { code: run.entry.code, stage: start };
+  }
+
+  // Someone's own games: those they started logged in as `who`, and those
+  // started under their name as a guest, or before games knew who started
+  // them.
+  runsOf(who, by) {
+    return this.runs.filter((r) => (who && r.who === who) || (by && !r.who && r.by === by));
   }
 
   // A run gone for good, to make room (nobody had played it for a long time):
