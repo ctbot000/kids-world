@@ -759,6 +759,19 @@ export class SoulStage {
   // what is this tall, and this wide.
   fit() {
     const t = Math.tan((this.camera.fov * Math.PI) / 360);
+    // Drawn in a part of the window only, with more to read beside it (spot: where,
+    // as fractions of the window: { x, y, w, h }).
+    const spot = this.calm ? null : this.spot?.();
+    if (spot?.w > 0 && spot.h > 0) {
+      const [w, h] = this.size;
+      this.back = Math.max(this.tall / (2 * t * spot.h * 0.9), this.wide / (2 * t * this.camera.aspect * spot.w * 0.9));
+      const x = spot.x + spot.w / 2;
+      const y = spot.y + spot.h / 2;
+      this.camera.setViewOffset(w, h, w * (0.5 - x), h * (0.5 - y), w, h);
+      this.camera.updateProjectionMatrix();
+      this.sky.uniforms.uMid.value.set(x, 1 - y);
+      return;
+    }
     // (A short window has less of it to spare above the words.)
     const short = this.calm ? 0 : Math.max(0, Math.min(0.35, (620 - this.size[1]) / 620));
     const room = this.calm ? 0.94 : 0.72 - short * 0.45;
@@ -774,6 +787,7 @@ export class SoulStage {
   tall = 2.6;
   wide = 2.4;
   back = 4.2;
+  spot = null;
 
   frame() {
     this.raf = requestAnimationFrame(this.frame);

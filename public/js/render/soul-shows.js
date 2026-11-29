@@ -12,7 +12,8 @@ import { back, clamp01, easeIn, easeIO, easeOut, TAU, V } from './soul-stage.js'
 
 const WHITE = '#ffffff';
 
-class Show {
+// (The isle's prizes are played the same way: prize-shows.js.)
+export class Show {
   constructor(stage, { say = () => {}, sound = () => {} } = {}) {
     this.stage = stage;
     this.sayIt = say;

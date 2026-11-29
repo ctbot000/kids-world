@@ -34,18 +34,22 @@ const specOf = (id) => soulWeapon(`${SOUL_KEY}${id}`);
 const heldWith = (souls, key) => souls.held.find((id) => soulsIn(id).includes(key)) ?? '';
 const gently = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 
-// The stage and what is played on it, loaded once; null where it cannot be had.
+// The stage and what is played on it (the isle's prizes too: render/prize-shows.js,
+// ui-prizes.js), loaded once; null where it cannot be had.
 let staging = null;
-export const loadStage = () => (staging ??= Promise.all([import('./render/soul-stage.js'), import('./render/soul-shows.js')]).then(([a, b]) => ({ ...a, ...b })).catch(() => null));
+export const loadStage = () =>
+  (staging ??= Promise.all([import('./render/soul-stage.js'), import('./render/soul-shows.js'), import('./render/prize-shows.js').catch(() => ({}))]).then((parts) => Object.assign({}, ...parts)).catch(() => null));
 // Ready for a show about to come (a chest opened with a part in it).
 export const soulStageSoon = () => void loadStage();
 
 // ---------------------------------------------------------------- the screen
 
 // Over everything: a show, what is written over it, and the buttons to go on from
-// it. Nothing else is drawn, or can be tapped, till it is closed.
+// it. Nothing else is drawn, or can be tapped, till it is closed. kind: a look of
+// its own (a class on it); spot: the show is drawn in a part of it only, where CSS
+// puts .ss-spot (when CSS shows it), as there is more to read than a few words.
 class SoulScreen {
-  constructor(ui, label) {
+  constructor(ui, label, { kind = '', spot = false } = {}) {
     this.ui = ui;
     this.closed = false;
     this.stage = null;
@@ -55,7 +59,8 @@ class SoulScreen {
     this.words = h('div', { class: 'ss-words', 'aria-live': 'polite' });
     this.buttons = h('div', { class: 'ss-buttons' });
     this.skipper = h('button', { class: 'ss-skip', type: 'button', onclick: () => this.skip() }, 'Skip ▶▶');
-    this.el = h('div', { class: 'soul-show', role: 'dialog', 'aria-modal': 'true', 'aria-label': label }, this.canvas, this.flat, h('div', { class: 'ss-foot' }, this.words, this.buttons), this.skipper);
+    this.spot = spot ? h('div', { class: 'ss-spot', 'aria-hidden': 'true' }) : null;
+    this.el = h('div', { class: `soul-show${kind ? ` ${kind}` : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': label }, this.canvas, this.spot, this.flat, h('div', { class: 'ss-foot' }, this.words, this.buttons), this.skipper);
     this.el.addEventListener('pointerdown', (e) => {
       ui.sound.unlock();
       if (e.target === this.canvas || e.target === this.el) this.tapped = performance.now();
@@ -93,7 +98,8 @@ class SoulScreen {
   }
 
   // Plays make(S, stage, opts) on it; said(what): what is written as it comes to
-  // each part of it; last: what there is to say without any show at all.
+  // each part of it; last: what there is to say without any show at all, under flat
+  // (an emoji, or a picture of it).
   async play({ make, said, last, flat = '' }) {
     this.said = said;
     const S = await loadStage();
@@ -102,6 +108,7 @@ class SoulScreen {
       if (!S) throw new Error('no stage');
       this.stage = new S.SoulStage(this.canvas);
       this.stage.gentle = gently();
+      if (this.spot) this.stage.spot = () => this.spotIn();
       this.show = make(S, this.stage, {
         say: (what) => !this.closed && this.said(what, this),
         sound: (name, opts) => !this.closed && this.ui.sound.play(name, opts),
@@ -115,10 +122,19 @@ class SoulScreen {
       this.stage = null;
       this.canvas.remove();
       this.el.classList.add('flat');
-      this.flat.append(h('div', { class: 'rays' }), h('span', { class: 'emoji' }, flat));
+      // (In the spot it is drawn in, where there is one to be seen.)
+      (this.spot?.offsetWidth && this.spot.offsetHeight ? this.spot : this.flat).append(h('div', { class: 'rays' }), typeof flat === 'string' ? h('span', { class: 'emoji' }, flat) : flat);
       this.ui.sound.play('fanfare');
       this.said(last, this);
     }
+  }
+
+  // Where the show is drawn, as fractions of the whole screen: { x, y, w, h }.
+  spotIn() {
+    const r = this.spot.getBoundingClientRect();
+    const W = this.canvas.clientWidth || window.innerWidth;
+    const H = this.canvas.clientHeight || window.innerHeight;
+    return { x: r.left / W, y: r.top / H, w: r.width / W, h: r.height / H };
   }
 
   skip() {
@@ -161,9 +177,9 @@ class SoulScreen {
 }
 
 // One after another, if one comes while another is up (and never over the game
-// itself being left).
+// itself being left). (The isle's prizes come this way too: ui-prizes.js.)
 const waiting = new WeakMap();
-function screen(ui, label, opts) {
+export function screen(ui, label, opts) {
   const list = waiting.get(ui) ?? [];
   waiting.set(ui, list);
   list.push({ label, opts, game: ui.game });
@@ -175,7 +191,7 @@ function nextScreen(ui) {
   const list = waiting.get(ui) ?? [];
   let next = list.shift();
   while (next && next.game && next.game !== ui.game) next = list.shift();
-  if (next) new SoulScreen(ui, next.label).play(next.opts);
+  if (next) new SoulScreen(ui, next.label, next.opts).play(next.opts);
 }
 
 // A row of a weapon's parts, those found lit.

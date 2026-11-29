@@ -870,6 +870,16 @@ export function soulWeaponModel(lookKey, kit = gameKit(), opts = {}) {
 
 export const partCount = (key) => PARTS[key]?.length ?? 0;
 
+// Something else made the same way, of pieces ([finish, shape, paint, where] each,
+// from pieces()): made once under its name, in whoever's materials. (The prizes of
+// the isle shown over the whole screen: prize-models.js.)
+export function piecesModel(name, pieces, kit = gameKit()) {
+  return group(shapesOf(name, pieces), kit, name);
+}
+
+// The shapes they are made of, for others made the same way.
+export { ball, cone, cut, fade, gem, hoop, lathe, rod, starPts };
+
 // The middle of a weapon, and how long it is.
 const boxes = new Map();
 export function soulBox(key) {

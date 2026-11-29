@@ -48,11 +48,12 @@ import { Kitchen3D } from './render/kitchen3d.js';
 import { robotKitDialog } from './ui-robokit.js';
 import { duelCard, forgeChip, soulCards, soulChestLine, soulDuelIntro, soulDuelOver, soulForge, soulLines, soulPartShow, soulSays, soulStageSoon } from './ui-souls.js';
 import { tradeDone, tradeEnd, tradeNews } from './ui-trade.js';
+import { goldKeyShow, resultsShow, ticketShow } from './ui-prizes.js';
 import { stockDialog } from './ui-stocks.js';
 import { BY_HEART, workbookByKey, workbookProgress, WORKBOOKS } from './shared/study.js';
 import { BRUSHES, COLORS as DRAW_COLORS, decodePicture, GALLERY_MAX, isBoard, isFrame, MAX_POINTS, PICTURE_H, PICTURE_W } from './shared/drawing.js';
 import { paint } from './render/drawings.js';
-import { DEEDS, MONSTER_BOOK, monsterStats, NEXT_STAGE_SECONDS } from './shared/adventure.js';
+import { MONSTER_BOOK, monsterStats, NEXT_STAGE_SECONDS } from './shared/adventure.js';
 import { beatenOf, CHAPTERS, chapterOf, episodeOf, EPISODES, firstStage, introOf, stageName, ticketFits, ticketNeeded, ticketOf, ticketsHeld } from './shared/isle-story.js';
 import { STAR_WORDS, STARS, starsText } from './shared/ratings.js';
 import { COURAGE } from './nod/fight.js';
@@ -418,7 +419,7 @@ export class UI {
   }
 
   toast(icon, text, kind = '') {
-    // (What is won by a soul weapon's show waits till it has been seen: ui-souls.js.)
+    // (What is won by a show over everything waits till it has been seen: ui-souls.js.)
     if (this.soulScreen && !this.soulScreen.told && kind.includes('sticker')) {
       this.soulScreen.later.push([icon, text, kind]);
       return;
@@ -625,7 +626,8 @@ export class UI {
     fn?.();
   }
 
-  // (A soul weapon's show over everything is as good as one: ui-souls.js.)
+  // (A show over everything, a soul weapon's or a prize's, is as good as one:
+  // ui-souls.js, ui-prizes.js.)
   get modalOpen() {
     return !$('modal').hidden || Boolean(this.soulScreen);
   }
@@ -2023,23 +2025,10 @@ export class UI {
     );
   }
 
-  // The ticket to an episode of the isle's story (shared/isle-story.js), as a
-  // ticket: what it is called, where it lets you in, and its stub.
-  ticketCard(n) {
-    const ep = episodeOf(n);
-    return h(
-      'div',
-      { class: 'isle-ticket', role: 'img', 'aria-label': `${ep.ticket.name}: admit one to Episode ${n}, ${ep.title}` },
-      h('span', { class: 'emoji' }, ep.icon),
-      h('span', { class: 'what' }, h('b', {}, ep.ticket.name), h('span', { class: 'muted' }, `Episode ${n} · ${ep.title}`)),
-      h('span', { class: 'stub' }, 'ADMIT', h('b', {}, 'ONE')),
-    );
-  }
-
   // Your ticket to the next episode, just given (game.js islandWon, the first
-  // time you are there as an episode is told to its end): shown once its
-  // ending has played, as soon as no other window is open — and before the
-  // stage's results, which wait for it (stageResultsDialog).
+  // time you are there as an episode is told to its end): shown over the whole
+  // screen once its ending has played, as soon as no other window is open (ui-
+  // prizes.js) — and before the stage's results, which come after it.
   ticketDialog(tries = 0) {
     const g = this.game;
     const n = g?.ticketWon;
@@ -2049,26 +2038,7 @@ export class UI {
       return;
     }
     g.ticketWon = 0;
-    const ep = episodeOf(n);
-    this.openModal(
-      (root) => {
-        root.append(
-          h('h2', {}, `${ep.ticket.icon} You got the ${ep.ticket.name}!`),
-          this.ticketCard(n),
-          h('p', {}, `It lets you into Episode ${n}, ${ep.title} — and it is yours to keep, in your 🎒 backpack on the isle. Friends need one of their own to come along: they get it the way you did, by ${beatenOf(n - 1).ing} ${episodeOf(n - 1).villain} at the end of Episode ${n - 1}.`),
-          h('button', { class: 'big green', type: 'button', onclick: () => this.closeModal() }, `${ep.icon} Hooray!`),
-        );
-      },
-      {
-        narrow: true,
-        onClose: () => {
-          this.ticketOpen = false;
-          if (g.stageResults) setTimeout(() => this.game === g && g.stageResults && this.stageResultsDialog(), 0);
-        },
-      },
-    );
-    this.ticketOpen = true;
-    this.sound.play('sticker');
+    ticketShow(this, n, () => g.stageResults && setTimeout(() => this.game === g && g.stageResults && this.stageResultsDialog(), 0));
   }
 
   // Arriving on the isle: its episode's intro film the first time on this
@@ -7785,56 +7755,24 @@ export class UI {
 
   // ------------------------------------------------ a stage's results
 
-  // A stage of the isle won: everyone who was there, most points first, with
-  // what each did for it (monsters popped, bops on the boss, seconds raising
-  // flags, friends helped up) and what it paid them (game.js islandWon,
-  // shared/adventure.js stageResults). Never over a film still playing, nor
-  // over the stars for an episode just told to its end or the ticket it
-  // gives: it waits for them. Closed, the golden key quiz waiting comes up.
+  // A stage of the isle won: its trophy, and everyone who was there, most
+  // points first, with what each did for it (monsters popped, bops on the
+  // boss, seconds raising flags, friends helped up) and what it paid them
+  // (game.js islandWon, shared/adventure.js stageResults), over the whole
+  // screen (ui-prizes.js). Never over a film still playing, nor over the stars
+  // for an episode just told to its end: it waits for them, and comes after
+  // the ticket it gives. Closed, the golden key quiz waiting comes up.
   stageResultsDialog() {
     const g = this.game;
     const res = g?.stageResults;
     if (!res) return;
-    if (!$('modal').hidden && ($('modal').classList.contains('film') || this.ticketOpen || this.rateOpen)) {
+    if (!$('modal').hidden && ($('modal').classList.contains('film') || this.rateOpen)) {
       clearTimeout(this.resultsWait);
       this.resultsWait = setTimeout(() => g === this.game && g.stageResults === res && this.stageResultsDialog(), 500);
       return;
     }
     g.stageResults = null;
-    // (Toon Isle's battles count their points another way: isle-battles.js.)
-    // (So does the Land of Nod: shared/nod/dream.js, by way of room.js.)
-    const battles = Boolean(g.adventure?.battles);
-    const nod = Boolean(g.nod);
-    // (And a story of the Storybook: shared/book/tale.js.)
-    const book = Boolean(g.book);
-    const deed = (icon, n, what) => (n ? h('span', { class: 'deed', title: what }, icon, ' ', String(n)) : null);
-    const row = (r) =>
-      h(
-        'li',
-        { class: `rank-row${r.id === g.pid ? ' you' : ''}${r.here ? '' : ' gone'}` },
-        h('span', { class: 'place', 'aria-label': `Number ${r.place}` }, MEDALS[r.place] ?? String(r.place)),
-        h(
-          'span',
-          { class: 'who' },
-          h('b', { lang: langOf(r.name) || undefined }, r.name, r.id === g.pid ? h('span', { class: 'muted' }, ' (you)') : r.here ? null : h('span', { class: 'muted' }, ' (left)')),
-          h('span', { class: 'deeds' }, deed('👾', r.pops, nod ? 'Points for frights popped' : 'Monsters popped'), deed('👑', r.boss, nod ? 'Points for hearts off the boss' : 'Bops on the boss'), deed('🚩', r.flag ? `${r.flag}s` : 0, 'Seconds raising flags'), deed('🤝', r.helps, 'Friends helped up'), book ? deed('✨', r.play, 'Points for bookmarks got to, stars picked up and the boss popped') : nod ? deed('✨', r.play, 'Points for nightmares over, winks found and things bopped right back') : battles ? deed('⚔️', r.play, 'Points for battles won') : deed('🧩', r.play, 'Points at Jinx’s challenges'), r.score ? null : h('span', { class: 'muted' }, 'Came to cheer!')),
-        ),
-        h('span', { class: 'score' }, `⭐ ${r.score.toLocaleString()}`),
-        h('span', { class: 'prize' }, r.here ? [`🪙 ${r.coins}`, r.gems ? ` 💎 ${r.gems}` : ''] : ''),
-      );
-    const you = res.mine;
-    this.openModal(
-      (root) => {
-        root.append(
-          h('div', { class: 'dialog-head' }, h('h2', {}, '🏆 ', res.name ? `${res.name} won!` : 'Stage won!')),
-          you ? h('p', { class: 'results-you' }, you.place === 1 && res.rows.length > 1 ? '🏅 You helped the most! ' : 'Thank you for helping! ', `You got 🪙 ${you.coins} coins${you.gems ? ` and 💎 ${you.gems} diamond${you.gems > 1 ? 's' : ''}` : ''}.`) : null,
-          h('ol', { class: 'ranking results' }, res.rows.map(row)),
-          h('p', { class: 'muted' }, book ? `Points: 👾 a foe popped ${DEEDS.pops}, 👑 a heart off the boss ${5 * DEEDS.boss}, 🤝 a friend helped up ${DEEDS.helps}, ✨ getting to a bookmark first ${10 * DEEDS.play}, a star picked up ${DEEDS.play}, being there as the boss goes pop ${20 * DEEDS.play}. The more points, the more coins; a 💎 for everyone who helped, and one more for whoever helped the most.` : nod ? `Points: 👾 a fright popped ${3 * DEEDS.pops} (one with no guard ${DEEDS.pops}), 👑 a heart off the boss ${5 * DEEDS.boss}, 🤝 a friend helped up ${DEEDS.helps}, ✨ being there as a nightmare is over, a wink found, something bopped right back. The more points, the more coins; a 💎 for everyone who helped, and one more for whoever helped the most.` : battles ? `Points: 👾 a monster popped ${DEEDS.pops}, 👑 a bop on Baron Bluster ${DEEDS.boss}, 🔥 a second lighting a beacon or charging a lightning rod ${DEEDS.flag}, 🤝 a friend helped up ${DEEDS.helps}, ⚔️ being there as a battle is won. The more points, the more coins; a 💎 for everyone who helped, and one more for whoever helped the most.` : res.rows.some((r) => r.play) ? 'Points: 🧩 for each thing done at Jinx’s challenges — a shiny found, a key reached, a catch, an animal home, a bonfire lit, a note sung. The more points, the more coins; a 💎 for everyone who helped, and one more for whoever helped the most.' : `Points: 👾 a monster popped ${DEEDS.pops}, 👑 a bop on the boss ${DEEDS.boss}, 🚩 a second raising a flag ${DEEDS.flag}, 🤝 a friend helped up ${DEEDS.helps}. The more points, the more coins; a 💎 for everyone who helped, and one more for whoever helped the most.`),
-          h('button', { class: 'big green', type: 'button', onclick: () => this.closeModal() }, 'Done'),
-        );
-      },
-      { onClose: () => setTimeout(() => this.keyOfferNews(), 0) },
-    );
+    resultsShow(this, res, () => setTimeout(() => this.keyOfferNews(), 0));
   }
 
   // ------------------------------------------------ on to the next stage
@@ -8773,7 +8711,7 @@ export class UI {
   }
 
   // A key quiz answered: its key, or not this time; and the next key quiz
-  // if another is waiting.
+  // if another is waiting. (A golden key is shown over the whole screen.)
   keyQuizResult(q) {
     const g = this.game;
     const els = this.quizEls;
@@ -8785,10 +8723,16 @@ export class UI {
       els.box.replaceChildren(h('div', { class: 'quiz-result' }, '🔒 No key this time'), h('p', { class: 'quiz-credit' }, gold ? 'Not quite! Win another stage for another golden key quiz.' : `Not quite! ${this.keyWords().again} for another try.`), more, done);
       return;
     }
-    const n = gold ? g.profile.data.gkeys : g.profile.data.keys;
+    // A golden key: over the whole screen (ui-prizes.js).
+    if (gold) {
+      this.closeModal();
+      goldKeyShow(this, { have: g.profile.data.gkeys, next: next ? () => this.keyQuizDialog() : null, nextGold: Boolean(next?.gold) });
+      return;
+    }
+    const n = g.profile.data.keys;
     els.box.replaceChildren(
-      h('div', { class: 'quiz-result perfect' }, gold ? '👑 You earned a golden key!' : '🔑 You earned a key!'),
-      h('p', { class: 'quiz-credit' }, `Right! You have ${gold ? '👑' : '🔑'} ${n} ${gold ? 'golden ' : ''}${n === 1 ? 'key' : 'keys'} now. ${gold ? 'Find the golden chest' : 'Find a treasure chest'} ${g.nod ? 'in the dream' : 'on the isle'} and open it!`),
+      h('div', { class: 'quiz-result perfect' }, '🔑 You earned a key!'),
+      h('p', { class: 'quiz-credit' }, `Right! You have 🔑 ${n} ${n === 1 ? 'key' : 'keys'} now. Find a treasure chest ${g.nod ? 'in the dream' : 'on the isle'} and open it!`),
       more,
       done,
     );

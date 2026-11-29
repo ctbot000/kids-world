@@ -8886,3 +8886,305 @@ h2.trade-done {
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------- the isle's prizes
+   (js/ui-prizes.js): the ticket to the next episode, a golden key and a stage won,
+   shown on the soul weapons' stage. */
+
+.soul-show .soul-chest {
+  padding: 6px 14px;
+  border: 1px solid rgba(255, 226, 122, 0.45);
+  background: rgba(255, 226, 122, 0.14);
+  color: #ffe7a8;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+}
+
+/* (Without WebGL: the ticket itself, in rays of light.) */
+.ss-flat .isle-ticket {
+  position: relative;
+  width: min(88vw, 440px);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 3px #f2b84b, 0 0 44px rgba(255, 220, 120, 0.55);
+  animation: ss-pop 0.9s cubic-bezier(0.2, 1.8, 0.4, 1) both;
+}
+
+/* Where a prize is drawn: as the soul weapons' are, above what is written —
+   but sideways on a phone, beside it (the words would cover it). A stage won:
+   the trophy at the top, everyone's results under it to read (scrolling, if
+   there are many of them), Done at the foot; sideways, the trophy on the left. */
+.soul-show.prize .ss-spot {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+}
+
+.soul-show.board .ss-spot {
+  display: grid;
+  place-items: center;
+  height: 27%;
+}
+
+.soul-show.board .ss-foot {
+  top: 24%;
+  gap: 10px;
+  padding-top: 8px;
+  background: linear-gradient(rgba(5, 3, 13, 0), rgba(5, 3, 13, 0.55) 9%, rgba(5, 3, 13, 0.8) 40%);
+}
+
+.soul-show.board .ss-words {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: min(100%, 44rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 226, 122, 0.5) transparent;
+}
+
+.soul-show.board .ss-words > * {
+  max-width: 44rem;
+}
+
+.soul-show.board .ss-title {
+  font-size: clamp(1.4rem, 4.4vw, 2.5rem);
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .soul-show.prize .ss-spot {
+    display: grid;
+    place-items: center;
+    right: auto;
+    bottom: 0;
+    width: 42%;
+    height: auto;
+  }
+
+  .soul-show.prize .ss-foot {
+    top: 0;
+    left: 40%;
+    justify-content: center;
+    padding-top: 14px;
+    background: linear-gradient(90deg, rgba(5, 3, 13, 0), rgba(5, 3, 13, 0.7) 9%, rgba(5, 3, 13, 0.82));
+  }
+
+  .soul-show.prize .ss-title {
+    font-size: clamp(1.3rem, 3.6vw, 2rem);
+  }
+
+  .soul-show.board .ss-spot {
+    width: 34%;
+  }
+
+  .soul-show.board .ss-foot {
+    left: 31%;
+    justify-content: flex-start;
+  }
+}
+
+/* (Without WebGL: the prize, in rays of light, where it would have been drawn.) */
+.soul-show.flat .ss-spot {
+  overflow: hidden;
+}
+
+.ss-spot .rays {
+  position: absolute;
+  width: min(80vw, 480px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgba(255, 226, 122, 0.4) 0deg 10deg, rgba(255, 226, 122, 0) 10deg 24deg);
+  -webkit-mask: radial-gradient(circle, #000 20%, transparent 70%);
+  mask: radial-gradient(circle, #000 20%, transparent 70%);
+  animation: treasure-rays 14s linear infinite;
+}
+
+.ss-spot .emoji {
+  position: relative;
+  font-size: clamp(3rem, 15vh, 7rem);
+  animation: ss-pop 0.9s cubic-bezier(0.2, 1.8, 0.4, 1) both;
+}
+
+.results-board {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+  text-align: left;
+}
+
+.soul-show .results-you {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 14px;
+  margin: 0;
+  text-align: center;
+}
+
+.results-cheer {
+  margin: 0;
+  font-size: clamp(1.05rem, 2.8vw, 1.3rem);
+  font-weight: 800;
+  color: #ffe7a8;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8);
+}
+
+/* You helped the most: stamped in as everyone cheers (prize-shows.js cheer). */
+.results-you.best .results-cheer {
+  padding: 4px 16px;
+  border-radius: 999px;
+  color: #4a2c00;
+  text-shadow: none;
+  background: linear-gradient(#fff3b8, #ffc94a);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.55), 0 0 26px rgba(255, 204, 74, 0.7);
+  animation: best-stamp 0.7s cubic-bezier(0.2, 1.8, 0.4, 1) 1.6s both;
+}
+
+.prize-pills {
+  display: flex;
+  gap: 10px;
+}
+
+.prize-pills .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 16px 3px 8px;
+  border-radius: 999px;
+  font-size: clamp(1.2rem, 3.6vw, 1.6rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #4a2c00;
+  background: linear-gradient(#fff3b8, #ffc94a);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.5), 0 0 24px rgba(255, 204, 74, 0.55);
+  animation: pill-in 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) 0.3s both;
+}
+
+.prize-pills .pill.gems {
+  color: #0b3550;
+  background: linear-gradient(#effcff, #8fd8ff);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.5), 0 0 24px rgba(143, 216, 255, 0.55);
+  animation-delay: 0.42s;
+}
+
+.prize-pills .pill .emoji {
+  font-size: 1.25em;
+}
+
+.prize-pills .pill.done {
+  animation: pill-bump 0.45s ease-out;
+}
+
+.soul-show .ranking.results {
+  gap: 7px;
+  margin: 0;
+}
+
+.soul-show .ranking.results .rank-row {
+  position: relative;
+  overflow: hidden;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.95);
+  animation: row-in 0.55s cubic-bezier(0.2, 1.25, 0.4, 1) calc(0.35s + var(--i, 0) * 0.11s) both;
+}
+
+.soul-show .ranking.results .rank-row.you {
+  background: var(--select);
+}
+
+.soul-show .ranking.results .rank-row.top1 {
+  box-shadow:
+    0 0 0 3px #ffd84d,
+    0 0 22px rgba(255, 216, 77, 0.55),
+    0 3px 0 #e0a21c;
+}
+
+.soul-show .ranking.results .rank-row .place {
+  animation: medal-pop 0.6s cubic-bezier(0.2, 1.9, 0.4, 1) calc(0.6s + var(--i, 0) * 0.11s) both;
+}
+
+.soul-show .ranking.results .rank-row .place {
+  font-size: 1.55rem;
+}
+
+.soul-show .ranking.results .rank-row.top1 .place {
+  font-size: 2rem;
+}
+
+/* A gleam across your own row, now and then. */
+.soul-show .ranking.results .rank-row.you::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.8) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: row-gleam 3.2s ease-in-out calc(1.1s + var(--i, 0) * 0.11s) infinite;
+  pointer-events: none;
+}
+
+.points-how {
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.82);
+  text-align: center;
+}
+
+.points-how summary {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-weight: 700;
+  color: #ffe7a8;
+  cursor: pointer;
+  list-style: none;
+}
+
+.points-how summary::-webkit-details-marker {
+  display: none;
+}
+
+.points-how p {
+  margin: 4px 0 0;
+  line-height: 1.4;
+  text-align: left;
+}
+
+@keyframes row-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.96); }
+}
+
+@keyframes medal-pop {
+  from { opacity: 0; transform: scale(2.4) rotate(-20deg); }
+}
+
+@keyframes row-gleam {
+  0% { transform: translateX(-120%); }
+  45%, 100% { transform: translateX(120%); }
+}
+
+@keyframes pill-in {
+  from { opacity: 0; transform: scale(0.3); }
+}
+
+@keyframes pill-bump {
+  40% { transform: scale(1.18); }
+}
+
+@keyframes best-stamp {
+  from { opacity: 0; transform: scale(2.6) rotate(-8deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ss-flat .isle-ticket,
+  .ss-spot .rays,
+  .ss-spot .emoji,
+  .results-you.best .results-cheer,
+  .prize-pills .pill,
+  .prize-pills .pill.done,
+  .soul-show .ranking.results .rank-row,
+  .soul-show .ranking.results .rank-row .place,
+  .soul-show .ranking.results .rank-row.you::after {
+    animation: none;
+  }
+}

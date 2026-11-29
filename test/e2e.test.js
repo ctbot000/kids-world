@@ -341,6 +341,15 @@ async function clickSwitch(page, selector) {
 // dialog has landed.
 const clickQuiz = (page, level) => clickSwitch(page, `#modal .quiz-picker [data-level="${level}"]:not(:disabled)`);
 
+// A show over the whole screen (ui-souls.js, ui-prizes.js), skipped on to where it
+// holds and says what it is about, with its buttons.
+const heldShow = (page) =>
+  until(page, () => {
+    const s = window.kidsWorld.ui.soulScreen;
+    if (s && !s.buttons.childElementCount) s.skip();
+    return s?.buttons.childElementCount > 0;
+  });
+
 // A real click in the middle of something beside a see-through dialog, which
 // must not be under the dialog: that would take the click instead.
 async function clickBeside(page, selector) {
@@ -8032,19 +8041,22 @@ test('the isle’s intro plays the first time you come, before its story, and th
     await delay(2500);
     assert.equal(await page.evaluate((code) => window.kidsWorld.game.code === code, room.code), true, 'held while the ending plays');
     await page.click('#modal .film-skip');
-    // Straight after it, the ticket to the second episode: everyone there as
-    // the first was told to its end is given one, to keep.
-    await until(page, () => document.querySelector('#modal .isle-ticket'));
-    assert.match(await page.$eval('#modal h2', (el) => el.textContent), /You got the Rainbow Ticket!/);
-    assert.equal(await page.$eval('#modal .isle-ticket', (el) => el.getAttribute('aria-label')), 'Rainbow Ticket: admit one to Episode 2, The Rainbow of Adventure Isle');
+    // Straight after it, the ticket to the second episode, over the whole
+    // screen: everyone there as the first was told to its end is given one,
+    // to keep.
+    await until(page, () => document.querySelector('.soul-show.prize'));
+    assert.equal(await page.$eval('.soul-show', (el) => el.getAttribute('aria-label')), 'Rainbow Ticket: admit one to Episode 2, The Rainbow of Adventure Isle');
+    await heldShow(page);
+    assert.match(await page.$eval('.soul-show', (el) => el.textContent), /You got the ticket to Episode 2!🎫 Rainbow TicketIt lets you into Episode 2, The Rainbow of Adventure Isle/);
     assert.deepEqual(await page.evaluate(() => [window.kidsWorld.isle.data.stats.toldstar, window.kidsWorld.profile.data.stats.toldstar]), [1, 0], 'counted in the isle’s own world of you');
     assert.equal(await page.evaluate((code) => window.kidsWorld.game.code === code, room.code), true, 'held while it shows, too');
     await page.evaluate(() => (window.kidsWorld.ui.nextGo.left = 60));
-    await clickButton(page, 'Hooray!', '#modal');
+    await clickButton(page, 'Hooray!', '.soul-show');
     // Then the stage's results, and its golden key quiz, there and then: not
     // a minute later, as they would have come had the film played to its end.
-    await until(page, () => document.querySelector('#modal .ranking.results'), null, 5000);
-    await clickButton(page, 'Done', '#modal');
+    await until(page, () => document.querySelector('.soul-show.board .ranking.results'), null, 5000);
+    await heldShow(page);
+    await clickButton(page, 'Done', '.soul-show');
     await until(page, () => document.querySelector('#modal h2')?.textContent.includes('golden key quiz'), null, 5000);
     await page.evaluate(() => window.kidsWorld.ui.closeModal());
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('kidsworld.isleFilms'))), ['intro', 'ending']);
@@ -8115,11 +8127,13 @@ test('an episode told to its end asks how you liked it, and the admin page shows
     assert.equal(await page.$eval('#modal .rate-star:nth-child(4)', (b) => b.getAttribute('aria-pressed')), 'true');
     await page.click('#modal .rate-send');
     // Then the ticket the episode gives, and the stage's results, as ever.
-    await until(page, () => document.querySelector('#modal .isle-ticket'));
+    await until(page, () => document.querySelector('.soul-show.prize'));
     await until(page, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('You gave Episode 1 ★★★★☆')));
-    await clickButton(page, 'Hooray!', '#modal');
-    await until(page, () => document.querySelector('#modal .ranking.results'), null, 5000);
-    await clickButton(page, 'Done', '#modal');
+    await heldShow(page);
+    await clickButton(page, 'Hooray!', '.soul-show');
+    await until(page, () => document.querySelector('.soul-show.board .ranking.results'), null, 5000);
+    await heldShow(page);
+    await clickButton(page, 'Done', '.soul-show');
 
     // At the keeper: theirs, for the first episode, and nothing left waiting on the page.
     await eventually(async () => (await keeper.store.ratings()).length === 1);
@@ -8917,25 +8931,33 @@ test('a stage of the isle won shows everyone’s results and pays each by what t
     room.broadcast({ t: 'won', by: pids, hero: me, x: c.x, y: c.y, z: c.z, board });
     const mine = board.find((r) => r.id === me);
     assert.deepEqual([mine.place, mine.score, mine.gems], [1, 6 * 2 + 9 * 3 + 25 + 5, 2]);
-    await until(page, () => document.querySelector('#modal .ranking.results'));
+    // Over the whole screen: the stage's trophy, and under it everyone's results.
+    await until(page, () => document.querySelector('.soul-show.board .ranking.results'));
+    await heldShow(page);
     const shown = await page.evaluate(() => ({
-      title: document.querySelector('#modal h2').textContent,
-      you: document.querySelector('#modal .results-you').textContent,
-      rows: [...document.querySelectorAll('#modal .ranking.results .rank-row')].map((el) => el.textContent),
-      first: document.querySelector('#modal .rank-row').classList.contains('you'),
+      label: document.querySelector('.soul-show').getAttribute('aria-label'),
+      title: document.querySelector('.soul-show h2').textContent,
+      you: document.querySelector('.soul-show .results-you .results-cheer').textContent,
+      got: document.querySelector('.soul-show .prize-pills').getAttribute('aria-label'),
+      rows: [...document.querySelectorAll('.soul-show .ranking.results .rank-row')].map((el) => el.textContent),
+      first: document.querySelector('.soul-show .rank-row').classList.contains('you'),
     }));
+    assert.equal(shown.label, 'Shipwreck Shore won! Everyone’s results');
     assert.match(shown.title, /🏆 Shipwreck Shore won!/);
-    assert.match(shown.you, new RegExp(`You helped the most! You got 🪙 ${mine.coins} coins and 💎 2 diamonds`));
+    assert.equal(shown.you, '🏅 You helped the most!');
+    assert.equal(shown.got, `You got ${mine.coins} coins and 2 diamonds`);
     assert.equal(shown.rows.length, 2);
-    assert.match(shown.rows[0], /🥇Brave Fox \(you\)👾 6👑 9🚩 25s🤝 1⭐ 69🪙 \d+ 💎 2/);
-    assert.match(shown.rows[1], /🥈Sunny Otter👾 2⭐ 4🪙 6 💎 1/);
+    assert.match(shown.rows[0], /^🥇.+Brave Fox \(you\)👾 6👑 9🚩 25s🤝 1⭐ 69🪙 \d+ 💎 2$/u);
+    assert.match(shown.rows[1], /^🥈.+Sunny Otter👾 2⭐ 4🪙 6 💎 1$/u);
     assert.ok(shown.first, 'you, picked out');
+    // What you got, counted in.
+    await until(page, (n) => document.querySelector('.soul-show .pill.coins b')?.textContent === `+${n}` && document.querySelector('.soul-show .pill.gems b')?.textContent === '+2', mine.coins);
     const after = await page.evaluate(() => ({ coins: window.kidsWorld.isle.data.coins, diamonds: window.kidsWorld.isle.data.basket.diamond }));
     assert.deepEqual(after, { coins: before.coins + mine.coins, diamonds: before.diamonds + 2 }, 'paid your own share');
     // The golden key quiz waits for it, and comes up once it is closed.
     await delay(2000);
-    assert.ok(await page.evaluate(() => !!document.querySelector('#modal .ranking.results')), 'not over the results');
-    await clickButton(page, 'Done', '#modal');
+    assert.ok(await page.evaluate(() => !!document.querySelector('.soul-show .ranking.results') && document.getElementById('modal').hidden), 'not over the results');
+    await clickButton(page, 'Done', '.soul-show');
     await until(page, () => !document.getElementById('modal').hidden && document.querySelector('#modal h2')?.textContent.includes('golden key quiz'));
     assert.deepEqual(pageErrors, []);
   } finally {
@@ -9717,9 +9739,13 @@ test('treasure chest keys on Adventure Isle come only from a quiz after a camp i
   await until(page, () => window.kidsWorld.game.quiz?.keyQuiz && document.querySelector('#modal .quiz-answer'));
   await answer(true);
   await clickButton(page, 'How you did', '#modal');
-  await until(page, () => document.querySelector('#modal .quiz-result')?.textContent.includes('golden key'));
+  // A golden key: shown over the whole screen, the quiz's window gone.
+  await until(page, () => document.querySelector('.soul-show.prize') && document.getElementById('modal').hidden);
+  await heldShow(page);
+  assert.match(await page.$eval('.soul-show', (el) => el.textContent), /Right! You earned a golden key!👑 Golden KeyYou have 👑 1 golden key now/);
   assert.deepEqual(await page.evaluate(() => [window.kidsWorld.isle.data.keys, window.kidsWorld.isle.data.gkeys]), [0, 1]);
-  await clickButton(page, 'Done', '#modal');
+  await clickButton(page, 'Hooray!', '.soul-show');
+  await until(page, () => !document.querySelector('.soul-show') && window.kidsWorld.input.enabled);
   const before = await page.evaluate(() => ({ coins: window.kidsWorld.isle.data.coins, diamonds: window.kidsWorld.isle.data.basket.diamond }));
   await standBy(gc);
   await until(page, () => !document.getElementById('ride').hidden && document.getElementById('ride').textContent.includes('👑 Open'));
