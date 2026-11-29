@@ -515,6 +515,9 @@ export class Game extends EventTarget {
     // free, and one for a golden key for each stage you helped win, waiting
     // in turn ({ gold, at, told, quiz }), until each is taken.
     this.keyOffers = [];
+    // A trade of soul weapon parts with a friend on the isle (trades.js) that you
+    // are in or are asked to, as the island last told it, or null (tradeNews).
+    this.trade = null;
     // A stage won: everyone's results (islandWon), for the window (ui.js).
     this.stageResults = null;
     // The shared isle's next stage once this one is conquered (setNextStage).
@@ -673,7 +676,7 @@ export class Game extends EventTarget {
 
   joinMessage() {
     const p = this.profile;
-    return { t: 'join', protocol: PROTOCOL, name: p.name, look: p.shownLook, token: this.token, ...(this.who ? { who: this.who } : {}), ...(this.friendWho ? { friendWho: this.friendWho } : {}), ...(this.typedPasscode ? { passcode: this.typedPasscode } : {}), ...(this.invitePass ? { pass: this.invitePass } : {}) };
+    return { t: 'join', protocol: PROTOCOL, name: p.name, look: p.shownLook, token: this.token, trade: true, ...(this.who ? { who: this.who } : {}), ...(this.friendWho ? { friendWho: this.friendWho } : {}), ...(this.typedPasscode ? { passcode: this.typedPasscode } : {}), ...(this.invitePass ? { pass: this.invitePass } : {}) };
   }
 
   // The monster figures you have in My collection (shared/gashapon.js), as
@@ -948,6 +951,10 @@ export class Game extends EventTarget {
       // What someone here has come by of soul weapons (souls.js).
       case 'soul':
         this.soulNews(msg);
+        break;
+      // A trade of their parts with a friend (trades.js).
+      case 'trade':
+        this.tradeNews(msg);
         break;
       // A weapon's soul beaten, in a duel with it (shared/nod/duel.js).
       case 'duel':
@@ -4150,6 +4157,55 @@ export class Game extends EventTarget {
     if (msg.op === 'forged' && soulOf(msg.w)) this.emit('toast', { icon: '⚒️', text: `${name} put ${soulOf(msg.w).name}, ${soulOf(msg.w).title}, together!` });
     else if (msg.op === 'won' && soulOf(msg.w)) this.emit('toast', { icon: soulOf(msg.w).icon, text: `${name} beat ${soulOf(msg.w).soul.name}: ${soulOf(msg.w).name} is theirs!` });
     else if (msg.op === 'fused' && soulWeapon(msg.key)) this.emit('toast', { icon: '💫', text: `${name} combined two soul weapons into ${soulWeapon(msg.key).name}!` });
+    else if (msg.op === 'traded' && msg.with !== this.pid) this.emit('toast', { icon: '🤝', text: `${name} and ${this.players.get(msg.with)?.name ?? 'a friend'} traded parts of soul weapons!` });
+  }
+
+  // ------------------------------------------------ trading parts
+
+  // A trade of soul weapon parts with a friend here (trades.js), as the island tells
+  // it: the one you are in or are asked to (s), or null. Done, the parts you gave go
+  // out of yours and those you got come in, at once ('trade-done'); over without a
+  // trade, 'trade-end' says why (by: who stopped it, gone: who left, late: the one
+  // asked never came).
+  tradeNews(msg) {
+    const s = msg.s && typeof msg.s === 'object' && Array.isArray(msg.s.give) ? msg.s : null;
+    // (Not one you stopped, as the island may tell of it once more on the way.)
+    this.trade = s && (s.a === this.pid || s.b === this.pid) && s.id !== this.tradeStopped ? s : null;
+    const d = msg.done ?? msg.end;
+    const side = d?.a === this.pid ? 0 : d?.b === this.pid ? 1 : -1;
+    if (msg.done && side >= 0 && Array.isArray(msg.done.give)) {
+      const got = this.profile.tradeParts(msg.done.give[side], msg.done.give[1 - side]);
+      this.sound.play('soul-trade');
+      this.emit('trade-done', { id: d.id, with: side ? d.a : d.b, ...got });
+    } else if (msg.end && side >= 0) this.emit('trade-end', { ...msg.end, with: side ? d.a : d.b });
+    this.emit('trade');
+  }
+
+  // Asking someone here to trade (their pid); coming to the trade you are asked to;
+  // what you put in ([[key, i, how many], ...]) and the parts you lack ([[key, i],
+  // ...]); ✅ Trade! (or not yet) to it as you last saw it; and stopping, or not now.
+  tradeAsk(pid) {
+    this.send({ t: 'trade', op: 'ask', to: pid });
+  }
+
+  tradeJoin() {
+    if (this.trade?.b === this.pid && !this.trade.here) this.send({ t: 'trade', op: 'join', id: this.trade.id });
+  }
+
+  tradeGive(give, wants) {
+    if (this.trade) this.send({ t: 'trade', op: 'give', id: this.trade.id, give, wants });
+  }
+
+  tradeOk(on) {
+    if (this.trade) this.send({ t: 'trade', op: 'ok', id: this.trade.id, v: this.trade.v, on });
+  }
+
+  tradeClose() {
+    if (!this.trade) return;
+    this.send({ t: 'trade', op: 'close', id: this.trade.id });
+    this.tradeStopped = this.trade.id;
+    this.trade = null;
+    this.emit('trade');
   }
 
   // The treasure whirling up out of a chest and flying, coin after coin, to

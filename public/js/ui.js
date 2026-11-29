@@ -47,6 +47,7 @@ import { drawKitchen, KITCHEN_H, KITCHEN_W, rubPoints, VESSEL } from './render/k
 import { Kitchen3D } from './render/kitchen3d.js';
 import { robotKitDialog } from './ui-robokit.js';
 import { duelCard, forgeChip, soulCards, soulChestLine, soulDuelIntro, soulDuelOver, soulForge, soulLines, soulPartShow, soulSays, soulStageSoon } from './ui-souls.js';
+import { tradeDone, tradeEnd, tradeNews } from './ui-trade.js';
 import { stockDialog } from './ui-stocks.js';
 import { BY_HEART, workbookByKey, workbookProgress, WORKBOOKS } from './shared/study.js';
 import { BRUSHES, COLORS as DRAW_COLORS, decodePicture, GALLERY_MAX, isBoard, isFrame, MAX_POINTS, PICTURE_H, PICTURE_W } from './shared/drawing.js';
@@ -307,7 +308,7 @@ const RANKING_WORLDS = [
 // someone is — the tag over them in the world, the ranking, the players, an
 // invitation, the friends on an island: it travels in their look (look.level).
 // ⭐N, with the level said aloud on a hover.
-const levelTag = (look) => (look?.level ? h('span', { class: 'tag-level', title: `Level ${look.level}` }, `⭐${look.level} `) : null);
+export const levelTag = (look) => (look?.level ? h('span', { class: 'tag-level', title: `Level ${look.level}` }, `⭐${look.level} `) : null);
 
 
 export class UI {
@@ -4159,6 +4160,10 @@ export class UI {
     on('soul-part', (e) => soulPartShow(this, e.detail));
     on('soul-says', (e) => soulSays(this, e.detail));
     on('duel', (e) => soulDuelOver(this, e.detail));
+    // Trading their parts with a friend (ui-trade.js): asked, in it, done, or over.
+    on('trade', () => tradeNews(this));
+    on('trade-done', (e) => tradeDone(this, e.detail));
+    on('trade-end', (e) => tradeEnd(this, e.detail));
     on('quiz', () => this.quizNews());
     on('next-stage', () => this.nextStageNews());
     on('tool', () => {
@@ -4226,6 +4231,7 @@ export class UI {
     this.bossSpeech = null;
     $('chatlog').replaceChildren();
     this.closeModal();
+    for (const el of $('invitations').querySelectorAll('.trade-ask')) el.remove();
   }
 
   // On the shared isle nobody builds and nobody flies on their own, so its

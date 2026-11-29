@@ -16,6 +16,8 @@
 // seven are one. It keeps the form of the first and strikes with every soul in it.
 // Nothing is lost by it: any can be taken apart again (split).
 //
+// Parts to spare can be swapped with a friend on the isle (trades.js, tradeParts).
+//
 // What someone has of all this is in the isle's own gear of theirs (shop.js
 // cleanGear, gear.souls): see emptySouls.
 import { episodeOf, stagesOf } from './isle-story.js';
@@ -490,6 +492,53 @@ export function meltPart(souls, key, i) {
   if (counts.some(Boolean)) souls.parts[key] = counts;
   else delete souls.parts[key];
   return true;
+}
+
+// ------------------------------------------------ trading with a friend
+
+// Every part someone has to spare, [[key, i, how many], ...], in the order of the
+// weapons and their parts: what they may put in a trade (trades.js).
+export function spareParts(souls) {
+  const out = [];
+  for (const w of SOULS) w.parts.forEach((_, i) => spareOf(souls, w.key, i) && out.push([w.key, i, spareOf(souls, w.key, i)]));
+  return out;
+}
+
+// Every part someone lacks of the weapons they still want parts of: [[key, i], ...].
+export function partsWanted(souls) {
+  const out = [];
+  for (const w of SOULS) if (wantsParts(souls, w.key)) partsOf(souls, w.key).forEach((n, i) => n || out.push([w.key, i]));
+  return out;
+}
+
+// A trade with a friend done (trades.js), souls is changed: what was given goes out
+// of them — only what is to spare, never the one a weapon still wants — and what was
+// got comes in (up to PART_MAX of each). Each list is [[key, i, how many], ...].
+// Returns what changed hands here: { gave, got } as lists like those, and fresh, the
+// parts got that they had none of ([[key, i], ...]).
+export function tradeParts(souls, give, get) {
+  const gave = [];
+  for (const [key, i, n] of give) {
+    const k = Math.min(n, spareOf(souls, key, i));
+    if (!(k > 0)) continue;
+    const counts = [...partsOf(souls, key)];
+    counts[i] -= k;
+    if (counts.some(Boolean)) souls.parts[key] = counts;
+    else delete souls.parts[key];
+    gave.push([key, i, k]);
+  }
+  const got = [];
+  const fresh = [];
+  for (const [key, i, n] of get) {
+    const counts = [...partsOf(souls, key)];
+    const k = Math.min(n, PART_MAX - (counts[i] ?? PART_MAX));
+    if (!(k > 0)) continue;
+    if (!counts[i] && wantsParts(souls, key)) fresh.push([key, i]);
+    counts[i] += k;
+    souls.parts[key] = counts;
+    got.push([key, i, k]);
+  }
+  return { gave, got, fresh };
 }
 
 // ---------------------------------------------------------------- the forge

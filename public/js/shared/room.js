@@ -59,6 +59,7 @@ import { hasPower, METEOR_FALL_MS, ROD_LOB_MS, weaponOf } from './shop.js';
 import { duelWorld, SoulDuel } from './nod/duel.js';
 import { packBoss } from './book/bosses.js';
 import { soulOf, soulWeapon } from './souls.js';
+import { ASK_EVERY_MS, Trades } from './trades.js';
 import { cleanChat, cleanIslandName, cleanLook, cleanName, EMOTE_KEYS, isValidName, lookHair, lookTall, NAME_MAX, PHRASES, randomIslandName, randomName, STICKERS } from './words.js';
 
 // The most HP someone has, from the level on their look.
@@ -315,6 +316,8 @@ export class Room {
     // The games of Go at the island's Go boards (go.js), never saved either.
     this.go = new GoSim();
     this.goSent = '';
+    // Parts of soul weapons being traded on the isle (trades.js), never saved either.
+    this.trades = new Trades();
     // The fireflies out tonight (their critter ids), and whether it is night
     // as far as they are concerned. Never saved: they come out again at dusk.
     this.fireflies = [];
@@ -496,6 +499,8 @@ export class Room {
     if (this.go.left(pid)) this.sendGo();
     this.hideSeekLeft(pid);
     this.raceLeft(pid);
+    const trade = this.trades.left(pid);
+    if (trade) this.tradeOver(trade, { gone: pid });
     p.online = false;
     this.broadcast({ t: 'left', pid });
     if (this.host === pid) this.passHost();
@@ -774,6 +779,9 @@ export class Room {
       case 'soul':
         this.soulOp(p, msg);
         break;
+      case 'trade':
+        this.tradeOp(conn, p, msg);
+        break;
       case 'isle':
         this.isleOp(conn, p, msg);
         break;
@@ -872,9 +880,10 @@ export class Room {
       p.name = this.uniqueName(wanted, p.id);
       p.ai = msg.ai === true;
       p.friendWho = friendWho;
+      p.trades = msg.trade === true;
     } else {
       const spawn = this.world.spawn;
-      p = { id: this.nextPid++, name: this.uniqueName(wanted, 0), look, online: true, s: [spawn.x, spawn.y, spawn.z, 0, 0, 0], ...(who ? { who } : {}), friendWho, ...(msg.ai === true ? { ai: true } : {}) };
+      p = { id: this.nextPid++, name: this.uniqueName(wanted, 0), look, online: true, s: [spawn.x, spawn.y, spawn.z, 0, 0, 0], ...(who ? { who } : {}), friendWho, ...(msg.ai === true ? { ai: true } : {}), trades: msg.trade === true };
       p.hp = p.maxHp = hpFor(p);
       this.players.set(p.id, p);
       this.prunePlayers();
@@ -901,6 +910,11 @@ export class Room {
     this.sendWelcome(conn, c);
     this.sendSong(conn);
     this.tellFriendWho();
+    // Back in the middle of a trade (a page reloaded, say): told of it again, or,
+    // on a page that cannot trade, out of it.
+    const trade = this.trades.of(p.id);
+    if (trade && p.trades) this.sendTrade(trade);
+    else if (trade && this.trades.close(p.id, trade.id)) this.tradeOver(trade, { gone: p.id });
     this.changed();
   }
 
@@ -1740,6 +1754,8 @@ export class Room {
       for (const fx of this.hideseek.step(this.world, now, where)) this.broadcast({ t: 'hsfx', ...fx });
       this.sendHideSeek();
     }
+    // Someone asked to trade who never came.
+    if (this.trades.list.size) for (const t of this.trades.expire(now)) this.tradeOver(t, { late: true });
     // A race round a racing island's track, as it goes.
     if (this.race?.round) {
       const drivers = new Set(this.critters.list.filter((c) => c.type === 'kart' && c.rider).map((c) => c.rider));
@@ -3567,6 +3583,79 @@ export class Room {
       this.broadcast({ t: 'soul', op: 'part', pid: p.id, w: w.key, i: msg.i, at });
     } else if ((msg.op === 'forged' || msg.op === 'won') && w) this.broadcast({ t: 'soul', op: msg.op, pid: p.id, w: w.key });
     else if (msg.op === 'fused' && soulWeapon(msg.key)?.souls.length > 1) this.broadcast({ t: 'soul', op: 'fused', pid: p.id, key: msg.key });
+  }
+
+  // ------------------------------------------------ trading parts
+
+  // Trading parts of soul weapons with someone else on the isle (trades.js): asking
+  // them (to: their pid), coming when asked, what you put in and still lack, ✅
+  // Trade! or not yet (on) to it as it was (v), and stopping. Both are told how it
+  // stands whenever it changes ({ t: 'trade', s }); once both said yes to the same,
+  // what changed hands ({ t: 'trade', done }), for each page to take its own out
+  // and put the other's in; and everyone there hears they traded.
+  tradeOp(conn, p, msg) {
+    if (!this.shared || !this.adventure || this.adventure.duel) return;
+    if (msg.op === 'ask') {
+      this.tradeAsk(conn, p, msg.to);
+      return;
+    }
+    if (msg.op === 'join') {
+      const t = this.trades.join(p.id, msg.id);
+      if (t) this.sendTrade(t);
+    } else if (msg.op === 'give') {
+      const t = this.trades.give(p.id, msg.id, msg.give, msg.wants);
+      if (t) this.sendTrade(t);
+    } else if (msg.op === 'ok') {
+      const res = this.trades.ok(p.id, msg.id, msg.v, msg.on === true);
+      if (res?.done) this.tradeDone(res.trade);
+      else if (res) this.sendTrade(res.trade);
+    } else if (msg.op === 'close') {
+      const t = this.trades.close(p.id, msg.id);
+      if (t) this.tradeOver(t, { by: p.id });
+    }
+  }
+
+  // Asking someone on the isle to trade: told of it at once (an old page, which
+  // cannot, never is), and so is whoever asked, or why not.
+  tradeAsk(conn, p, to) {
+    const now = this.now();
+    if (now - (p.tradeAskAt ?? -Infinity) < ASK_EVERY_MS) return;
+    p.tradeAskAt = now;
+    const q = Number.isInteger(to) ? this.players.get(to) : null;
+    if (!q?.online || q.ai || q === p) {
+      this.notice(conn, 'They are not on this island any more.', 'info');
+      return;
+    }
+    if (!q.trades) {
+      this.notice(conn, `${q.name} has to reload Kids World before they can trade.`, 'info');
+      return;
+    }
+    const res = this.trades.ask(p.id, q.id, now);
+    if (res.why === 'mine') this.notice(conn, `Finish trading with ${this.players.get(res.with)?.name ?? 'your friend'} first!`, 'info');
+    else if (res.why === 'busy') this.notice(conn, `${q.name} is trading with somebody else just now. Try again in a moment!`, 'info');
+    if (res.trade) this.sendTrade(res.trade);
+  }
+
+  sendTrade(t) {
+    const msg = { t: 'trade', s: Trades.pack(t) };
+    this.sendToPid(t.a, msg);
+    this.sendToPid(t.b, msg);
+  }
+
+  // Both said yes: the parts change hands, on both their pages.
+  tradeDone(t) {
+    const msg = { t: 'trade', s: null, done: { id: t.id, a: t.a, b: t.b, give: t.give } };
+    this.sendToPid(t.a, msg);
+    this.sendToPid(t.b, msg);
+    this.broadcast({ t: 'soul', op: 'traded', pid: t.a, with: t.b });
+  }
+
+  // Over with nothing traded: stopped by one of them (by), one gone from the island
+  // (gone), or the one asked never came (late); here, whether they had come.
+  tradeOver(t, why) {
+    const msg = { t: 'trade', s: null, end: { id: t.id, a: t.a, b: t.b, here: t.here, ...why } };
+    this.sendToPid(t.a, msg);
+    this.sendToPid(t.b, msg);
   }
 
   // Someone on the shared isle starting a new game of it, from stage 1 (of

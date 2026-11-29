@@ -1,5 +1,6 @@
 // The sounds of soul weapons (shared/souls.js): each soul's own as its weapon is
-// swung, a part coming out of a golden chest, the Soul Forge, and their souls.
+// swung, a part coming out of a golden chest, the Soul Forge, parts traded with a
+// friend, and their souls.
 // Made as they are heard (sound.js tone and noise).
 const NOTE = (n) => 440 * 2 ** ((n - 69) / 12);
 const r = () => 0.96 + Math.random() * 0.08;
@@ -182,6 +183,15 @@ export const SOUL_SOUNDS = {
   'soul-split': (s) => {
     s.noise(0.5, { type: 'bandpass', freq: 3000, sweep: 400, q: 1.2, gain: 0.26 });
     [79, 74, 71, 67].forEach((n, i) => s.tone(NOTE(n), { at: i * 0.08, decay: 0.4, gain: 0.1, type: 'triangle' }));
+  },
+  // Parts changing hands with a friend (trades.js): two little runs passing each
+  // other, one going up and one coming down, and a bright chord where they meet.
+  'soul-trade': (s) => {
+    [72, 76, 79, 84].forEach((n, i) => s.tone(NOTE(n), { at: i * 0.08, decay: 0.34, gain: 0.07, type: 'triangle' }));
+    [91, 88, 84, 79].forEach((n, i) => s.tone(NOTE(n), { at: 0.04 + i * 0.08, decay: 0.3, gain: 0.045, type: 'triangle' }));
+    s.noise(0.6, { at: 0.28, type: 'highpass', freq: 5600, gain: 0.05 });
+    choir(s, [60, 67, 72, 76], 0.32, 1.5, 0.035);
+    [96, 100, 103].forEach((n, i) => s.tone(NOTE(n), { at: 0.4 + i * 0.07, decay: 0.5, gain: 0.025 }));
   },
   // Melted down.
   'soul-melt': (s) => {

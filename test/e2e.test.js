@@ -314,7 +314,8 @@ async function landed(page, element) {
 async function clickButton(page, text, scope = 'body') {
   for (let tries = 3; ; tries--) {
     const handle = await page.waitForFunction(
-      (text, scope) => [...document.querySelector(scope).querySelectorAll('button')].find((b) => b.textContent.includes(text) && !b.disabled && b.offsetParent !== null),
+      // (A scope not there yet must not throw: Puppeteer would stop polling.)
+      (text, scope) => [...(document.querySelector(scope)?.querySelectorAll('button') ?? [])].find((b) => b.textContent.includes(text) && !b.disabled && b.offsetParent !== null),
       { timeout: 15000 * SLOW },
       text,
       scope,
@@ -10082,6 +10083,91 @@ test('two soul weapons are combined into one and taken apart again, and a duel s
     await clickButton(page, '🚪 Give up this try', '#modal');
     await until(page, () => !window.kidsWorld.session && !document.getElementById('title').hidden);
     assert.deepEqual((await held()).made, ['toon'], 'it waits at the forge');
+  } finally {
+    await page.browserContext().close();
+    await games.shutdown();
+  }
+});
+
+// Parts of soul weapons traded with a friend on the isle (shared/trades.js,
+// ui-trade.js): asked from the Soul Forge, what the friend puts in and which of
+// yours they lack shown as it comes, ✅ Trade! on both sides, and the parts changed
+// hands; then asked by the friend, a card, turned down and taken up, and the friend
+// stopping.
+test('parts of soul weapons are traded with a friend on the isle: both say ✅ Trade!, and they change hands', { skip }, async () => {
+  const games = createGameServer({ log: () => {}, publicAdventure: true });
+  await new Promise((done) => games.listen(0, '127.0.0.1', done));
+  const { room } = games.publicAdventure;
+  const heard = [];
+  const friend = { send: (text) => heard.push(JSON.parse(text)), close() {} };
+  room.attach(friend);
+  room.receive(friend, { t: 'join', protocol: PROTOCOL, name: 'Happy Panda', look: { animal: 'panda' }, tickets: [], trade: true });
+  const panda = heard.find((m) => m.t === 'welcome').you;
+  const said = (fn) => [...heard].reverse().find((m) => m.t === 'trade' && fn(m));
+  const tell = (msg) => room.receive(friend, { t: 'trade', ...msg });
+  const page = await openPlayer(`http://127.0.0.1:${games.address().port}/`, { name: 'Keen Owl' });
+  const star = () => page.evaluate(() => window.kidsWorld.isle.data.gear.souls.parts.star);
+  try {
+    await clickButton(page, '⚔️ Adventure');
+    await clickButton(page, 'Adventure Isle');
+    await inGame(page);
+    await until(page, () => window.kidsWorld.game?.profile === window.kidsWorld.isle && window.kidsWorld.game.players.size === 2);
+    for (const p of room.players.values()) p.safeUntil = Infinity;
+    // Three Comet Pommels, two of them to spare, and the only Midnight Grip.
+    await page.evaluate(() => {
+      window.kidsWorld.isle.data.gear.souls.parts = { star: [3, 1, 0, 0, 0, 0, 0, 0] };
+      window.kidsWorld.ui.backpackDialog();
+    });
+    await clickButton(page, '⚒️ Soul Forge', '#modal');
+    await clickButton(page, '🤝 Trade parts', '#modal');
+    await clickButton(page, 'Happy Panda', '#modal .trade-friends');
+    await until(page, () => document.querySelector('#modal .trade-side.theirs')?.textContent.includes('Waiting for Happy Panda to come'));
+    const asked = said((m) => m.s).s;
+    assert.deepEqual([asked.b, asked.here], [panda, false]);
+    for (let n = 0; n < 50 && !said((m) => m.s?.wants[0].length); n++) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(said((m) => m.s?.wants[0].length).s.wants[0].some(([k, i]) => k === 'star' && i === 2), 'what you lack, for the friend to see');
+    // The friend comes, puts in a Dawn Wing, which you lack, and lacks a Comet Pommel.
+    tell({ op: 'join', id: asked.id });
+    tell({ op: 'give', id: asked.id, give: [['star', 2, 1]], wants: [['star', 0], ['star', 5]] });
+    await until(page, () => document.querySelector('#modal .trade-side.theirs .trade-part[data-part="star:2"]')?.textContent.includes('New for you'));
+    await until(page, () => document.querySelector('#modal .trade-spares .trade-part[data-part="star:0"]')?.textContent.includes('Happy Panda needs it'));
+    assert.equal(await page.$('#modal .trade-spares .trade-part[data-part="star:1"]'), null, 'the only Midnight Grip is not to spare');
+    // In goes a Comet Pommel, and ✅.
+    await page.click('#modal .trade-spares .trade-part[data-part="star:0"]');
+    await until(page, () => document.querySelector('#modal .trade-side.mine .trade-part[data-part="star:0"]'));
+    await clickButton(page, '✅ Trade!', '#modal');
+    await until(page, () => document.querySelector('#modal .trade-side.mine')?.textContent.includes('You said Trade'));
+    const s = said((m) => m.s?.ok[0]).s;
+    assert.deepEqual(s.give, [[['star', 0, 1]], [['star', 2, 1]]]);
+    assert.deepEqual(await star(), [3, 1, 0, 0, 0, 0, 0, 0], 'nothing till both say so');
+    tell({ op: 'ok', id: s.id, v: s.v, on: true });
+    await until(page, () => document.querySelector('#modal h2')?.textContent.includes('Traded with Happy Panda'));
+    assert.match(await page.$eval('#modal', (el) => el.textContent), /You got.*Dawn Wing.*New!.*You gave.*Comet Pommel/);
+    assert.deepEqual(await star(), [2, 1, 1, 0, 0, 0, 0, 0]);
+    assert.deepEqual(said((m) => m.done).done.give, s.give, 'the friend hears it done too');
+    assert.deepEqual(await page.evaluate(() => [window.kidsWorld.isle.data.stats.trades, Boolean(window.kidsWorld.isle.data.stickers.swapsies)]), [1, true]);
+    await clickButton(page, '👍 OK', '#modal');
+    await until(page, () => document.getElementById('modal').hidden);
+
+    // Asked by the friend: a card. Not now — and they hear so.
+    const me = await page.evaluate(() => window.kidsWorld.game.pid);
+    tell({ op: 'ask', to: me });
+    await until(page, () => document.querySelector('#invitations .trade-ask')?.textContent.includes('Happy Panda wants to 🤝 trade parts'));
+    await clickButton(page, 'Not now', '#invitations .trade-ask');
+    await until(page, () => !document.querySelector('#invitations .trade-ask'));
+    for (let n = 0; n < 50 && !said((m) => m.end); n++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(said((m) => m.end).end.by, me);
+    assert.ok(await page.evaluate(() => document.getElementById('modal').hidden), 'no window for it');
+    // Asked again, and taken up: the window. The friend stops, and you are told.
+    room.players.get(panda).tradeAskAt = -Infinity;
+    tell({ op: 'ask', to: me });
+    await until(page, () => document.querySelector('#invitations .trade-ask'));
+    await clickButton(page, 'Let’s trade', '#invitations .trade-ask');
+    await until(page, () => document.querySelector('#modal .trade-side.theirs')?.textContent.includes('Happy Panda is choosing'));
+    tell({ op: 'close', id: said((m) => m.s?.here).s.id });
+    await until(page, () => document.getElementById('modal').hidden && [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Happy Panda stopped trading')));
+    assert.equal(await page.evaluate(() => window.kidsWorld.game.trade), null);
+    assert.deepEqual(pageErrors, []);
   } finally {
     await page.browserContext().close();
     await games.shutdown();

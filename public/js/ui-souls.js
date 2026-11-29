@@ -1,6 +1,7 @@
 // What there is to see and do of soul weapons (shared/souls.js), opened from ui.js:
 // the Soul Forge — each weapon's parts, putting it together, facing its soul, and
-// combining those that are yours — and the great shows over the whole screen
+// combining those that are yours (and trading parts with a friend: ui-trade.js) —
+// and the great shows over the whole screen
 // (render/soul-shows.js) as a part is found, a weapon put together, its soul beaten
 // and two weapons made one; and the words of a duel with a soul (nod/duel.js).
 //
@@ -27,6 +28,7 @@ import {
   whereFound,
 } from './shared/souls.js';
 import { wornWeapon } from './shared/shop.js';
+import { tradeChip } from './ui-trade.js';
 
 const specOf = (id) => soulWeapon(`${SOUL_KEY}${id}`);
 const heldWith = (souls, key) => souls.held.find((id) => soulsIn(id).includes(key)) ?? '';
@@ -34,7 +36,7 @@ const gently = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').mat
 
 // The stage and what is played on it, loaded once; null where it cannot be had.
 let staging = null;
-const loadStage = () => (staging ??= Promise.all([import('./render/soul-stage.js'), import('./render/soul-shows.js')]).then(([a, b]) => ({ ...a, ...b })).catch(() => null));
+export const loadStage = () => (staging ??= Promise.all([import('./render/soul-stage.js'), import('./render/soul-shows.js')]).then(([a, b]) => ({ ...a, ...b })).catch(() => null));
 // Ready for a show about to come (a chest opened with a part in it).
 export const soulStageSoon = () => void loadStage();
 
@@ -207,8 +209,8 @@ export function soulPartShow(ui, got) {
           : got.fresh
             ? `${got.found} of ${w.parts.length} parts found.`
             : got.spare
-              ? `${w.name} is put together, so this one is to spare: melt it at the ⚒️ Soul Forge for 🪙 ${MELT_COINS}.`
-              : `You have ${got.have} of it now. Melt one to spare at the ⚒️ Soul Forge for 🪙 ${MELT_COINS}.`,
+              ? `${w.name} is put together, so this one is to spare: melt it at the ⚒️ Soul Forge for 🪙 ${MELT_COINS}, or 🤝 trade it with a friend.`
+              : `You have ${got.have} of it now. Melt one to spare at the ⚒️ Soul Forge for 🪙 ${MELT_COINS}, or 🤝 trade it with a friend.`,
         more: wantsParts(souls, w.key) ? dots(w, counts, got.i) : null,
         buttons: [
           ...(ready && !duel ? [['⚒️ To the Soul Forge!', () => soulForge(ui, w.key), 'yellow']] : []),
@@ -565,7 +567,7 @@ export function soulForge(ui, key = '') {
       };
       redraw = draw;
       root.append(
-        h('div', { class: 'dialog-head' }, h('h2', {}, '⚒️ Soul Forge'), coins, ui.profile === p ? h('button', { class: 'chip', type: 'button', onclick: () => ui.backpackDialog() }, '🎒 Backpack') : ''),
+        h('div', { class: 'dialog-head' }, h('h2', {}, '⚒️ Soul Forge'), coins, tradeChip(ui) ?? '', ui.profile === p ? h('button', { class: 'chip', type: 'button', onclick: () => ui.backpackDialog() }, '🎒 Backpack') : ''),
         h('p', { class: 'muted' }, 'Seven weapons no shop sells, one for each episode of Adventure Isle, each in pieces and with a soul of its own. Find every part, put it together, beat its soul — and combine those you win.'),
         tabs,
         h('div', { class: 'forge' }, view, h('div', { class: 'forge-side' }, about, act)),

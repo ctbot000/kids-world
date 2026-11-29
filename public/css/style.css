@@ -8571,6 +8571,244 @@ body.soul-told #toasts > :not(.sticker) {
   }
 }
 
+/* Trading parts with a friend (ui-trade.js): what each of you puts in, side
+   by side, and your parts to spare under them, each a tile to tap. */
+.trade-friends {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 14px 0 18px;
+}
+
+.trade-friend {
+  height: 46px;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.trade-friend:hover {
+  transform: translateY(-2px);
+}
+
+.trade-friend.asking {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.trade-who {
+  color: var(--pink-dark);
+}
+
+.trade-sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: stretch;
+  margin: 10px 0 16px;
+}
+
+.trade-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 190px;
+  padding: 10px 12px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--paper-2);
+  border: 3px solid var(--line);
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.trade-side.mine {
+  border-color: #9fd5ff;
+}
+
+.trade-side.theirs {
+  border-color: #ffb3d1;
+}
+
+.trade-side.ok {
+  border-color: var(--grass);
+  background: #ecffe0;
+}
+
+.trade-side.changed {
+  animation: trade-changed 0.7s ease-out;
+}
+
+@keyframes trade-changed {
+  from { box-shadow: 0 0 0 8px rgba(255, 210, 63, 0.75); }
+  to { box-shadow: 0 0 0 0 rgba(255, 210, 63, 0); }
+}
+
+.trade-side h3 {
+  margin: 0;
+}
+
+.panel p.trade-empty {
+  margin: auto 0;
+  padding: 0 8px;
+  color: var(--ink-soft);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.panel p.trade-state {
+  margin: auto 0 0;
+  font-weight: 700;
+  text-align: center;
+}
+
+.trade-arrows {
+  display: grid;
+  place-items: center;
+  font-size: 2.2rem;
+  color: var(--grape-dark);
+}
+
+.trade-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.trade-part {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 5px 8px;
+  border-radius: var(--radius-md);
+  background: #fff;
+  border: 2px solid var(--line);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.15;
+  text-align: center;
+}
+
+button.trade-part {
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.12s;
+}
+
+button.trade-part:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--soul);
+}
+
+button.trade-part:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.trade-part img,
+.trade-part .emoji {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  font-size: 2rem;
+  border-radius: var(--radius-sm);
+  background: radial-gradient(circle at 50% 45%, #3a2d74, #140e2c);
+  object-fit: contain;
+}
+
+.trade-part b {
+  overflow-wrap: anywhere;
+}
+
+.trade-of {
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+}
+
+.trade-part .count {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--sun);
+  font-weight: 800;
+}
+
+.trade-note {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--sun);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.trade-part.wanted {
+  border-color: var(--sun-dark);
+  box-shadow: 0 0 0 3px rgba(255, 210, 63, 0.5);
+}
+
+.trade-part.fresh {
+  border-color: var(--grass);
+  box-shadow: 0 0 0 3px rgba(108, 194, 74, 0.4);
+}
+
+.trade-part.fresh .trade-note {
+  background: #c9f2b4;
+}
+
+.trade-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 0 0 6px;
+}
+
+h2.trade-done + h3,
+.trade-done ~ .trade-foot {
+  margin-top: 16px;
+}
+
+.trade-foot .big {
+  width: auto;
+  min-width: 10em;
+  margin: 0;
+}
+
+.panel p.trade-wait {
+  margin: 0;
+  font-weight: 700;
+}
+
+.trade-burst {
+  font-size: 4rem;
+  text-align: center;
+  animation: ss-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+h2.trade-done {
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .trade-sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .trade-arrows {
+    transform: rotate(90deg);
+    font-size: 1.8rem;
+  }
+
+  .trade-side {
+    min-height: 0;
+  }
+}
+
 /* A duel with a soul: who it is, and what it says, across the screen. */
 .soul-banner {
   position: fixed;
