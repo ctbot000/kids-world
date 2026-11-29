@@ -8125,6 +8125,22 @@ test('an episode told to its end asks how you liked it, and the admin page shows
     const [rating] = await keeper.store.ratings();
     assert.deepEqual([rating.player, rating.name, rating.username, rating.episode, rating.stars, rating.journey], [made.player, 'Sunny Otter', 'otter', 1, 4, 1]);
     await until(page, () => window.kidsWorld.keeper.data.ratings.length === 0);
+    // A rating waiting sends the isle's copy first, however lately the last
+    // one went (a change to its counts alone waits a while otherwise): that
+    // copy says they saw the episode told to its end.
+    await until(page, () => window.kidsWorld.keeper.next() === null);
+    const sends = await page.evaluate(() => {
+      const { keeper: k, isle } = window.kidsWorld;
+      k.adventureSentAt = Date.now() + 3600000;
+      isle.count('steps');
+      const alone = k.next()?.msg.t ?? null;
+      k.data.ratings = [{ episode: 1, stars: 5, journey: 1 }];
+      const waiting = k.next()?.msg.t ?? null;
+      k.data.ratings = [];
+      k.adventureSentAt = 0;
+      return [alone, waiting];
+    });
+    assert.deepEqual(sends, [null, 'adventure']);
 
     // On the admin page's ⭐ Ratings tab, beside the isle's games: the first
     // episode's average, and the rating, by whom.
