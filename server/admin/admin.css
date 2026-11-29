@@ -1585,6 +1585,111 @@ button.link:hover {
   font-weight: 600;
 }
 
+/* ------------------------------------------------------------ Adventure Isle's ratings */
+
+/* Each episode a row: its name and how many gave each number of stars, its
+   average as a meter (the first series' hue on a lighter step of it), and
+   the figure; the meter goes under the name on a narrow screen. Then every
+   rating, the latest first. */
+.ratings {
+  --meter-track: #dbe8f8;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ratings {
+    --meter-track: #1d2d44;
+  }
+}
+
+.ratings > p {
+  margin: 0 0 12px;
+}
+
+.ratings h3 {
+  margin: 24px 0 8px;
+  font-size: 15px;
+}
+
+.rating-list {
+  margin: 0;
+  padding: 4px 16px;
+  list-style: none;
+}
+
+.rating-episode {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(120px, 220px) 84px;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.rating-episode:first-child {
+  border-top: 0;
+}
+
+.rating-episode.none .island-about b {
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.meter {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--meter-track);
+  overflow: hidden;
+}
+
+.meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--series-1);
+}
+
+.rating-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.25;
+}
+
+.rating-figure b {
+  font-size: 18px;
+}
+
+@media (max-width: 640px) {
+  .rating-episode {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .rating-episode .meter {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .rating-episode .rating-figure {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+}
+
+.rating-latest {
+  padding: 4px 16px;
+}
+
+.rating-row {
+  align-items: center;
+}
+
+.rating-stars {
+  flex: none;
+  font-size: 16px;
+  letter-spacing: 1px;
+}
+
 /* ------------------------------------------------------------ tests before a push */
 
 .tests {

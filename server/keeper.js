@@ -14,6 +14,9 @@
 //                                                   password's hash, the logged-in devices' tokens' hashes
 //   <data>/devices/<device>/quizbook.json           a login's quiz book (see shared/quizbook.js), which is
 //                                                   kept nowhere else, and the answers filed in it last
+//   <data>/devices/<device>/ratings.json            a login's stars for the episodes of Adventure Isle's
+//                                                   story it saw told to their end (see shared/ratings.js),
+//                                                   the latest for each
 //   <data>/devices/<device>/islands/<id>/info.json  the island's name, theme, code, times
 //   <data>/devices/<device>/islands/<id>/<day>.json the island as it was at the end of that day
 //   <data>/reports/<id>.json                        a problem a player told of: what they wrote,
@@ -88,6 +91,8 @@ import { cleanInvite, isFriendId, sortPlayers } from '../public/js/shared/friend
 import { progressOf } from '../public/js/shared/levels.js';
 import { cleanListing, sortListings } from '../public/js/shared/listing.js';
 import { cleanAnswers, fileAnswer, joinQuizBook, keptQuizBook, QUIZ_BOOK_MAX, timesRight } from '../public/js/shared/quizbook.js';
+import { toldKey } from '../public/js/shared/isle-story.js';
+import { cleanRating } from '../public/js/shared/ratings.js';
 import { boardsOf, RANKING_TOP, rankBoards } from '../public/js/shared/ranking.js';
 import { lookWithGear } from '../public/js/shared/shop.js';
 import { signWatch, trustWatchKey } from '../public/js/shared/watch.js';
@@ -600,6 +605,60 @@ export class KeeperStore extends EventEmitter {
       if (ids.size > filed.length) await this.writeQuizBook(device, { book, filed: [...ids] });
       return answers.map(({ level, q }) => ({ level, q, n: timesRight(book, level, q) }));
     });
+  }
+
+  // ------------------------------------------------ ratings
+
+  // A player's stars for the episodes of the isle's story (shared/
+  // ratings.js), as kept: { [episode]: { stars, journey, at } }, the latest
+  // for each. One there that cannot be read is an error, not none to write
+  // over it.
+  async readRatings(device) {
+    let kept = null;
+    try {
+      kept = JSON.parse(await readFile(this.path(device, 'ratings.json'), 'utf8'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    return keptRatings(kept);
+  }
+
+  // A player's rating of an episode (shared/ratings.js cleanRating), kept as
+  // their latest for it, once the isle's world of them says they saw it
+  // told to its end (as the page sends that first). Returns the rating kept,
+  // with when and the player's name: { episode, stars, journey, at, name }.
+  keepRating(player, raw) {
+    if (!isDeviceId(player)) return Promise.reject(new KeepError('bad', 'Log in to rate an episode.'));
+    const rating = cleanRating(raw);
+    if (!rating) return Promise.reject(new KeepError('bad', 'That is not a rating.'));
+    return this.serial(async () => {
+      const record = (await readJson(this.path(player, 'device.json'))) ?? {};
+      if (!(record.adventure?.profile?.stats?.[toldKey(rating.episode)] >= 1)) throw new KeepError('early', `See Episode ${rating.episode} told to its end first, then rate it.`);
+      const kept = await this.readRatings(player);
+      const at = this.now();
+      kept[rating.episode] = { stars: rating.stars, journey: rating.journey, at };
+      const text = JSON.stringify(kept);
+      this.room(text.length);
+      await this.write(this.path(player, 'ratings.json'), text);
+      return { ...rating, at, name: record.profile?.name ?? '' };
+    });
+  }
+
+  // Every player's ratings, for the admin pages, the latest first:
+  // [{ player, name, username, episode, stars, journey, at }].
+  async ratings() {
+    const root = join(this.dir, 'devices');
+    const out = [];
+    for (const device of await readdir(root).catch(() => [])) {
+      if (!isDeviceId(device)) continue;
+      const kept = keptRatings(await readJson(join(root, device, 'ratings.json')));
+      const episodes = Object.keys(kept);
+      if (!episodes.length) continue;
+      const info = await readJson(join(root, device, 'device.json'));
+      const login = await this.readLogin(device);
+      for (const ep of episodes) out.push({ player: device, name: info?.profile?.name ?? '', username: login?.username ?? '', episode: Number(ep), ...kept[ep] });
+    }
+    return out.sort((a, b) => b.at - a.at);
   }
 
   // ------------------------------------------------ logins
@@ -1287,6 +1346,20 @@ export class KeeperStore extends EventEmitter {
   }
 }
 
+// ---------------------------------------------------------------- ratings
+
+// A player's ratings as kept (see KeeperStore.readRatings), each tidied, and
+// anything else dropped.
+function keptRatings(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [key, r] of Object.entries(raw)) {
+    const rating = cleanRating({ episode: Number(key), stars: r?.stars, journey: r?.journey });
+    if (rating && Number.isFinite(r.at)) out[rating.episode] = { stars: rating.stars, journey: rating.journey, at: r.at };
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- problem reports
 
 // A problem a player told of, from a page (see KeeperClient.report): what
@@ -1966,6 +2039,14 @@ export class Keeper extends EventEmitter {
         const { book, changes } = await this.store.openQuizBook(mine('open your quiz book'), msg.book);
         this.reply(conn, { t: 'quizbook', book });
         this.tellQuizBook(conn, changes);
+        break;
+      }
+      case 'rate': {
+        // Their stars for an episode of the isle's story they saw told to
+        // its end, the latest for each kept (shared/ratings.js).
+        const rating = await this.store.keepRating(mine('rate an episode'), msg.rating);
+        this.reply(conn, { t: 'kept', what: 'rate', episode: rating.episode, stars: rating.stars });
+        this.note({ device: conn.player, what: 'rating', player: rating.name, episode: rating.episode, stars: rating.stars });
         break;
       }
       case 'quiz': {

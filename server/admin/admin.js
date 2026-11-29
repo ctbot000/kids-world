@@ -484,6 +484,7 @@ const DID = {
   adopt: (e) => ` brought ${e.islands ? (e.islands === 1 ? 'an island' : `${e.islands} islands`) : 'what they did'} from before into their login`,
   invite: (e) => ` invited ${e.to || 'a player'} to “${e.island}”`,
   report: () => ' told of a problem',
+  rating: (e) => ` gave Episode ${e.episode} ${'★'.repeat(e.stars)}`,
   visit: () => ' came by without logging in',
 };
 

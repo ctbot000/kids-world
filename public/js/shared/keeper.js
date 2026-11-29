@@ -34,6 +34,11 @@
 //   { t: 'quizbook', book? }              → { t: 'quizbook', book }
 //   { t: 'quiz', answers }                → { t: 'kept', what: 'quiz', changes }
 //   keeper → page   { t: 'quiz-news', changes }   (unasked, to a page whose 'me' said quiz: true)
+// And its stars for an episode of the isle's story it saw told to its end
+// (see ratings.js), the latest for each episode kept:
+//   { t: 'rate', rating }                 → { t: 'kept', what: 'rate', episode, stars }
+//                                           (or error early: its copy of the isle's
+//                                            world of it does not say so yet)
 // The ranking of the players with a login (see ranking.js), for any page:
 //   { t: 'ranking', watch?, world? }      → { t: 'ranking', players, boards, shown? }
 //                                           (world: 'isle' for the isle's own boards;

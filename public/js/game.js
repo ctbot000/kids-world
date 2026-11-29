@@ -3859,6 +3859,9 @@ export class Game extends EventTarget {
         const before = ticketsHeld(this.profile.data.stats);
         this.profile.count(toldKey(adv.story.episode.n));
         this.ticketWon = ticketsHeld(this.profile.data.stats).find((n) => !before.includes(n)) ?? 0;
+        // And how you liked it is asked, first of all once its ending has
+        // played (ui.js rateDialog).
+        this.rateEpisode = { episode: adv.story.episode.n, journey: adv.journey ?? 1 };
       }
       // Everyone who freed the island gets a quiz for a golden key: it comes
       // up by itself once the fireworks have had their moment

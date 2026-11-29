@@ -7981,6 +7981,69 @@ body.watching :is(#toolbar, #toolopts, #hp-row, #basket, .hotrow, #talk, #btn-at
   font-size: 20px;
   letter-spacing: 0.08em;
 }
+/* How you liked an episode of the isle's story, as it ends (ui.js
+   rateDialog): five big stars to tap, lit up to the one tapped, what that
+   many says under them, then Send beside Not now. */
+.rate-stars {
+  display: flex;
+  justify-content: center;
+  gap: clamp(2px, 1.5vw, 8px);
+  margin: 16px 0 2px;
+}
+.rate-star {
+  width: clamp(48px, 15vw, 62px);
+  height: clamp(48px, 15vw, 62px);
+  padding: 0;
+  border-radius: 50%;
+  font-size: clamp(40px, 12.5vw, 52px);
+  line-height: 1;
+  color: #e9dfcd;
+  text-shadow: 0 2px 0 rgba(61, 46, 79, 0.12);
+  transition:
+    transform 0.12s ease,
+    color 0.12s ease;
+}
+.rate-star.on {
+  color: var(--sun);
+  text-shadow:
+    0 2px 0 var(--sun-dark),
+    0 0 16px rgba(255, 210, 63, 0.6);
+}
+.rate-star:active {
+  transform: scale(0.9);
+}
+@media (hover: hover) {
+  .rate-star:hover {
+    transform: scale(1.12);
+  }
+}
+.rate-word {
+  min-height: 1.4em;
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-align: center;
+}
+.rate-buttons {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+.rate-buttons .big {
+  flex: 1;
+  width: auto;
+}
+.rate-buttons .rate-later {
+  background: var(--paper-2);
+  --shade: var(--line);
+  color: var(--ink-soft);
+  text-shadow: none;
+}
+.rate-buttons .big:disabled {
+  opacity: 0.5;
+  filter: none;
+  transform: none;
+  cursor: default;
+}
 
 /* A film the browser would not start by itself: a big button to tap. */
 .film-play {

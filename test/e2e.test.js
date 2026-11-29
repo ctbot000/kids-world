@@ -8063,6 +8063,93 @@ test('the isle’s intro plays the first time you come, before its story, and th
   }
 });
 
+// An episode told to its end asks everyone there who is logged in how they
+// liked it, straight after its ending film and before its ticket and the
+// stage's results: the stars go to the keeper (after the isle's copy that says
+// they were there, which it takes ratings by), and the admin page's ⭐ Ratings
+// tab shows them.
+test('an episode told to its end asks how you liked it, and the admin page shows your stars', { skip }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kids-world-e2e-'));
+  const identity = await createIdentity(dir);
+  const keeper = await keeperOnline(identity, dir);
+  const games = createGameServer({ log: () => {}, keeperConfig: publicConfig(identity, signal), admin: adminHandler({ store: keeper.store, keeper, isle: () => games.publicAdventure }) });
+  await new Promise((done) => games.listen(0, '127.0.0.1', done));
+  const origin = `http://127.0.0.1:${games.address().port}`;
+  const isle = games.publicAdventure;
+  // On to the first episode's last stage.
+  while (isle.stage < stagesOf(1)) {
+    isle.room.adventure.win(isle.room.monsters);
+    isle.tick();
+  }
+  const made = await keeper.store.makeLogin(KeeperStore.deviceId('a1'.repeat(16)), 'rocket-apple7', { name: 'Sunny Otter', look: { animal: 'fox' } }, { username: 'otter' });
+  // (Not having seen the first episode's ending, they hold no ticket yet.)
+  const page = await openPlayer(`${origin}/`, { name: 'Sunny Otter', seenFilms: ['intro', ...Array.from({ length: 9 }, (_, i) => `intro@${i + 1}.1`)] }, loggedIn(made));
+  const context = await browser.createBrowserContext();
+  try {
+    await until(page, () => window.kidsWorld.keeper.canRate);
+    await clickButton(page, '⚔️ Adventure');
+    await clickButton(page, 'Adventure Isle');
+    await until(page, (code) => document.querySelector(`#modal .isle-game[data-code="${code}"]`), isle.room.code);
+    await page.click(`#modal .isle-game[data-code="${isle.room.code}"]`);
+    await inGame(page);
+    const room = isle.room;
+    const [p] = [...room.players.values()];
+    room.adventure.win(room.monsters);
+    room.adventure.credit(p.id, 'boss', 9);
+    room.broadcast({ t: 'won', by: [p.id], hero: p.id, x: room.adventure.castle.x, y: room.adventure.castle.y, z: room.adventure.castle.z, board: room.stageBoard() });
+    await until(page, () => document.querySelector('#modal.film video')?.getAttribute('src') === 'video/isle-ending.mp4');
+    await page.click('#modal .film-skip');
+    // Straight after it: how did you like it? Nothing to send before a star is tapped.
+    await until(page, () => document.querySelector('#modal .rate-stars'));
+    await page.evaluate(() => window.kidsWorld.ui.nextGo && (window.kidsWorld.ui.nextGo.left = 60));
+    assert.equal(await page.$eval('#modal h2', (el) => el.textContent), 'How did you like Episode 1?');
+    assert.equal(await page.$eval('#modal .rate-send', (b) => b.disabled), true);
+    assert.deepEqual(await page.$$eval('#modal .rate-star', (els) => els.map((b) => b.getAttribute('aria-label'))), ['1 star: Not for me', '2 stars: It was OK', '3 stars: I liked it', '4 stars: I loved it!', '5 stars: The best ever!']);
+    // Each number of stars says what it means, and lights that many up.
+    await page.click('#modal .rate-star:nth-child(2)');
+    await until(page, () => document.querySelector('#modal .rate-word')?.textContent === 'It was OK');
+    await page.click('#modal .rate-star:nth-child(4)');
+    await until(page, () => document.querySelector('#modal .rate-word')?.textContent === 'I loved it!');
+    assert.equal(await page.$$eval('#modal .rate-star.on', (els) => els.length), 4);
+    assert.equal(await page.$eval('#modal .rate-star:nth-child(4)', (b) => b.getAttribute('aria-pressed')), 'true');
+    await page.click('#modal .rate-send');
+    // Then the ticket the episode gives, and the stage's results, as ever.
+    await until(page, () => document.querySelector('#modal .isle-ticket'));
+    await until(page, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('You gave Episode 1 ★★★★☆')));
+    await clickButton(page, 'Hooray!', '#modal');
+    await until(page, () => document.querySelector('#modal .ranking.results'), null, 5000);
+    await clickButton(page, 'Done', '#modal');
+
+    // At the keeper: theirs, for the first episode, and nothing left waiting on the page.
+    await eventually(async () => (await keeper.store.ratings()).length === 1);
+    const [rating] = await keeper.store.ratings();
+    assert.deepEqual([rating.player, rating.name, rating.username, rating.episode, rating.stars, rating.journey], [made.player, 'Sunny Otter', 'otter', 1, 4, 1]);
+    await until(page, () => window.kidsWorld.keeper.data.ratings.length === 0);
+
+    // On the admin page's ⭐ Ratings tab, beside the isle's games: the first
+    // episode's average, and the rating, by whom.
+    const admin = await context.newPage();
+    admin.on('pageerror', (error) => pageErrors.push(`admin: ${error.message}`));
+    await admin.goto(`${origin}/admin/#isle/ratings`);
+    await until(admin, () => document.querySelector('#isle-ratings .rating-row'));
+    assert.equal(await admin.$eval('#tab-isle-ratings', (t) => t.getAttribute('aria-selected')), 'true');
+    assert.equal(await admin.$eval('#tab-isle-games', (t) => t.hidden), false, 'the games are a tab away');
+    assert.equal(await admin.$eval('#isle-ratings-count', (el) => el.textContent), '1');
+    assert.deepEqual(await admin.$eval('#isle-ratings .rating-episode[data-episode="1"] .rating-figure', (el) => [...el.children].map((c) => c.textContent)), ['4.0', '1 rating']);
+    assert.equal(await admin.$eval('#isle-ratings .rating-episode[data-episode="1"] .meter', (el) => el.getAttribute('aria-label')), 'Average 4.0 of 5 stars');
+    assert.match(await admin.$eval('#isle-ratings .rating-episode[data-episode="1"] .island-about', (el) => el.textContent), /5★ 0 · 4★ 1 · 3★ 0 · 2★ 0 · 1★ 0/);
+    assert.match(await admin.$eval('#isle-ratings .rating-episode[data-episode="2"]', (el) => el.textContent), /No ratings yet/);
+    assert.match(await admin.$eval('#isle-ratings .rating-row', (el) => el.textContent), /^★★★★☆Sunny Otter \(otter\)🌟 Episode 1: The Star of Adventure Isle · /);
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await context.close();
+    await page.browserContext().close();
+    await keeper.stop();
+    await games.shutdown();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 // The isle's intro plays at the start of each game you begin, as well as the
 // first time you come: arriving on stage 1 of a game not begun on this device.
 test('the isle’s intro plays at the start of a game you have not begun, once', { skip }, async () => {

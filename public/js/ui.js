@@ -53,6 +53,7 @@ import { BRUSHES, COLORS as DRAW_COLORS, decodePicture, GALLERY_MAX, isBoard, is
 import { paint } from './render/drawings.js';
 import { DEEDS, MONSTER_BOOK, monsterStats, NEXT_STAGE_SECONDS } from './shared/adventure.js';
 import { beatenOf, CHAPTERS, chapterOf, episodeOf, EPISODES, firstStage, introOf, stageName, ticketFits, ticketNeeded, ticketOf, ticketsHeld } from './shared/isle-story.js';
+import { STAR_WORDS, STARS, starsText } from './shared/ratings.js';
 import { COURAGE } from './nod/fight.js';
 import { questLocked, questTags } from './isle-quests-view.js';
 import { battleFound, battleStatus, battleTags } from './isle-battles-view.js';
@@ -2109,17 +2110,82 @@ export class UI {
   }
 
   // Straight after an episode's ending film, however soon it was skipped, and
-  // before the countdown to the next stage goes on: the ticket to the next
-  // episode, when it has just been given (ticketDialog), then the stage's
-  // results (stageResultsDialog), then its golden key quiz — not at the times
-  // they would have come had the film played to its end.
+  // before the countdown to the next stage goes on: how you liked the episode
+  // (rateDialog), then the ticket to the next episode, when it has just been
+  // given (ticketDialog), then the stage's results (stageResultsDialog), then
+  // its golden key quiz — not at the times they would have come had the film
+  // played to its end.
   afterEnding() {
     const g = this.game;
     if (!g) return;
     const now = performance.now();
     for (const offer of g.keyOffers) if (offer.gold) offer.at = Math.min(offer.at, now);
+    if (g.rateEpisode && this.keeper?.canRate) this.rateDialog();
+    else this.afterRating();
+  }
+
+  // What comes after rating the episode (or with nothing to rate).
+  afterRating() {
+    const g = this.game;
+    if (!g) return;
+    g.rateEpisode = null;
     if (g.ticketWon) this.ticketDialog();
     else if (g.stageResults) this.stageResultsDialog();
+    else this.keyOfferNews();
+  }
+
+  // An episode of the isle's story told to its end with you there (game.js
+  // islandWon): how did you like it? Tap from one star to five, then Send,
+  // and your stars go to the keeper, for the grown-ups (shared/ratings.js);
+  // or Not now. Either way, the ticket it gives and the stage's results come
+  // next (afterRating): they wait for it.
+  rateDialog() {
+    const g = this.game;
+    const rate = g?.rateEpisode;
+    if (!rate) return;
+    const ep = episodeOf(rate.episode);
+    let picked = 0;
+    const word = h('p', { class: 'rate-word', 'aria-live': 'polite' }, 'Tap the stars!');
+    const send = h('button', { class: 'big green rate-send', type: 'button', disabled: true }, '⭐ Send');
+    const stars = Array.from({ length: STARS }, (_, i) =>
+      h('button', { class: 'rate-star', type: 'button', 'aria-label': `${i + 1} ${i ? 'stars' : 'star'}: ${STAR_WORDS[i + 1]}`, 'aria-pressed': 'false', onclick: () => pick(i + 1) }, '★'),
+    );
+    const pick = (n) => {
+      picked = n;
+      for (const [i, star] of stars.entries()) {
+        star.classList.toggle('on', i < n);
+        star.setAttribute('aria-pressed', String(i === n - 1));
+      }
+      word.textContent = STAR_WORDS[n];
+      send.disabled = false;
+      this.sound.play('ui');
+    };
+    send.onclick = () => {
+      if (!picked) return;
+      const sent = this.keeper?.rate({ episode: ep.n, stars: picked, journey: rate.journey });
+      this.closeModal();
+      if (sent) this.toast('⭐', `Thank you! You gave Episode ${ep.n} ${starsText(picked)}`);
+    };
+    this.openModal(
+      (root) => {
+        root.append(
+          h('div', { class: 'chest-pic', 'aria-hidden': 'true' }, ep.icon),
+          h('h2', {}, `How did you like Episode ${ep.n}?`),
+          h('p', { class: 'muted' }, `${ep.title}: the end! Give it from one star to five.`),
+          h('div', { class: 'rate-stars', role: 'group', 'aria-label': 'Your stars' }, ...stars),
+          word,
+          h('div', { class: 'rate-buttons' }, send, h('button', { class: 'big rate-later', type: 'button', onclick: () => this.closeModal() }, 'Not now')),
+        );
+      },
+      {
+        narrow: true,
+        onClose: () => {
+          this.rateOpen = false;
+          setTimeout(() => this.game === g && this.afterRating(), 0);
+        },
+      },
+    );
+    this.rateOpen = true;
   }
 
   // One of Adventure Isle's films (made by scripts/films, a video in
@@ -7717,13 +7783,13 @@ export class UI {
   // what each did for it (monsters popped, bops on the boss, seconds raising
   // flags, friends helped up) and what it paid them (game.js islandWon,
   // shared/adventure.js stageResults). Never over a film still playing, nor
-  // over the ticket an episode's ending gives: it waits for them. Closed, the
-  // golden key quiz waiting comes up.
+  // over the stars for an episode just told to its end or the ticket it
+  // gives: it waits for them. Closed, the golden key quiz waiting comes up.
   stageResultsDialog() {
     const g = this.game;
     const res = g?.stageResults;
     if (!res) return;
-    if (!$('modal').hidden && ($('modal').classList.contains('film') || this.ticketOpen)) {
+    if (!$('modal').hidden && ($('modal').classList.contains('film') || this.ticketOpen || this.rateOpen)) {
       clearTimeout(this.resultsWait);
       this.resultsWait = setTimeout(() => g === this.game && g.stageResults === res && this.stageResultsDialog(), 500);
       return;

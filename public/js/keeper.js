@@ -52,6 +52,7 @@ import { cleanListing } from './shared/listing.js';
 import { ANSWERS_MAX } from './shared/quizbook.js';
 import { isBoardsOf } from './shared/ranking.js';
 import { cleanWish, isDeviceKey, isPeerId, isPublicKey, keptProfile, KEEPER_VERSION, KEY_ALGORITHM, planSync, randomHex, verifySignature } from './shared/keeper.js';
+import { cleanRating } from './shared/ratings.js';
 
 const FIRST_TRY_MS = hurried(3000);
 // The first retry is soon, for a blip; after that the keeper is probably off.
@@ -202,6 +203,8 @@ export class KeeperClient extends EventTarget {
       lastKept: Number.isFinite(saved?.lastKept) ? saved.lastKept : 0,
       // Islands you said goodbye to while logged in, for your other devices to drop too.
       forgets: saved?.forgets && typeof saved.forgets === 'object' ? saved.forgets : {},
+      // Your stars for the isle's episodes, waiting for the keeper (see rate).
+      ratings: Array.isArray(saved?.ratings) ? saved.ratings.map(cleanRating).filter(Boolean) : [],
     };
     this.store();
   }
@@ -367,14 +370,16 @@ export class KeeperClient extends EventTarget {
       }
     }
     // The isle's own world of you, beside it: kept the same way, for the
-    // isle's own ranking and your other devices.
+    // isle's own ranking and your other devices. (At once, with a rating
+    // waiting: it says you saw that episode told to its end, which the
+    // keeper takes ratings by.)
     if (this.isle) {
       const keptIsle = keptProfile(this.isle.data);
       const adventure = JSON.stringify(keptIsle);
       if (adventure !== this.data.adventure) {
         const before = this.data.adventure ? JSON.parse(this.data.adventure) : {};
         const onlyStats = JSON.stringify({ ...keptIsle, stats: 0 }) === JSON.stringify({ ...before, stats: 0 });
-        if (!onlyStats || Date.now() - this.adventureSentAt >= STATS_EVERY_MS) {
+        if (!onlyStats || this.data.ratings.length || Date.now() - this.adventureSentAt >= STATS_EVERY_MS) {
           return this.copy({ t: 'adventure', profile: keptIsle }, () => (this.data.adventure = adventure));
         }
       }
@@ -388,6 +393,9 @@ export class KeeperClient extends EventTarget {
       const savedAt = island.savedAt ?? item.savedAt;
       return this.copy({ t: 'island', id: item.id, save: island }, () => (this.data.sent[item.id] = savedAt));
     }
+    // Your stars for an episode of the isle's story, after all the rest.
+    const rating = this.data.ratings[0];
+    if (rating) return { msg: { t: 'rate', rating }, answer: (reply) => this.rated(rating, reply) };
     return null;
   }
 
@@ -539,6 +547,42 @@ export class KeeperClient extends EventTarget {
   // Resolves once the reports waiting are in IndexedDB.
   storeReports() {
     this.reportsStored = set('reports', this.reports).catch(() => {});
+  }
+
+  // Whether there is a keeper to rate an episode for: one there is, logged in.
+  get canRate() {
+    return Boolean(this.config && this.login) && this.state !== 'gone';
+  }
+
+  // Your stars for an episode of the isle's story you just saw told to its
+  // end (shared/ratings.js): { episode, stars, journey }. It waits here (over
+  // a reload too) until the keeper has it, after the copy of the isle's world
+  // of you that says you were there, and a 'rated' event says so; a newer one
+  // for the same episode takes its place. False when there is no keeper to
+  // tell, or it is no rating.
+  rate(raw) {
+    const rating = cleanRating(raw);
+    if (!rating || !this.canRate) return false;
+    this.data.ratings = [...this.data.ratings.filter((r) => r.episode !== rating.episode), rating];
+    this.store();
+    this.halted = false;
+    if (this.state === 'ready') this.flush();
+    else if (!this.peer && this.state !== 'refused') this.schedule(0);
+    return true;
+  }
+
+  // The keeper's answer to a rating: kept, or never to be (bad, or the
+  // keeper has no word of you seeing that episode told to its end), else it
+  // goes again later.
+  rated(rating, reply) {
+    if (reply.t === 'error' && reply.code !== 'bad' && reply.code !== 'early') {
+      this.away();
+      return;
+    }
+    this.data.ratings = this.data.ratings.filter((r) => r !== rating);
+    if (reply.t === 'kept') this.failures = 0;
+    this.store();
+    this.emit('rated', reply);
   }
 
   // Puts the island this page hosts on the list of open islands (a listing,
