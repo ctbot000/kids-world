@@ -2498,11 +2498,14 @@ export class Room {
   // (King Grumble takes a lot of either, a Big Bruiser a few landings, and
   // a Spiky is not landed on at all: see MonsterSim.step.) A tap of a swing
   // the luck made critical (msg.n, crits.js) takes twice as much of either.
+  // One roaming about is bopped only on an island that has them roam; one of
+  // a camp's, one marching, and a Golden Mimic out of a fake golden chest
+  // (springFake) on any.
   bop(p, msg) {
     if (!Number.isInteger(msg.id)) return;
     const now = this.now();
     const m = this.monsters.get(msg.id);
-    if (!m || (!m.camp && !m.march && !this.settings.monsters) || (p.dizzyUntil ?? 0) > now) return;
+    if (!m || (!m.camp && !m.march && m.kind !== GOLD_MIMIC && !this.settings.monsters) || (p.dizzyUntil ?? 0) > now) return;
     // A King Punch (a bare fist held to charge, game.js): with an empty hand
     // it is a punch that reaches further round a wider arc (KING_REACH); with
     // the King's Punch Glove on, far further still (its wave) and harder (its

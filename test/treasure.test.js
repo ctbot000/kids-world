@@ -14,8 +14,8 @@ import { modelBoxes } from '../public/js/shared/furniture.js';
 import { CHAPTERS } from '../public/js/shared/isle-story.js';
 import { addProgress, keptProfile, mergeProfiles } from '../public/js/shared/keeper.js';
 import { XP_FOR } from '../public/js/shared/levels.js';
-import { lootOf } from '../public/js/shared/loot.js';
-import { SAFE_RADIUS, unpackMonster } from '../public/js/shared/monsters.js';
+import { lootOf, unpackLoot } from '../public/js/shared/loot.js';
+import { HIT_MS, SAFE_RADIUS, unpackMonster } from '../public/js/shared/monsters.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import { STAT_KEYS, STICKERS } from '../public/js/shared/stickers.js';
 import { validCells } from '../public/js/shared/tools.js';
@@ -276,6 +276,38 @@ test('on the shared isle a fake golden chest turns into a Golden Mimic for whoev
   assert.equal(golden().length, 1, 'a Golden Mimic again');
   assert.equal(room.world.get(next.x, next.y, next.z), B.AIR);
   assert.ok(a.inbox.some((msg) => msg.t === 'mimic') && !a.inbox.some((msg) => msg.t === 'chest'), 'and the key kept');
+});
+
+test('a Golden Mimic takes its landings and bops on the isle, where no monster roams, and goes pop with its treasure', () => {
+  const time = { t: 1_000_000 };
+  const room = new Room({ code: '616161', theme: 'sunny', size: 'small', seed: 11, adventure: true, shared: true, stage: 6, now: () => time.t });
+  time.t += 50;
+  room.tick();
+  assert.ok(!room.settings.monsters, 'only the camps’ monsters about');
+  const fake = room.adventure.chests.list.find((c) => c.fake);
+  const a = join(room, 'Sunny Otter');
+  standAt(room, a, fake.x + 0.5 + FAKE_NEAR - 0.6, fake.y, fake.z + 0.5);
+  time.t += 50;
+  room.tick();
+  const m = room.monsters.list.find((o) => o.kind === 'goldmimic');
+  assert.ok(m, 'a Golden Mimic');
+  assert.equal(m.max, grownHearts('goldmimic', room.adventure.level, 1));
+  a.inbox.length = 0;
+  // Landed on, then bopped from beside it (a bare hand: a heart a bop).
+  room.receive(a, { t: 'm', s: [m.body.x, m.body.y + m.body.height, m.body.z, 0, 0, 0] });
+  room.receive(a, { t: 'bop', id: m.id, on: true });
+  assert.equal(m.hearts, m.max - BEASTS.goldmimic.land, 'a landing’s hearts off it');
+  let bops = 0;
+  while (room.monsters.get(m.id) && bops < 100) {
+    time.t += HIT_MS;
+    room.receive(a, { t: 'm', s: [m.body.x + m.body.radius + 0.6, m.body.y, m.body.z, 0, 0, 0] });
+    room.receive(a, { t: 'bop', id: m.id });
+    bops++;
+  }
+  assert.equal(bops, m.max - BEASTS.goldmimic.land, 'a heart a bop, to the last');
+  assert.ok(a.inbox.some((msg) => msg.t === 'mhit' && msg.id === m.id), 'everyone sees the hits');
+  const pop = a.inbox.find((msg) => msg.t === 'pop' && msg.id === m.id);
+  assert.ok(pop?.loot?.some((row) => unpackLoot(row)?.k === 'diamond'), 'popped, with its diamond');
 });
 
 test('a stage won pops every Golden Mimic with the other monsters, and any fake golden chest still shut', () => {
