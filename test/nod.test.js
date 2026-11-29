@@ -15,7 +15,7 @@ import { CHESTS_OUT, DreamChests } from '../public/js/shared/nod/chests.js';
 import { BURST_R, Dream } from '../public/js/shared/nod/dream.js';
 import { BOP_MS, CHIPS, FRIGHT_KINDS, FRIGHTS, Frights, frightOf, mightOf, OPENINGS, readFright } from '../public/js/shared/nod/foes.js';
 import { flightAt } from '../public/js/shared/nod/maker.js';
-import { MIMIC_LONELY_MS, NOD_FAKE_NEAR, NOD_MIMIC } from '../public/js/shared/nod/mimic.js';
+import { MIMIC_LONELY_MS, NOD_FAKE_NEAR, NOD_MIMIC, NOD_WOOD_MIMIC } from '../public/js/shared/nod/mimic.js';
 import { JEWELS, lootOf } from '../public/js/shared/loot.js';
 import { add, Band, Block, Body, Can, Chain, Crate, carry, dist3, dot, Dot, Drum, flatUnit, headingOf, len, Loop, Plate, Post, Space, sub, turn, unit, v3, yawOf } from '../public/js/shared/nod/shape.js';
 import { makeWalker, standAt, stepWalker, STRIDE } from '../public/js/shared/nod/walker.js';
@@ -1140,9 +1140,9 @@ test('a fake golden chest in a dream: golden on the wire, a Golden Mimic for who
   assert.equal(drops.filter((d) => d.k === 'coin' || d.k === 'bag').reduce((n, d) => n + d.n, 0), 30, 'a Golden Mimic’s own treasure, here too');
   assert.equal(drops.filter((d) => JEWELS.includes(d.k) && d.k !== 'diamond').length, 2);
   assert.equal(drops.filter((d) => d.k === 'diamond').length, 1);
-  // One among a dream's chests (not a soul's world, nor a dream already over).
+  // One among a dream's chests, and a fake wooden one (not on a soul's world, nor in a dream already over).
   const story = chapterOf(FIRST);
-  assert.equal(new Dream({ key: 'pillow', story }).chests.list.filter((c) => c.fake).length, 1);
+  assert.deepEqual(new Dream({ key: 'pillow', story }).chests.list.filter((c) => c.fake).map((c) => c.gold), [true, false]);
   assert.equal(new Dream({ key: 'pillow', story, fakes: false }).chests.list.filter((c) => c.fake).length, 0);
   const over = new Dream({ key: 'pillow', story });
   assert.equal(new Dream({ key: 'pillow', story, done: over.all.map((n) => n.id) }).chests.list.filter((c) => c.fake).length, 0);
@@ -1171,10 +1171,10 @@ test('a fake golden chest in a dream: golden on the wire, a Golden Mimic for who
   assert.ok(dist3(row, spot) < 0.02, 'just where the chest stood');
   assert.ok(dot(row.h, spot.dir) > 0.99, 'facing as it did');
   assert.equal(f.camp, 'mimic');
-  assert.ok(!dream.chests.list.some((c) => c.fake));
+  assert.ok(!dream.chests.list.some((c) => c.fake && c.gold));
   // None more while it is about; gone in a puff with nobody near it for long.
   stay(room, time, a, add(spot, spot.dir, 2), CHEST_AGAIN_MS[1] + 500);
-  assert.ok(!dream.chests.list.some((c) => c.fake), 'no other fake while it is about');
+  assert.ok(!dream.chests.list.some((c) => c.fake && c.gold), 'no other fake golden one while it is about');
   const out = { fx: [] };
   f.lonely = time.t - MIMIC_LONELY_MS - 1;
   dream.stepMimics(time.t, [], out);
@@ -1182,7 +1182,7 @@ test('a fake golden chest in a dream: golden on the wire, a Golden Mimic for who
   // Another a while after; a key tried in it from just out of its reach
   // wakes it, and nothing is opened, so no key spent.
   stay(room, time, a, dream.world.start, CHEST_AGAIN_MS[1] + 500);
-  const next = dream.chests.list.find((c) => c.fake);
+  const next = dream.chests.list.find((c) => c.fake && c.gold);
   assert.ok(next, 'another');
   const at = dream.world.chests[next.i];
   room.players.get(a.pid).s = [...Object.values(add(at, at.dir, NOD_FAKE_NEAR + 0.6)), 0, 0, 0];
@@ -1200,6 +1200,52 @@ test('a fake golden chest in a dream: golden on the wire, a Golden Mimic for who
   assert.ok(!dream.chests.list.some((c) => c.fake));
   stay(room, time, a, dream.world.start, CHEST_AGAIN_MS[1] * 2);
   assert.ok(!dream.chests.list.some((c) => c.fake), 'none after');
+});
+
+test('a fake wooden chest in a dream: wooden on the wire, a Wooden Mimic for whoever comes up to it or tries a key in it, two hearts and the ways in, and none more while one is about', () => {
+  const spec = FRIGHTS[NOD_WOOD_MIMIC];
+  assert.ok(FRIGHT_KINDS.indexOf(NOD_WOOD_MIMIC) === FRIGHT_KINDS.indexOf(NOD_MIMIC) + 1, 'after the Golden Mimic: no older kind’s wire index moves');
+  assert.ok(spec.mimic && spec.told && spec.hearts === 2 && spec.hearts < FRIGHTS[NOD_MIMIC].hearts);
+  assert.ok(spec.moves.every((mv) => mv.windup >= 500));
+  assert.ok(spec.slam && spec.moves.some((mv) => mv.flash), 'slammed over, its bite bopped back');
+  const drops = lootOf(NOD_WOOD_MIMIC, () => 0.5, { nod: spec });
+  assert.equal(drops.filter((d) => d.k === 'coin' || d.k === 'bag').reduce((n, d) => n + d.n, 0), 15, 'a Wooden Mimic’s own treasure, here too');
+  assert.equal(drops.filter((d) => JEWELS.includes(d.k) && d.k !== 'diamond').length, 1);
+  assert.equal(drops.filter((d) => d.k === 'diamond').length, 0);
+
+  const time = { t: 1_000_000 };
+  const room = dreamRoom(FIRST, time);
+  const a = join(room);
+  const { dream } = room.adventure;
+  const fake = dream.chests.list.find((c) => c.fake && !c.gold);
+  const rows = a.last('welcome').adventure.nod.chests;
+  assert.deepEqual(rows.find(([k]) => k === fake.i), [fake.i, 0, 0], 'wooden on the wire, as any wooden one');
+  const spot = dream.world.chests[fake.i];
+  a.inbox.length = 0;
+  stay(room, time, a, add(spot, spot.dir, NOD_FAKE_NEAR - 0.5), 100);
+  const woke = a.fx('mimic')[0];
+  assert.ok(woke && woke.i === fake.i, 'up to it: a Wooden Mimic');
+  const sent = a.inbox.findIndex((m) => m.t === 'nf' && m.f.some((r) => r[0] === woke.f));
+  assert.ok(sent >= 0 && sent < a.inbox.indexOf(woke), 'among the frights first');
+  const row = readFright(a.inbox[sent].f.find((r) => r[0] === woke.f));
+  assert.equal(row.kind, NOD_WOOD_MIMIC);
+  assert.equal(row.hearts, 2);
+  assert.ok(dist3(row, spot) < 0.02 && dot(row.h, spot.dir) > 0.99, 'just where the chest stood, facing as it did');
+  assert.ok(dream.chests.list.some((c) => c.fake && c.gold), 'the fake golden one still shut');
+  // None more of its kind while it is about.
+  stay(room, time, a, add(spot, spot.dir, 2), CHEST_AGAIN_MS[1] + 500);
+  assert.ok(!dream.chests.list.some((c) => c.fake && !c.gold), 'no other fake wooden one while it is about');
+  // Gone: another a while after; a key tried in it wakes it, and is kept.
+  dream.frights.clear('mimic');
+  stay(room, time, a, dream.world.start, CHEST_AGAIN_MS[1] + 500);
+  const next = dream.chests.list.find((c) => c.fake && !c.gold);
+  assert.ok(next, 'another');
+  const at = dream.world.chests[next.i];
+  room.players.get(a.pid).s = [...Object.values(add(at, at.dir, NOD_FAKE_NEAR + 0.6)), 0, 0, 0];
+  room.receive(a, { t: 'nod', op: 'chest', i: next.i });
+  assert.equal(a.fx('mimic').at(-1).i, next.i);
+  assert.equal(dream.frights.get(a.fx('mimic').at(-1).f)?.kind, NOD_WOOD_MIMIC);
+  assert.equal(a.fx('chest').length, 0, 'no chest opened');
 });
 
 test('nonsense about a dream is shrugged off, and nothing of it works anywhere else', () => {

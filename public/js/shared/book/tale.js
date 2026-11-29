@@ -9,8 +9,9 @@
 // it together. And its treasure chests, as on every island of the isle: a few
 // out at a time at spots of its own, one of them golden (the same as a dream's
 // of the Land of Nod: nod/chests.js) — and till the story is over, one golden
-// chest more that is a fake: whoever comes up to it wakes a Golden Mimic
-// (mimic.js), a foe of the story from then on, three hits to pop.
+// chest more and one wooden chest more that are fakes: whoever comes up to one
+// wakes a Golden Mimic (three hits to pop) or a Wooden Mimic (two: mimic.js),
+// a foe of the story from then on.
 //
 // Where everything is, is the story's clock's to say (foes.js foeAt, bosses.js
 // bossAt): ms since it began, the island's; every page keeps in step with it.
@@ -21,7 +22,7 @@ import { DreamChests } from '../nod/chests.js';
 import { bossAt, bossSpec, hitBoss, newBoss, packBoss, stepBoss } from './bosses.js';
 import { FOES, foeAt, foeBox } from './foes.js';
 import { HERO } from './hero.js';
-import { BOOK_FAKE_NEAR, MIMIC_HIT_MS, MIMIC_IDS, MIMIC_LONELY_MS, MIMIC_NEAR, mimicAt, mimicBox, newMimic, packMimic } from './mimic.js';
+import { BOOK_FAKE_NEAR, BOOK_MIMIC, BOOK_WOOD_MIMIC, bookMimicOf, MIMIC_HIT_MS, MIMIC_IDS, MIMIC_LONELY_MS, MIMIC_NEAR, mimicAt, mimicBox, newMimic, packMimic } from './mimic.js';
 import { bookLevel } from './stories/index.js';
 
 // A popped foe is back this long after (once nobody is near where it lives).
@@ -69,7 +70,7 @@ export class Tale {
     // Where each person was last, as the island has it, and the people on the
     // boss's page.
     this.where = new Map();
-    // Golden Mimics woken out of fake golden chests, by their ids.
+    // Golden and Wooden Mimics woken out of fake chests, by their ids.
     this.mimics = new Map();
     this.nextMimic = MIMIC_IDS;
     this.restore(done);
@@ -161,13 +162,14 @@ export class Tale {
     }
     this.stepBoss(now, clock, up, out);
     this.stepMimics(now, clock, up, out);
-    if (this.chests.step(now, { lurking: this.mimics.size > 0 })) out.fx.push({ k: 'chests', c: this.chests.pack() });
+    const about = (kind) => [...this.mimics.values()].some((m) => m.kind === kind);
+    if (this.chests.step(now, { lurking: { gold: about(BOOK_MIMIC), wood: about(BOOK_WOOD_MIMIC) } })) out.fx.push({ k: 'chests', c: this.chests.pack() });
     return out;
   }
 
-  // A fake golden chest somebody came up to: a Golden Mimic, there and then;
-  // one with nobody near it for long, off in a puff of smoke; and with the
-  // story over, any chest still a fake goes, and every Golden Mimic.
+  // A fake chest somebody came up to: a Golden or Wooden Mimic, there and
+  // then; one with nobody near it for long, off in a puff of smoke; and with
+  // the story over, any chest still a fake goes, and every Mimic out of one.
   stepMimics(now, clock, people, out) {
     if (this.won) {
       const spots = this.chests.dropFakes();
@@ -187,11 +189,12 @@ export class Tale {
     }
   }
 
-  // A fake golden chest found out by person: a chest no more, but a Golden
-  // Mimic where it stood, from clock on (ms on the story's clock).
+  // A fake chest found out by person: a chest no more, but a Golden Mimic (of
+  // a golden one) or a Wooden Mimic where it stood, from clock on (ms on the
+  // story's clock).
   springFake(chest, person, clock, out) {
     const spot = this.chests.unmask(chest);
-    const m = newMimic(this.level, spot, this.nextMimic++, clock);
+    const m = newMimic(this.level, spot, this.nextMimic++, clock, bookMimicOf(chest.gold));
     m.lonely = null;
     this.mimics.set(m.id, m);
     out.fx.push({ k: 'mimic', i: chest.i, m: packMimic(m), pid: person.id });
@@ -209,7 +212,7 @@ export class Tale {
     return true;
   }
 
-  // Someone landing on a Golden Mimic, or bopping it (bop), at time t: a
+  // Someone landing on a Golden or Wooden Mimic, or bopping it (bop), at time t: a
   // heart off it, if it was there to be (and the last hit not just now):
   // { m, hearts, popped } or null. Popped, it is gone for good.
   hitMimic(p, id, t, bop = false) {

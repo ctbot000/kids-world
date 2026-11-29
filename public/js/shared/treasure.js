@@ -16,14 +16,15 @@
 // you who opened the chest, so two at one chest never both lose a key.
 //
 // And on an island with monsters about (adventure.js fakesHere), one golden
-// chest more that is no such thing: a Golden Mimic (beasts.js) shut up as
-// one. It is a golden chest's block like any other, so no page can tell it
-// from the real one; only the island knows (its entry here: fake). Whoever
-// comes up beside it (FAKE_NEAR), or tries a golden key in it, wakes it: a
-// monster from then on (adventure.js springFake), and the key is never
-// spent. Once that one is gone (popped, or off away from everyone), another
-// turns up later somewhere else, as a chest does; and with the island free,
-// any still shut goes pop with the other monsters (room.js winAdventure).
+// chest more that is no such thing, and one wooden chest more: a Golden
+// Mimic and a Wooden Mimic (beasts.js) shut up as them. Each is a chest's
+// block like any other, so no page can tell it from a real one; only the
+// island knows (its entry here: fake). Whoever comes up beside one
+// (FAKE_NEAR), or tries a key in it, wakes it: a monster from then on
+// (adventure.js springFake), and the key is never spent. Once that one is
+// gone (popped, or off away from everyone), another of its kind turns up
+// later somewhere else, as a chest does; and with the island free, any still
+// shut goes pop with the other monsters (room.js winAdventure).
 import * as B from './blocks.js';
 import { cellNear } from './arcade.js';
 import { campDistance } from './monsters.js';
@@ -73,6 +74,10 @@ export function chestTreasure(rand = Math.random, stage = 1, gold = false) {
   return gold ? { coins: coins * 4, potion: true, diamond: true } : { coins, potion: rand() < 0.25, diamond: false };
 }
 
+// Whether no more fakes of a kind (golden, or not) are put down while one
+// found out is about (Chests.step's lurking).
+const lurks = (lurking, gold) => lurking === true || Boolean(lurking?.[gold ? 'gold' : 'wood']);
+
 export class Chests {
   // spots: where a chest may go ([x, y, z] each, on the ground beside the
   // way through one of Adventure Isle's maps: isle-maps.js), or none for
@@ -86,19 +91,24 @@ export class Chests {
     // first lot has gone down.
     this.next = 0;
     this.placed = false;
-    // The fake one's own randomness, so the rest lie where they always did,
-    // and the same for it: when the next turns up, and whether one has.
-    this.fakeRng = new Rng((seed ^ 0x27d4eb2f) >>> 0);
-    this.fakeNext = 0;
-    this.faked = false;
+    // The fake ones, golden and wooden, each kind with randomness of its own,
+    // so the rest lie where they always did (and the golden one where it
+    // did before there were wooden ones): when the next of each turns up,
+    // and whether one has.
+    this.decoys = [
+      { gold: true, rng: new Rng((seed ^ 0x27d4eb2f) >>> 0), next: 0, put: false },
+      { gold: false, rng: new Rng((seed ^ 0x165667b1) >>> 0), next: 0, put: false },
+    ];
   }
 
   // Now and then: opened chests gone once their while is up, and new ones
   // put down until there are as many as the stage has (all at once at
   // first, then one at a time). camps: the adventure's (none goes in one).
-  // fakes: whether there is a fake golden one too (after the rest, and
-  // again a while after it was found out); lurking: one found out is about
-  // still, so none more yet. Returns the cells changed: [x, y, z, id] each.
+  // fakes: whether there are a fake golden one and a fake wooden one too
+  // (after the rest, and each again a while after it was found out);
+  // lurking: { gold, wood }, which kinds found out are about still, so none
+  // more of those yet (true: both). Returns the cells changed: [x, y, z, id]
+  // each.
   step(world, now, { stage = 1, camps = [], fakes = false, lurking = false } = {}) {
     const out = [];
     this.list = this.list.filter((c) => {
@@ -121,15 +131,17 @@ export class Chests {
       this.put(world, camps, out);
       this.next = 0;
     }
-    if (!fakes || lurking || this.list.some((c) => c.fake)) {
-      this.fakeNext = 0;
-    } else if (!this.faked) {
-      this.putFake(world, camps, out);
-    } else if (!this.fakeNext) {
-      this.fakeNext = now + this.fakeRng.range(...CHEST_AGAIN_MS);
-    } else if (now >= this.fakeNext) {
-      this.putFake(world, camps, out);
-      this.fakeNext = 0;
+    for (const d of this.decoys) {
+      if (!fakes || lurks(lurking, d.gold) || this.list.some((c) => c.fake && c.gold === d.gold)) {
+        d.next = 0;
+      } else if (!d.put) {
+        this.putFake(world, camps, out, d);
+      } else if (!d.next) {
+        d.next = now + d.rng.range(...CHEST_AGAIN_MS);
+      } else if (now >= d.next) {
+        this.putFake(world, camps, out, d);
+        d.next = 0;
+      }
     }
     for (const [x, y, z, id] of out) world.set(x, y, z, id);
     return out;
@@ -146,14 +158,14 @@ export class Chests {
     out.push([spot.x, spot.y, spot.z, B.turnedTo(gold ? B.GOLD_CHEST : B.CHEST, this.rng.int(0, 3))]);
   }
 
-  // The fake golden one, the same: further off the start (tried for once,
-  // whether or not anywhere would do).
-  putFake(world, camps, out) {
-    this.faked = true;
-    const spot = this.spot(world, camps, this.fakeRng, FAKE_APART);
+  // A fake one of decoy d's kind (golden or wooden), the same: further off
+  // the start (tried for once, whether or not anywhere would do).
+  putFake(world, camps, out, d = this.decoys[0]) {
+    d.put = true;
+    const spot = this.spot(world, camps, d.rng, FAKE_APART);
     if (!spot) return;
-    this.list.push({ ...spot, gold: true, fake: true, openedAt: 0 });
-    out.push([spot.x, spot.y, spot.z, B.turnedTo(B.GOLD_CHEST, this.fakeRng.int(0, 3))]);
+    this.list.push({ ...spot, gold: d.gold, fake: true, openedAt: 0 });
+    out.push([spot.x, spot.y, spot.z, B.turnedTo(d.gold ? B.GOLD_CHEST : B.CHEST, d.rng.int(0, 3))]);
   }
 
   // Somewhere for a chest: on top of the ground (not on a tree, a tent or

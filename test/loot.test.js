@@ -113,6 +113,7 @@ test('what each kind of monster drops: the tougher, the more, a beast its own co
   // mightiest a jewel always.
   for (const [kind, beast] of Object.entries(BEASTS)) for (const l of many(kind, {}, 20)) assert.equal(coinsIn(l), beast.coins, kind);
   for (const l of many('mimic', {}, 50)) assert.ok(l.some((d) => JEWELS.includes(d.k)), 'a Mimic is a treasure chest');
+  for (const l of many('woodmimic', {}, 50)) assert.ok(l.some((d) => JEWELS.includes(d.k)) && !l.some((d) => d.k === 'diamond'), 'and so is a Wooden Mimic, a wooden one: no diamond');
   for (const kind of Object.keys(BEASTS).filter((k) => BEASTS[k].tier === 2)) for (const l of many(kind, {}, 20)) assert.ok(l.some((d) => JEWELS.includes(d.k)), kind);
   // The Queen Mosquito: more than before (5 over a monster's) and a heart, always.
   for (const l of many('queen', {}, 50)) {
@@ -144,6 +145,7 @@ test('the monster collection says what each kind drops: its coins, and whether m
   assert.deepEqual(dropsOf('blob'), { coins: [1, 2], heart: 0.12, potion: 0.02, jewel: 0.02 });
   assert.deepEqual(dropsOf('rattle').coins, [BEASTS.rattle.coins, BEASTS.rattle.coins]);
   assert.equal(dropsOf('mimic').jewel, 1);
+  assert.equal(dropsOf('woodmimic').jewel, 1);
   assert.equal(dropsOf('queen').heart, 1);
   assert.deepEqual(dropsOf('king').coins, [bossCoins(1), bossCoins(10)]);
   assert.equal(dropsOf('king').jewel, 1);

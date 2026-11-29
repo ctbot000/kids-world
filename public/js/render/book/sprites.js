@@ -718,10 +718,13 @@ export function paintChest(ctx, S, gold, open) {
 // frames: 'a' its lid flung up on rows of teeth, a tongue out, glaring, up on
 // four golden legs; 'b' the lid halfway down, chomping, its legs in mid-hop;
 // 'flat' squashed, seeing stars. Its box is the golden chest's own (paintChest),
-// lifted on its legs; shut, it is drawn as nothing but the chest itself.
-export function paintMimic(ctx, S, frame) {
-  const wood = '#ffcb3d';
-  const band = '#c96f1c';
+// lifted on its legs; shut, it is drawn as nothing but the chest itself. Not
+// gold: a Wooden Mimic, the wooden chest's box on dark wooden legs.
+export function paintMimic(ctx, S, frame, gold = true) {
+  const wood = gold ? '#ffcb3d' : '#b8723a';
+  const band = gold ? '#c96f1c' : '#f2c34c';
+  const leg = gold ? '#e3b23b' : '#6e4524';
+  const legInk = gold ? '#8a5210' : '#3a2210';
   const flat = frame === 'flat';
   const lift = flat ? 0 : S * 0.1;
   const L = S * 0.1;
@@ -729,13 +732,13 @@ export function paintMimic(ctx, S, frame) {
   const w = R - L;
   const foot = S * 0.95 - lift;
   const rim = (flat ? S * 0.76 : S * 0.6) - lift;
-  // Legs under it: four stubby golden ones, clawed.
+  // Legs under it: four stubby ones, clawed.
   if (!flat) {
     for (const [k, x] of [[0, 0.24], [1, 0.42], [2, 0.6], [3, 0.78]]) {
       const kick = frame === 'b' ? (k % 2 ? -1 : 1) * S * 0.025 : 0;
       const lx = S * x;
-      cutout(ctx, rounded(lx - S * 0.035 + kick, foot - 4, S * 0.07, lift + 6, 5), '#e3b23b', { line: 3, edge: 2, grain: 0, ink: '#8a5210' });
-      cutout(ctx, ellipse(lx + kick + S * 0.02, S * 0.95 - S * 0.015, S * 0.06, S * 0.025), '#e3b23b', { line: 3, edge: 0, grain: 0, ink: '#8a5210' });
+      cutout(ctx, rounded(lx - S * 0.035 + kick, foot - 4, S * 0.07, lift + 6, 5), leg, { line: 3, edge: 2, grain: 0, ink: legInk });
+      cutout(ctx, ellipse(lx + kick + S * 0.02, S * 0.95 - S * 0.015, S * 0.06, S * 0.025), leg, { line: 3, edge: 0, grain: 0, ink: legInk });
       ctx.fillStyle = '#fff4d6';
       for (const c of [-1, 0, 1]) {
         ctx.beginPath();
@@ -790,7 +793,7 @@ export function paintMimic(ctx, S, frame) {
       ctx.stroke();
     }
   }
-  // The box: as a golden chest's.
+  // The box: as its chest's.
   cutout(ctx, rounded(L, rim, w, foot - rim, 7), wood, { line: 4, edge: 6, top: rim, bottom: foot });
   ctx.strokeStyle = shade(wood, -0.3);
   ctx.lineWidth = 2.5;

@@ -13,7 +13,7 @@ import { advanceTime } from '../shared/env.js';
 import { bossAt, bossSpec, unpackBoss } from '../shared/book/bosses.js';
 import { foeAt, foeBox, FOES, shotsOf, stompable } from '../shared/book/foes.js';
 import { HERO, MOVE, makeHero, overlaps, stepHero } from '../shared/book/hero.js';
-import { BOOK_MIMIC, MIMIC_HIT_MS, mimicAt, mimicBox, readMimic } from '../shared/book/mimic.js';
+import { BOOK_MIMIC, BOOK_WOOD_MIMIC, MIMIC_HIT_MS, mimicAt, mimicBox, readMimic } from '../shared/book/mimic.js';
 import { popKey, seenKey } from '../shared/stickers.js';
 import { soulWeapon } from '../shared/souls.js';
 import { TILE } from '../shared/book/level.js';
@@ -54,7 +54,7 @@ export class BookGame {
     this.broken = new Set((info.broken ?? []).filter(Number.isInteger));
     this.got = new Set((info.stars ?? []).filter(Number.isInteger));
     this.popping = new Map();
-    // Golden Mimics out of fake golden chests (shared/book/mimic.js), by id.
+    // Golden and Wooden Mimics out of fake chests (shared/book/mimic.js), by id.
     this.mimics = new Map((Array.isArray(info.mimics) ? info.mimics : []).map(readMimic).filter(Boolean).map((m) => [m.id, m]));
     this.boss = unpackBoss(info.boss);
     this.bossState = info.bs ?? 'idle';
@@ -261,7 +261,7 @@ export class BookGame {
       }
       this.hurt('foe', { away: Math.sign(h.x - box.x) || -h.face });
     }
-    // A Golden Mimic: landed on, a hit; run into, it bites.
+    // A Golden or Wooden Mimic: landed on, a hit; run into, it bites.
     for (const m of this.mimics.values()) {
       const pose = mimicAt(m, t, this.fast);
       const box = mimicBox(m, pose);
@@ -307,7 +307,7 @@ export class BookGame {
     g.profile.count('pops');
   }
 
-  // A Golden Mimic landed on (bouncing you up, as off any foe) or bopped: the
+  // A Golden or Wooden Mimic landed on (bouncing you up, as off any foe) or bopped: the
   // island says how many hearts it has left, or that it popped.
   hitMimic(m, t, how) {
     const g = this.g;
@@ -466,10 +466,12 @@ export class BookGame {
     g.chestTarget = c ? { book: best, x: spot.x - 0.5, y: spot.y, z: -0.5, open: false, gold: c.gold } : null;
   }
 
-  // A Golden Mimic popped: flat, then a puff, and out of it a shower of gold;
-  // what was in it is yours, if you helped (the island gave any heart's HP).
+  // A Golden or Wooden Mimic popped: flat, then a puff, and out of it a shower
+  // of gold; what was in it is yours, if you helped (the island gave any
+  // heart's HP).
   mimicPopped(msg) {
     const g = this.g;
+    const kind = msg.kind === BOOK_WOOD_MIMIC || this.mimics.get(msg.id)?.kind === BOOK_WOOD_MIMIC ? BOOK_WOOD_MIMIC : BOOK_MIMIC;
     this.mimics.delete(msg.id);
     if (!Number.isFinite(msg.x) || !Number.isFinite(msg.y)) return;
     this.view?.popMimic(msg.id, msg.x, msg.y);
@@ -488,8 +490,8 @@ export class BookGame {
     if (msg.pid === g.pid) {
       g.profile.count('pops');
       g.profile.count('beasts');
-      g.profile.count(seenKey(BOOK_MIMIC), 1, { max: true });
-      g.profile.count(popKey(BOOK_MIMIC));
+      g.profile.count(seenKey(kind), 1, { max: true });
+      g.profile.count(popKey(kind));
     }
   }
 
@@ -702,7 +704,7 @@ export class BookGame {
       case 'chest':
         this.chestOpened(msg);
         break;
-      // A fake golden chest found out (shared/book/mimic.js): a Golden Mimic
+      // A fake chest found out (shared/book/mimic.js): a Golden or Wooden Mimic
       // where it stood, and the chest's window, if it was up for it, gone.
       case 'mimic': {
         const m = readMimic(msg.m);
@@ -717,8 +719,9 @@ export class BookGame {
         if (Math.abs(m.x - this.h.x) > 30) break;
         g.sound.play('gotcha');
         if (msg.pid === g.pid) g.renderer.shake(0.25);
-        this.tellOnce('mimic', '👑', 'A Golden Mimic! That golden chest was a fake! Land on it or bop it three times — and your golden key is still yours.');
-        if (this.g.shared) g.profile.count(seenKey(BOOK_MIMIC), 1, { max: true });
+        if (m.kind === BOOK_WOOD_MIMIC) this.tellOnce('woodmimic', '🧰', 'A Wooden Mimic! That treasure chest was a fake! Land on it or bop it twice — and your key is still yours.');
+        else this.tellOnce('mimic', '👑', 'A Golden Mimic! That golden chest was a fake! Land on it or bop it three times — and your golden key is still yours.');
+        if (this.g.shared) g.profile.count(seenKey(m.kind), 1, { max: true });
         break;
       }
       case 'mhit': {

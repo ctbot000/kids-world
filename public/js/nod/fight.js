@@ -17,7 +17,7 @@ import { soulOf } from '../shared/souls.js';
 import { aimedPath, beamPath, laneAt, lanePath, offPath, pathOf, waveR } from '../shared/nod/attacks.js';
 import { BURST_R } from '../shared/nod/dream.js';
 import { CHIPS, frightOf, readFright } from '../shared/nod/foes.js';
-import { NOD_MIMIC } from '../shared/nod/mimic.js';
+import { isNodMimic, NOD_WOOD_MIMIC } from '../shared/nod/mimic.js';
 import { popKey, seenKey } from '../shared/stickers.js';
 import { add, carry, cross, dist3, dot, flat, flatUnit, len, mul, sub, turn, unit, yawOf } from '../shared/nod/shape.js';
 
@@ -1103,8 +1103,8 @@ export class Fight {
       case 'chests':
         this.nod.chests.rows(m.c);
         break;
-      // A fake golden chest found out (shared/nod/mimic.js): the Golden Mimic is
-      // among the frights already; its lid bursts up in a spray of gold, and
+      // A fake chest found out (shared/nod/mimic.js): the Golden or Wooden Mimic
+      // is among the frights already; its lid bursts up in a spray of gold, and
       // the chest's window, if it was up for that chest, goes.
       case 'mimic': {
         const spot = this.nod.world.chests[m.i];
@@ -1116,7 +1116,8 @@ export class Fight {
         if (!spot || dist3(spot, this.w) > 40) break;
         const top = add(spot, spot.up, 0.8);
         g.sound.play('gotcha');
-        g.renderer.effects.sparkles(top.x, top.y, top.z, 50, ['#ffd84d', '#ffcc33', '#fff3a0', '#ffffff']);
+        const wood = f?.kind === NOD_WOOD_MIMIC;
+        g.renderer.effects.sparkles(top.x, top.y, top.z, wood ? 30 : 50, wood ? ['#ffd84d', '#c98a4a', '#8a5a2b', '#ffffff'] : ['#ffd84d', '#ffcc33', '#fff3a0', '#ffffff']);
         if (mine) g.renderer.shake(0.25);
         if (f) this.meet(f);
         break;
@@ -1276,14 +1277,15 @@ export class Fight {
     }
     // What it drops, on the ground of its body (shared/loot.js).
     if (Array.isArray(m.loot)) g.loot.burst(m.loot, c, { big: Boolean(f.spec.boss) });
-    // (A Golden Mimic, stuffed with gold, bursts with it: shared/nod/mimic.js.)
-    if (f.kind === NOD_MIMIC) g.renderer.effects.sparkles(c.x, c.y, c.z, 70, ['#ffd84d', '#ffcc33', '#ffffff']);
+    // (A Mimic out of a fake chest, stuffed with gold, bursts with it:
+    // shared/nod/mimic.js.)
+    if (isNodMimic(f.kind)) g.renderer.effects.sparkles(c.x, c.y, c.z, f.kind === NOD_WOOD_MIMIC ? 40 : 70, ['#ffd84d', '#ffcc33', '#ffffff']);
     if (mine) {
       g.profile.count('popped');
       this.braver(f.spec.guard === 'none' ? 0.2 : 0.5);
       g.emit('popped', { kind: f.kind });
       // (And it is in the isle's monster collection, wherever it was popped.)
-      if (f.kind === NOD_MIMIC) {
+      if (isNodMimic(f.kind)) {
         g.profile.count(seenKey(f.kind), 1, { max: true });
         g.profile.count(popKey(f.kind));
       }

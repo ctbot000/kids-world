@@ -23,6 +23,8 @@ export const FOES = {
   // story, only ever out of a chest, hopping its ledge quicker and higher than
   // a hopper, and it takes three hits.
   goldmimic: { w: 1.2, h: 1.05, speed: 2.8, stomp: true, bop: true, move: 'hop', hop: { every: 1.25, secs: 0.6, high: 1.8 } },
+  // A Wooden Mimic, a fake wooden chest found out: slower about it, and lower.
+  woodmimic: { w: 1.2, h: 1.05, speed: 2.4, stomp: true, bop: true, move: 'hop', hop: { every: 1.5, secs: 0.6, high: 1.6 } },
 };
 
 export const FOE_KINDS = Object.keys(FOES);

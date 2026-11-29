@@ -7,21 +7,22 @@
 // (A story of the Storybook keeps its chests with these too: book/tale.js.)
 //
 // And, until the dream (or the story) is over, one golden chest more that is
-// no such thing: a Golden Mimic shut up as one (fakes). Told to the pages just
-// as a golden chest is, so nothing on any of them tells it apart; only the
-// host knows. Found out (fakesWoken, or a key tried in it), it is a chest no
-// more (unmask): the dream or the story has a Golden Mimic there instead, and
-// another fake turns up at another spot a while after that one is gone.
+// no such thing, and one wooden chest more: a Golden Mimic and a Wooden Mimic
+// shut up as them (fakes). Each told to the pages just as a chest of its kind
+// is, so nothing on any of them tells it apart; only the host knows. Found
+// out (fakesWoken, or a key tried in it), one is a chest no more (unmask): the
+// dream or the story has a Mimic of its kind there instead, and another fake
+// of that kind turns up at another spot a while after that one is gone.
 import { Rng } from '../rng.js';
 import { CHEST_AGAIN_MS, CHEST_OPEN_MS, CHEST_REACH } from '../treasure.js';
 import { dist3 } from './shape.js';
 
-// How many are out at once (and a fake one over and above them).
+// How many are out at once (and the fake ones over and above them).
 export const CHESTS_OUT = 5;
 
 export class DreamChests {
-  // spots: where one may stand, { x, y, z, up } each. fakes: whether one of
-  // them is a fake golden one (till dropFakes).
+  // spots: where one may stand, { x, y, z, up } each. fakes: whether a fake
+  // golden one and a fake wooden one are among them (till dropFakes).
   constructor(spots, seed = 1, { fakes = false } = {}) {
     this.spots = spots;
     this.rng = new Rng(seed);
@@ -30,12 +31,16 @@ export class DreamChests {
     // When the next one turns up (0: not counting yet).
     this.next = 0;
     for (let k = 0; k < Math.min(CHESTS_OUT, spots.length); k++) this.put();
-    // The fake one: from randomness of its own, after the rest, so they are
-    // where they always were; when the next turns up once one is gone.
+    // The fake ones, golden then wooden: each kind from randomness of its own,
+    // after the rest, so they are where they always were (and the golden one
+    // where it was before there were wooden ones); when the next of each turns
+    // up once one is gone.
     this.fakes = fakes;
-    this.fakeRng = new Rng((seed ^ 0x27d4eb2f) >>> 0);
-    this.fakeNext = 0;
-    if (fakes) this.putFake();
+    this.decoys = [
+      { gold: true, rng: new Rng((seed ^ 0x27d4eb2f) >>> 0), next: 0 },
+      { gold: false, rng: new Rng((seed ^ 0x165667b1) >>> 0), next: 0 },
+    ];
+    if (fakes) for (const d of this.decoys) this.putFake(d);
   }
 
   // The spots with nothing at them.
@@ -51,14 +56,14 @@ export class DreamChests {
     this.list.push({ i: this.rng.pick(free), gold: !this.list.some((c) => c.gold && !c.fake), openedAt: 0 });
   }
 
-  putFake() {
+  putFake(d = this.decoys[0]) {
     const free = this.free();
     if (!free.length) return;
-    this.list.push({ i: this.fakeRng.pick(free), gold: true, fake: true, openedAt: 0 });
+    this.list.push({ i: d.rng.pick(free), gold: d.gold, fake: true, openedAt: 0 });
   }
 
-  // Now and then: whether anything changed. lurking: a fake one found out is
-  // still about, so no other yet.
+  // Now and then: whether anything changed. lurking: { gold, wood }, which
+  // kinds found out are still about, so no other of those yet (true: both).
   step(now, { lurking = false } = {}) {
     const was = this.list.length;
     this.list = this.list.filter((c) => !c.openedAt || now - c.openedAt < CHEST_OPEN_MS);
@@ -71,13 +76,16 @@ export class DreamChests {
       this.next = 0;
       changed = true;
     }
-    if (!this.fakes || lurking || this.list.some((c) => c.fake)) this.fakeNext = 0;
-    else if (!this.fakeNext) this.fakeNext = now + this.fakeRng.range(...CHEST_AGAIN_MS);
-    else if (now >= this.fakeNext) {
-      const n = this.list.length;
-      this.putFake();
-      this.fakeNext = 0;
-      changed ||= this.list.length !== n;
+    for (const d of this.decoys) {
+      const lurks = lurking === true || Boolean(lurking?.[d.gold ? 'gold' : 'wood']);
+      if (!this.fakes || lurks || this.list.some((c) => c.fake && c.gold === d.gold)) d.next = 0;
+      else if (!d.next) d.next = now + d.rng.range(...CHEST_AGAIN_MS);
+      else if (now >= d.next) {
+        const n = this.list.length;
+        this.putFake(d);
+        d.next = 0;
+        changed ||= this.list.length !== n;
+      }
     }
     return changed;
   }
@@ -134,7 +142,7 @@ export class DreamChests {
     return out;
   }
 
-  // Each for the wire: [spot, golden, open] (a fake one golden like any).
+  // Each for the wire: [spot, golden, open] (a fake one as any of its kind).
   pack() {
     return this.list.map((c) => [c.i, c.gold ? 1 : 0, c.openedAt ? 1 : 0]);
   }

@@ -21,7 +21,7 @@
 // The island works out what drops and where each thing comes down (lootOf,
 // lootSpots), and keeps what is lying about (Loot), never saved; each page
 // draws it (loot-view.js).
-import { BEASTS, GOLD_MIMIC } from './beasts.js';
+import { BEASTS, GOLD_MIMIC, isFakeMimic, WOOD_MIMIC } from './beasts.js';
 import * as B from './blocks.js';
 import { isBoss } from './bosses.js';
 import { KINDS } from './monsters.js';
@@ -99,18 +99,20 @@ export const bossCoins = (level = 1) => 14 + 2 * Math.min(10, Math.max(1, level)
 export function lootOf(kind, rand = Math.random, { level = 1, march = false, nod = null } = {}) {
   const tier = TIERS[tierOf(kind, { march, nod })];
   const luck = 1 + Math.min(1, Math.max(0, level - 1) / 20);
-  // (A Golden Mimic is one wherever it is: on the isle, in a dream or in a story.)
-  const beast = nod && kind !== GOLD_MIMIC ? null : BEASTS[kind];
+  // (A Golden or Wooden Mimic is one wherever it is: on the isle, in a dream or
+  // in a story.)
+  const beast = nod && !isFakeMimic(kind) ? null : BEASTS[kind];
   const boss = tier === TIERS.boss;
   const [lo, hi] = tier.coins ?? [0, 0];
   const coins = boss ? bossCoins(level) : beast ? beast.coins : lo + Math.floor(rand() * (hi - lo + 1));
   const out = coinPieces(coins);
   if (tier.heart && rand() < tier.heart) out.push({ k: 'heart', n: 1 });
   if (tier.potion && rand() < Math.min(1, tier.potion * luck)) out.push({ k: 'potion', n: 1 });
-  // A Mimic is a treasure chest: there is always a jewel in it; and a Golden
-  // Mimic was a golden chest (treasure.js), so two, and a diamond as in one.
+  // A Mimic is a treasure chest: there is always a jewel in it (a Wooden
+  // Mimic's too); and a Golden Mimic was a golden chest (treasure.js), so two,
+  // and a diamond as in one.
   const gold = kind === GOLD_MIMIC && beast;
-  const jewels = tier.jewels ?? (gold ? 2 : kind === 'mimic' && beast ? 1 : rand() < Math.min(1, tier.jewel * luck) ? 1 : 0);
+  const jewels = tier.jewels ?? (gold ? 2 : (kind === 'mimic' || kind === WOOD_MIMIC) && beast ? 1 : rand() < Math.min(1, tier.jewel * luck) ? 1 : 0);
   for (let i = 0; i < jewels; i++) out.push({ k: pickJewel(rand), n: 1 });
   if (gold || (tier.diamond && rand() < Math.min(1, tier.diamond * luck))) out.push({ k: 'diamond', n: 1 });
   return out;
@@ -124,7 +126,7 @@ export function dropsOf(kind) {
   const tier = TIERS[tierOf(kind)];
   const beast = BEASTS[kind];
   const coins = tier === TIERS.boss ? [bossCoins(1), bossCoins(10)] : beast ? [beast.coins, beast.coins] : tier.coins;
-  return { coins, heart: tier.heart ?? 0, potion: tier.potion ?? 0, jewel: tier.jewels || kind === 'mimic' || kind === GOLD_MIMIC ? 1 : (tier.jewel ?? 0) };
+  return { coins, heart: tier.heart ?? 0, potion: tier.potion ?? 0, jewel: tier.jewels || kind === 'mimic' || isFakeMimic(kind) ? 1 : (tier.jewel ?? 0) };
 }
 
 function pickJewel(rand) {

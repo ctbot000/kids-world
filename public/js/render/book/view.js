@@ -14,7 +14,7 @@ import { Backdrop } from './backdrop.js';
 import { cutout, ellipse, INK, Sheet, starPath } from './paint.js';
 import { Puppet, setUv } from './puppets.js';
 import { DECOR, FRAMES, paintChest, paintCrate, paintMark, paintMimic, paintMover, paintShot, paintSkin, paintSpring, paintStar, SHOT_KINDS } from './sprites.js';
-import { mimicAt } from '../../shared/book/mimic.js';
+import { BOOK_WOOD_MIMIC, mimicAt } from '../../shared/book/mimic.js';
 import { terrainMeshes } from './terrain.js';
 import { themeOf } from './themes.js';
 
@@ -26,8 +26,8 @@ const WORDS = ['POP!', 'BOP!', 'BONK!'];
 // How big a treasure chest is drawn (its picture's square, a metre or so of it
 // the chest).
 const CHEST_SIZE = 1.45;
-// A Golden Mimic (shared/book/mimic.js) is drawn as a golden chest for a blink
-// as it wakes, then this many times as big, up on its legs.
+// A Golden or Wooden Mimic (shared/book/mimic.js) is drawn as the chest it was
+// for a blink as it wakes, then this many times as big, up on its legs.
 const MIMIC_SHUT = 0.12;
 const MIMIC_GROW = 1.3;
 
@@ -103,7 +103,7 @@ export class BookView {
     sheet.add('spring/squash', (c, W) => paintSpring(c, L.key, W, true));
     sheet.add('crate', (c, W) => paintCrate(c, L.key, W));
     for (const kind of ['wood', 'gold']) for (const open of [false, true]) sheet.add(`chest/${kind}/${open ? 'open' : 'shut'}`, (c, W) => paintChest(c, W, kind === 'gold', open));
-    for (const fr of ['a', 'b', 'flat']) sheet.add(`mimic/${fr}`, (c, W) => paintMimic(c, W, fr));
+    for (const kind of ['gold', 'wood']) for (const fr of ['a', 'b', 'flat']) sheet.add(`mimic/${kind}/${fr}`, (c, W) => paintMimic(c, W, fr, kind === 'gold'));
     sheet.add('puff', (c, W) => cutout(c, (p) => {
       for (const [x, y, r] of [
         [0.35, 0.55, 0.22],
@@ -459,8 +459,8 @@ export class BookView {
     }
   }
 
-  // The Golden Mimics out of fake golden chests (shared/book/mimic.js): each
-  // the golden chest it was for a blink as it wakes, then up on its legs,
+  // The Golden and Wooden Mimics out of fake chests (shared/book/mimic.js):
+  // each the chest it was for a blink as it wakes, then up on its legs,
   // springing to its size, hopping its ledge and chomping; squashed a moment
   // by a hit; flat and seeing stars as it pops, then a puff.
   frameMimics(t, state) {
@@ -468,7 +468,7 @@ export class BookView {
     for (const [id, e] of this.mimicsAt) {
       if (e.dying) {
         e.dying.t += 1 / 60;
-        this.show(e.m, 'mimic/flat');
+        this.show(e.m, `mimic/${e.look}/flat`);
         e.m.scale.set(CHEST_SIZE * MIMIC_GROW, CHEST_SIZE * MIMIC_GROW * 0.8, 1);
         if (e.dying.t >= 0.4) {
           this.puff(e.m.position.x, e.m.position.y + 0.6, 1.8);
@@ -484,13 +484,14 @@ export class BookView {
     for (const m of list.values()) {
       let e = this.mimicsAt.get(m.id);
       if (!e) {
-        e = { m: this.sprite('chest/gold/shut', CHEST_SIZE, CHEST_SIZE, Z.foe, { order: 9 }), hitAt: -9 };
+        const look = m.kind === BOOK_WOOD_MIMIC ? 'wood' : 'gold';
+        e = { m: this.sprite(`chest/${look}/shut`, CHEST_SIZE, CHEST_SIZE, Z.foe, { order: 9 }), hitAt: -9, look };
         this.mimicsAt.set(m.id, e);
       }
       if (e.dying) continue;
       const age = (t - m.born) / 1000;
       if (age < MIMIC_SHUT) {
-        this.show(e.m, 'chest/gold/shut');
+        this.show(e.m, `chest/${e.look}/shut`);
         e.m.scale.set(CHEST_SIZE, CHEST_SIZE, 1);
         e.m.position.set(m.x, m.y - 0.05, Z.foe);
         continue;
@@ -499,7 +500,7 @@ export class BookView {
       const u = Math.min(1, (age - MIMIC_SHUT) / 0.3);
       const grow = 1 + (MIMIC_GROW - 1) * (1 + 2.2 * (u - 1) ** 3 + 1.2 * (u - 1) ** 2);
       const air = pose.y > m.y + 0.05;
-      this.show(e.m, air || Math.floor(this.time * 7) % 2 ? 'mimic/b' : 'mimic/a');
+      this.show(e.m, `mimic/${e.look}/${air || Math.floor(this.time * 7) % 2 ? 'b' : 'a'}`);
       const hit = this.time - e.hitAt;
       const squash = hit >= 0 && hit < 0.25 ? Math.sin((hit / 0.25) * Math.PI) * 0.2 : 0;
       e.m.scale.set(CHEST_SIZE * grow * (pose.face < 0 ? -1 : 1) * (1 + squash), CHEST_SIZE * grow * (1 - squash), 1);
@@ -507,7 +508,7 @@ export class BookView {
     }
   }
 
-  // A Golden Mimic woken: a spray of gold out of it.
+  // A Golden or Wooden Mimic woken: a spray of gold out of it.
   springMimic(m) {
     this.sparks(m.x, m.y + 0.8, 12, 4.5);
     this.puff(m.x, m.y + 0.6, 1.6);

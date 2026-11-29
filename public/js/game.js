@@ -49,7 +49,7 @@ import { CRIT_TIMES } from './shared/crits.js';
 import { NOD_BOSSES } from './shared/nod/bosses.js';
 import { duelStory } from './shared/nod/duel.js';
 import { isNodKey } from './shared/nod/worlds/index.js';
-import { BEASTS, GOLD_MIMIC, isBeast, isMimic } from './shared/beasts.js';
+import { BEASTS, GOLD_MIMIC, isBeast, isMimic, WOOD_MIMIC } from './shared/beasts.js';
 import { isBoss, planOf } from './shared/bosses.js';
 import { BUILD_REACH, DEFENSE_STATES, MAX_LEVEL, TOWER_COST, towerTop } from './shared/defense.js';
 import { XP_FOR } from './shared/levels.js';
@@ -305,7 +305,7 @@ const FLING_SPIN = 2.6;
 // higher than the last, and from the third on says how many.
 const CHAIN_MS = 1500;
 // What a blow sounds on, for those not made of jelly (sound.js whack).
-const HIT_ON = { knight: 'metal', golem: 'stone', moltok: 'stone', rattle: 'stone', stinger: 'metal', mimic: 'metal', goldmimic: 'metal', oak: 'stone' };
+const HIT_ON = { knight: 'metal', golem: 'stone', moltok: 'stone', rattle: 'stone', stinger: 'metal', mimic: 'metal', goldmimic: 'metal', woodmimic: 'metal', oak: 'stone' };
 // How much more than HIT_MS apart bops are sent.
 const BOP_SPACING = 120;
 // How high round a kid's middle a hula hoop goes, above their feet (a
@@ -336,6 +336,7 @@ const TOUGH_TOLD = {
   hawk: { icon: '🦅', text: 'A Thunderhawk! It calls lightning down on the red rings, so run out of them. It is out of reach up there: bop it when it swoops down at you.' },
   mimic: { icon: '🎁', text: 'A Mimic! That was no treasure chest! Bop it or jump on it: it is full of coins.' },
   goldmimic: { icon: '👑', text: 'A Golden Mimic! That golden chest was a fake! Bop it or jump on it, and run out of the red rings where it spits its fool’s gold. It is stuffed with treasure — and your golden key is still yours.' },
+  woodmimic: { icon: '🧰', text: 'A Wooden Mimic! That treasure chest was a fake! Bop it or jump on it, and get out of the way when it crouches to leap. There is treasure in it — and your key is still yours.' },
   oak: { icon: '🌳', text: 'A Grumble Oak! Very slow, but its roots burst up out of the ground on the red rings. It hates fire: a Lava Blade or a dragon’s breath does twice the harm.' },
   wizard: { icon: '🧙', text: 'A Grumble Wizard! Run out of the red rings where his stars fall. Bop him and he blinks away, so keep after him — or bop him from afar.' },
   hydra: { icon: '🐍', text: 'A Swamp Hydra, with three heads! When they reach forward together, get out of the way of their venom. Nobody can jump that high: bop it!' },
@@ -384,7 +385,7 @@ const STEAM_COLORS = ['#ffffff', '#eef2f6', '#d8e0e8', '#f6f9fc', '#c8d2dc'];
 // about (see shared/volcano.js).
 const LAVA_COLORS = ['#ff7a26', '#ffb13d', '#ff5a1f', '#ffd23f', '#e8481c'];
 // What each beast says as it comes at you.
-const BEAST_SOUND = { rattle: 'rattle', stinger: 'hiss', wolf: 'growl', hawk: 'caw', mimic: 'chomp', goldmimic: 'chomp', oak: 'bellow', wizard: 'chant', hydra: 'hiss', cyclops: 'bellow', rex: 'roar' };
+const BEAST_SOUND = { rattle: 'rattle', stinger: 'hiss', wolf: 'growl', hawk: 'caw', mimic: 'chomp', goldmimic: 'chomp', woodmimic: 'chomp', oak: 'bellow', wizard: 'chant', hydra: 'hiss', cyclops: 'bellow', rex: 'roar' };
 // How long after the isle's last stage is won its ending film starts (ui.js).
 const ENDING_AFTER_MS = 3500;
 // A stage won: everyone's results come up this long after (once the news
@@ -4061,7 +4062,9 @@ export class Game extends EventTarget {
     if (!this.near(x + 0.5, y, z + 0.5, 40)) return;
     const fx = this.renderer.effects;
     this.sound.play('gotcha');
-    fx.sparkles(x + 0.5, y + 0.7, z + 0.5, 50, ['#ffd84d', '#ffcc33', '#fff3a0', '#ffffff']);
+    // (Out of a wooden one, fewer glints, and splinters.)
+    const gold = this.monsters.get(msg.id)?.kind !== WOOD_MIMIC;
+    fx.sparkles(x + 0.5, y + 0.7, z + 0.5, gold ? 50 : 30, gold ? ['#ffd84d', '#ffcc33', '#fff3a0', '#ffffff'] : ['#ffd84d', '#c98a4a', '#8a5a2b', '#ffffff']);
     fx.dust(x + 0.5, y, z + 0.5);
     if (msg.by === this.pid) this.renderer.shake(0.25);
   }

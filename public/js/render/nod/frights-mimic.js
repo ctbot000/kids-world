@@ -5,7 +5,8 @@
 // of teeth, a tongue lolls out over the rim and two eyes glare out of the dark
 // inside, and up it gets on four golden clawed feet, a third bigger again. It
 // gnashes as it comes, gapes wide before it spits its fool's gold, and holds
-// still, its lid down, while it winds up a leap.
+// still, its lid down, while it winds up a leap. The Wooden Mimic is the same
+// out of a wooden chest, on dark wooden feet, with fewer coins in its throat.
 import * as THREE from '../../../vendor/three.module.js';
 import { chestPieces } from '../chest-model.js';
 import { addFrightModels, ball, cap, cone, ease, eyes, Fright, joint, piece } from './frights.js';
@@ -14,10 +15,17 @@ import { NOD_CHEST_BIG, nodChestFinish, where } from './kit.js';
 const GROW = 0.3;
 const LEGS = 0.2;
 
-class GoldMimic extends Fright {
-  constructor() {
-    super({ height: 1.1, radius: 0.7, color: '#f2c44a' });
-    const { box, lid, lock, size } = chestPieces(nodChestFinish(), true);
+// Each kind: its chest's, the colour of its legs, and the coins in its throat.
+const LOOKS = {
+  goldmimic: { gold: true, leg: '#e3b23b', color: '#f2c44a', coins: [[-0.2, 0.1], [-0.08, 0.14], [0.05, 0.1], [0.18, 0.13], [-0.13, 0.03], [0.12, 0.04]] },
+  woodmimic: { gold: false, leg: '#6e4524', color: '#b8723a', coins: [[-0.12, 0.11], [0.02, 0.14], [0.15, 0.1]] },
+};
+
+class ChestMimic extends Fright {
+  constructor(kind) {
+    const look = LOOKS[kind];
+    super({ height: 1.1, radius: 0.7, color: look.color });
+    const { box, lid, lock, size } = chestPieces(nodChestFinish(), look.gold);
     const { w: W, d: D, h: H, r: R } = size;
     this.top = joint(this.body);
     // The chest, as big as one is drawn here, turned to face +z (a chest faces -z).
@@ -40,7 +48,7 @@ class GoldMimic extends Fright {
     for (let i = -4; i <= 4; i++) rim.push([cone(0.03, 0.09, 6), '#fffdf0', where(i * 0.075, H + 0.035, -(D / 2 - 0.04))]);
     for (const x of [-1, 1]) for (let i = -1; i <= 2; i++) rim.push([cone(0.026, 0.075, 6), '#fffdf0', where(x * (W / 2 - 0.04), H + 0.028, i * 0.09 - 0.06)]);
     // Gold coins heaped at the back of its throat.
-    for (const [x, z, k] of [[-0.2, 0.1, 0], [-0.08, 0.14, 1], [0.05, 0.1, 2], [0.18, 0.13, 3], [-0.13, 0.03, 4], [0.12, 0.04, 5]]) rim.push([new THREE.CylinderGeometry(0.05, 0.05, 0.016, 12), '#ffcc33', where(x, H - 0.07 + (k % 3) * 0.01, z, 1, 0.25 * (k % 2 ? 1 : -1), 0, 0.2 * (k - 2))]);
+    for (const [k, [x, z]] of look.coins.entries()) rim.push([new THREE.CylinderGeometry(0.05, 0.05, 0.016, 12), '#ffcc33', where(x, H - 0.07 + (k % 3) * 0.01, z, 1, 0.25 * (k % 2 ? 1 : -1), 0, 0.2 * (k - 2))]);
     piece(this.chest, 'gloss', rim);
     const top = [];
     for (let i = -4; i <= 4; i++) top.push([cone(0.03, 0.09, 6), '#fffdf0', where(i * 0.075, -0.03, -2 * R + 0.04, 1, Math.PI, 0, 0)]);
@@ -56,13 +64,13 @@ class GoldMimic extends Fright {
       [ball(1, 14, 10), '#ff6f8e', where(0, 0, 0.27, [0.16, 0.035, 0.4])],
       [ball(1, 8, 6), '#e8526f', where(0, 0.03, 0.27, [0.014, 0.01, 0.32])],
     ]);
-    // Four golden legs, tucked away under it while it is a chest, clawed.
+    // Four legs, tucked away under it while it is a chest, clawed.
     this.feet = [];
     for (const [x, z] of [[-0.36, 0.22], [0.36, 0.22], [-0.36, -0.22], [0.36, -0.22]]) {
       const foot = joint(this.body, x, LEGS, z);
       piece(foot, 'gloss', [
-        [cap(0.065, 0.12, 10), '#e3b23b', where(0, -LEGS / 2, 0)],
-        [ball(1, 10, 8), '#e3b23b', where(0, -LEGS + 0.035, 0.03, [0.1, 0.045, 0.12])],
+        [cap(0.065, 0.12, 10), look.leg, where(0, -LEGS / 2, 0)],
+        [ball(1, 10, 8), look.leg, where(0, -LEGS + 0.035, 0.03, [0.1, 0.045, 0.12])],
         ...[-1, 0, 1].map((c) => [cone(0.022, 0.06, 6), '#fff4d6', where(c * 0.05, -LEGS + 0.03, 0.13, 1, Math.PI / 2, 0, 0)]),
       ]);
       this.feet.push(foot);
@@ -105,4 +113,5 @@ class GoldMimic extends Fright {
   }
 }
 
-addFrightModels({ goldmimic: GoldMimic });
+// (Each made with its kind: frights.js makeFright.)
+addFrightModels({ goldmimic: ChestMimic, woodmimic: ChestMimic });
