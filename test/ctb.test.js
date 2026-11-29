@@ -1014,8 +1014,8 @@ test('settings are checked, and the admin page adds tasks, approves proposals an
   owned.settings.owner = 'nobody here';
   assert.equal(await owned.ownerWho(), '');
   const github = hub([issue(3, 'a proposal', 'An idea.', [LABELS.proposal])]);
-  // Busy thinking forever, so nothing is done with the tasks.
-  const llm = { ...scripted([]), chat: () => new Promise(() => {}) };
+  // Busy thinking forever, so nothing is done with the tasks (a task's worker acts, ctb-agent.js; a proposal is chatted).
+  const llm = { ...scripted([]), chat: () => new Promise(() => {}), act: () => new Promise(() => {}) };
   const rooms = new Map();
   const ctb = new CtbControl({ dir: store.dir, repoDir: repo, llm, rooms, github, env: {}, log: () => {} });
   await ctb.start();

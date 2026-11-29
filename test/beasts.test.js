@@ -373,6 +373,8 @@ test('a Golden Mimic’s model, shut, is the golden chest it was to the hair, fa
     const m = makeBeast('goldmimic', 'sunny');
     m.group.position.set(20.5, 11, 30.5);
     m.group.rotation.y = FRONT_YAW[front];
+    // (Its clock starts anywhere, and now and then, shut, it peeks: not yet.)
+    m.time = 0;
     run(m, 'idle', 0.5);
     near(shownBox(m.group), shownBox(chest), `facing ${front}`);
   }
