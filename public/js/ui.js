@@ -2551,8 +2551,7 @@ export class UI {
             if (!level) continue;
             if (g.key === 'weapon') {
               // Any of the weapons you own can be the one in your hand; on
-              // the island, N (or the button by the bop button) flips
-              // through them too.
+              // the island, N flips through them too.
               const held = wornWeapon(gear);
               // A broken one waits for the shop to fix it.
               WEAPONS.slice(0, level).forEach((w, i) => {
@@ -2998,7 +2997,7 @@ export class UI {
           card('🎹', 'Pianos', ['Put down a piano or a grand piano from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Play). Tap the keys — or play on your keyboard, Z to M low and Q to I high — and friends nearby hear you! Pick a song and the next key to play glows, or make one of your own with ⏺ Record and hear it again with ▶ Play.']),
           card('📺', 'TVs', ['Put down a TV, a Retro TV or a Wall TV (on a wall) from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Watch). Flip through the channels with ◀ ▶ (or the arrow keys, or 1 to ' + CHANNELS.length + '): fish, a bunny, a rocket, your island\'s weather and a dance party! On 🪩 Dance Party you dance along until you flip away. When the grown-ups put a show on, every TV gets 📡 Live after those.']),
           card('📹', 'Broadcast Station', ['Put down a Broadcast Station (a TV camera on a tripod) from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Go live). Say yes to your camera and microphone, tap 🔴 Go live, and you\'re on every TV on every island, on the 📹 On Air channel! One at a time; close the window to stop.']),
-          card('👊', 'Monsters', ['Jump on a monster to pop it! Or walk right up to it and press ', h('kbd', {}, 'X'), ' or the 👊 button to swing: the swing sweeps round in front of you and bops every monster it passes, flashing it white. When one crouches, a red strip on the ground shows where it will pounce: step out of it (or jump over it), then bop it while it’s dizzy — every bop counts twice! And now and then a swing lands as a 💥 CRITICAL HIT, taking twice the hearts off everything it hits. With nothing in your hand — or the 🥊 King’s Punch Glove on — hold it down for a second and let go for a 👑 King Punch that bops everything in front of you, golden and far wider with the glove! A toy weapon from the 🛒 shop bops harder, and a sword or a bubble blaster reaches further. Press ', h('kbd', {}, 'N'), ' (or the weapon button by the 👊 button) to carry the next of the weapons you own. Weapons wear out as they bop: fix them in the 🛒 shop before they break. A big red Bruiser takes a few jumps and bumps hard, never jump on a prickly orange Spiky or a darting giant mosquito: bop them! And a giant spider scuttles quicker than you walk, so run — two jumps or four bops see it off.']),
+          card('👊', 'Monsters', ['Jump on a monster to pop it! Or walk right up to it and press ', h('kbd', {}, 'X'), ' or the 👊 button to swing: the swing sweeps round in front of you and bops every monster it passes, flashing it white. When one crouches, a red strip on the ground shows where it will pounce: step out of it (or jump over it), then bop it while it’s dizzy — every bop counts twice! And now and then a swing lands as a 💥 CRITICAL HIT, taking twice the hearts off everything it hits. With nothing in your hand — or the 🥊 King’s Punch Glove on — hold it down for a second and let go for a 👑 King Punch that bops everything in front of you, golden and far wider with the glove! A toy weapon from the 🛒 shop bops harder, and a sword or a bubble blaster reaches further. Pick the one in your hand in your 🎒 backpack, or press ', h('kbd', {}, 'N'), ' to carry the next of the weapons you own. Weapons wear out as they bop: fix them in the 🛒 shop before they break. A big red Bruiser takes a few jumps and bumps hard, never jump on a prickly orange Spiky or a darting giant mosquito: bop them! And a giant spider scuttles quicker than you walk, so run — two jumps or four bops see it off.']),
           card('🪙', 'Treasure', ['Every monster you pop drops something: 🪙 coins (a 💰 bag of them from the big ones), and now and then a ❤️ heart for HP back, a 🧪 HP potion or a jewel. Walk up to it and it flies to you. Friends who helped pop it get the same, whoever picks it up, and what is left lying comes to you by itself after a while. The tougher the monster, the more it drops!']),
           card('🧪', 'HP potions', ['A bump from a monster takes some of your HP, and it comes back by itself. In a fix? Buy a 🧪 potion at the 🛒 shop and drink it with the 🧪 button by your HP (or press ', h('kbd', {}, 'Y'), '): all your HP back at once, and up you get on your own if you were sitting dizzy!']),
           card('🗼', 'Tower defense islands', ['Make one with 🗼 Tower defense on. Monsters march along the road from their gate to the Star Stone. Stand by a wooden pad beside the road and tap 🗼 Build (or press ', h('kbd', {}, 'V'), ') for a tower that blows bubbles at them; build again to make it bigger. Every monster popped brings bricks. Ready? Tap 🌊 Start for the next wave!']),
@@ -3924,13 +3923,6 @@ export class UI {
       game.attack();
     };
     $('btn-attack').onpointerup = $('btn-attack').onpointerleave = $('btn-attack').onpointercancel = () => (this.input.bopHeld = false);
-    // The weapon button, by it: the next of your toy weapons into your hand.
-    $('btn-weapon').onmousedown = (e) => e.preventDefault();
-    $('btn-weapon').onclick = () => {
-      $('btn-weapon').blur();
-      this.sound.unlock();
-      game.cycleWeapon();
-    };
     // The potion button, like the ride button, never keeping the focus,
     // where Space (to jump) would press it again.
     $('btn-potion').onmousedown = (e) => e.preventDefault();
@@ -8999,8 +8991,9 @@ export class UI {
 
   // Name tags and speech bubbles follow everyone around; the maps keep up.
   // The bop button, on touch screens while a monster is about, showing the
-  // toy weapon in your hand (or a fist) — and beside it, with two or more
-  // weapons to carry, the button that flips through them.
+  // toy weapon in your hand (or a fist). Another weapon goes into your hand
+  // from the 🎒 backpack (or N), not a button of its own: one by the touch
+  // buttons only got in the way.
   attackButton() {
     const g = this.game;
     const me = g.me?.body;
@@ -9025,10 +9018,6 @@ export class UI {
     }
     const icon = wornWeapon(this.profile.data.gear)?.icon ?? '👊';
     if (el.textContent !== icon) el.textContent = icon;
-    const swap = $('btn-weapon');
-    const weapons = this.profile.weapons.length >= 2;
-    if (swap.hidden === weapons) swap.hidden = !weapons;
-    if (weapons && swap.textContent !== icon) swap.textContent = icon;
   }
 
   frame(dt) {

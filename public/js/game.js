@@ -2477,8 +2477,8 @@ export class Game extends EventTarget {
     return true;
   }
 
-  // The next of your toy weapons into your hand (N, or the button by the
-  // bop button): whichever of those you own you like, kept for every island.
+  // The next of your toy weapons into your hand (N): whichever of those you
+  // own you like, kept for every island.
   // Says whether it changed (with one weapon or none, there is nothing to
   // change, and the shop is where weapons come from).
   cycleWeapon() {

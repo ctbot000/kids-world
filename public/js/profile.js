@@ -482,9 +482,9 @@ export class Profile extends EventTarget {
     return WEAPONS[level - 1];
   }
 
-  // The next of your weapons round: for the button by the bop button (and
-  // its key, N), flipping through them as it is pressed. With one put away
-  // in the backpack, it is that one back into your hand.
+  // The next of your weapons round: for N, flipping through them as it is
+  // pressed. With one put away in the backpack, it is that one back into
+  // your hand.
   // Broken ones are skipped, and your soul weapons come after the rest.
   nextWeapon() {
     const g = this.data.gear;
