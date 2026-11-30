@@ -26,7 +26,7 @@ import { CRITTER_INFO, CritterSim, FLOWERS, heldToy, isFixed, MAX_FIREFLIES, spi
 import { advanceTime, DAY_MODES, isNight, isRaining, nextWeather, WEATHERS } from './env.js';
 import { Rng } from './rng.js';
 import { FIRE as BLAZE, Fires, strikeSpot } from './fire.js';
-import { blastEdit, gemBlastEdit, growEdit, validCells } from './tools.js';
+import { blastEdit, findsTreasure, gemBlastEdit, growEdit, validCells } from './tools.js';
 import { cellHitsBody, BODY } from './physics.js';
 import { World } from './world.js';
 import { editPrice, friendPrice, grownWorld, isGrow, isLand, landCount, landPrice, landProblem, MANY_AT_ONCE, PAID_KINDS, raiseColumn, seaWanted, settleSea } from './grow.js';
@@ -1145,7 +1145,11 @@ export class Room {
       ys.sort((a, b) => a - b);
       return ys.every((y, i) => i === 0 || y === ys[i - 1] + 1);
     })();
-    const refused = !swing && this.settings.build === 'host' && p.id !== this.host;
+    // Nor is picking up a treasure where it lies (fruit, a seashell, a
+    // jewel: tools.js findsTreasure): friends find what lies about an
+    // island whoever builds on it.
+    const finding = !swing && findsTreasure(this.world, kind, cells);
+    const refused = !swing && !finding && this.settings.build === 'host' && p.id !== this.host;
     if (refused || c.cells < n) {
       this.sendTo(conn, { t: 'ack', seq, fix: this.current(cells) });
       this.notice(conn, refused ? 'The island owner is the only builder right now.' : 'Whoa, slow down a little!');

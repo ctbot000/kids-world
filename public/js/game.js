@@ -71,7 +71,7 @@ import { facingFromYaw, STAMPS } from './shared/stamps.js';
 import { cleanRace, COUNT_MS, lapStep, lapTime, ordinal, raceTrack } from './shared/race.js';
 import { doorOpen, escapeHouse, puzzleNear, roomAt } from './shared/escape.js';
 import { underTent } from './shared/tents.js';
-import { applyCells, buildEdit, doorEdit, drillEdit, harvestEdit, hillEdit, mowEdit, paintEdit, paintVanEdit, pickEdit, REACH, stampEdit, waterEdit } from './shared/tools.js';
+import { applyCells, buildEdit, doorEdit, drillEdit, findsTreasure, harvestEdit, hillEdit, mowEdit, paintEdit, paintVanEdit, pickEdit, REACH, stampEdit, waterEdit } from './shared/tools.js';
 import { makeQuiz, quizCoins, QUIZ_LEVELS, quizProgress, WIN_OFFER_MS } from './shared/quiz.js';
 import { partWaits, placeOf, soulOf, soulOfEpisode, soulWeapon, woodOf, woodPartRoll } from './shared/souls.js';
 import { chestNear, chestTreasure, isGoldChest } from './shared/treasure.js';
@@ -7784,8 +7784,10 @@ export class Game extends EventTarget {
     // Only the owner builds here right now (or it is the shared isle,
     // nobody's to build on): nothing changes, so nothing is picked up,
     // collected or spent either (the island would only say no). A bopped
-    // door is anyone's to swing, so it slips past this.
-    if (!this.mayBuild && !anyone) {
+    // door is anyone's to swing, so it slips past this; and so does a
+    // treasure picked up where only the owner builds (tools.js findsTreasure),
+    // as the island lets it.
+    if (!this.mayBuild && !anyone && !(!this.staysAsMade && findsTreasure(this.world, kind, cells))) {
       this.emit('notice', { text: this.staysAsMade ? `${this.world.name} stays just as it is — no building here!` : 'The island owner is the only builder right now.', level: 'warn' });
       this.sound.play('no');
       return false;
@@ -7829,7 +7831,8 @@ export class Game extends EventTarget {
     if (refund) msg.refund = refund;
     this.send(msg);
     this.profile.pay(paid, { force: true });
-    if (undoable) {
+    // (Undo is a build: one who may not build has nothing to undo.)
+    if (undoable && this.mayBuild) {
       this.undoStack.push({ kind, cells: undo, ...(paid ? { paid } : {}) });
       if (this.undoStack.length > UNDO_KEEP) this.undoStack.shift();
       this.emit('undo', this.undoStack.length);

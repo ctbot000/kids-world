@@ -4257,6 +4257,16 @@ test('two friends peer to peer: visiting, building together, rules and saying go
   }, above2);
   assert.equal(apples[1], apples[0]);
   assert.equal(await blockAt(guest, above2), was);
+  // But a treasure lying about is anyone's to find: a seashell the host
+  // puts down goes in the guest's basket with a click, and the host sees it go.
+  const { cell: cell3, at: at3 } = await spotNear(guest, 2, -2, { bare: true });
+  const above3 = { ...cell3, y: cell3.y + 1 };
+  await host.evaluate((c) => window.kidsWorld.game.edit('build', [c.x, c.y, c.z, 75], { undoable: false }), above3);
+  await until(guest, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 75, above3);
+  const shells = await guest.evaluate(() => window.kidsWorld.profile.basket.shell ?? 0);
+  await guest.mouse.click(at3.x, at3.y);
+  await until(guest, (n) => (window.kidsWorld.profile.basket.shell ?? 0) === n + 1, shells);
+  await until(host, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 0, above3);
 
   // Both worlds are identical, block for block.
   const hash = (page) =>

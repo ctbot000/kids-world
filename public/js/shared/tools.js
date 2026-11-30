@@ -253,6 +253,20 @@ export function pickEdit(world, hit, size = 1) {
   return { cells: o.cells(), collected };
 }
 
+// Whether an edit only picks up a treasure where it lies (fruit, a seashell,
+// a star piece, a pearl, a jewel, a vegetable, a fish: an item that goes in
+// your basket), just as pickEdit makes of a tap at it, the water flowing in
+// where it was and all. Finding what lies about is no building: anyone may,
+// even where only the island's owner builds (room.js edit, game.js edit).
+export function findsTreasure(world, kind, cells) {
+  if (kind !== 'pick' || cells.length < 4) return false;
+  const [x, y, z] = cells;
+  const id = world.get(x, y, z);
+  if (B.KIND[id] !== B.K_ITEM || !B.block(id).collect) return false;
+  const picked = pickEdit(world, { x, y, z }, 1).cells;
+  return picked.length === cells.length && picked.every((v, i) => v === cells[i]);
+}
+
 // The digger's drill (riding.js) taking out cells [[x, y, z], ...]: as
 // picking them up, with jewels out of gem rocks going in the basket.
 export function drillEdit(world, cells) {

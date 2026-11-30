@@ -7,6 +7,7 @@ import { nextWeather, TORNADO_SECONDS, tornadoAt } from '../public/js/shared/env
 import { BIG, CRITTER_INFO, MAX_CRITTERS, NEEDS_WATER, needsRoom, riderAt, unpackCritter } from '../public/js/shared/critters.js';
 import { MOVE } from '../public/js/shared/physics.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
+import { pickEdit } from '../public/js/shared/tools.js';
 import { isMadeUpName, PHRASES } from '../public/js/shared/words.js';
 
 function clock(start = 1_000_000) {
@@ -305,6 +306,71 @@ test('the owner can make building owner-only, lock the island and send someone h
   room.receive(a, { t: 'host', cmd: 'settings', settings: { locked: false } });
   const back = join(room, { token: btoken, name: 'Brave Otter' });
   assert.notEqual(back.last('welcome')?.you, 2, 'the old token is gone');
+});
+
+test('where only the owner builds, a friend still picks up treasures, and nothing else', () => {
+  const { room } = makeRoom();
+  const a = join(room);
+  const b = join(room, { name: 'Brave Otter' });
+  room.receive(a, { t: 'host', cmd: 'settings', settings: { build: 'host' } });
+  const w = room.world;
+  // A seashell the owner put down on the land by the start, and a pearl in the sea.
+  const x = Math.floor(w.spawn.x) + 2;
+  const z = Math.floor(w.spawn.z) + 2;
+  const y = w.top(x, z) + 1;
+  const ground = w.get(x, y - 1, z);
+  room.receive(a, { t: 'edit', seq: 1, kind: 'build', cells: [x, y, z, B.SHELL] });
+  assert.equal(w.get(x, y, z), B.SHELL);
+  let sea = null;
+  for (let sx = 0; sx < w.W && !sea; sx++) for (let sz = 0; sz < w.D && !sea; sz++) if (w.get(sx, w.sea, sz) === B.WATER && w.get(sx + 1, w.sea, sz) === B.WATER) sea = { x: sx, y: w.sea, z: sz };
+  assert.ok(sea, 'there is sea');
+  room.receive(a, { t: 'edit', seq: 2, kind: 'build', cells: [sea.x, sea.y, sea.z, B.PEARL] });
+  assert.equal(w.get(sea.x, sea.y, sea.z), B.PEARL);
+
+  // Neither the ground under the shell, nor the shell with the ground, nor
+  // the shell turned into something else, nor taken away by another kind of edit.
+  const refused = [
+    ['pick', pickEdit(w, { x, y: y - 1, z }, 1).cells],
+    ['pick', [x, y, z, B.AIR, x, y - 1, z, B.AIR]],
+    ['pick', [x, y, z, B.STONE]],
+    ['build', [x, y, z, B.AIR]],
+  ];
+  for (const [i, [kind, cells]] of refused.entries()) {
+    room.receive(b, { t: 'edit', seq: i + 1, kind, cells });
+    assert.equal(b.last('notice').text, 'The island owner is the only builder right now.');
+    assert.equal(w.get(x, y, z), B.SHELL, `${kind} ${cells} is no finding`);
+    assert.equal(w.get(x, y - 1, z), ground);
+  }
+
+  // The shell picked up, just as a tap picks it up: everyone sees it go.
+  const edits = a.all('edit').length;
+  const shell = pickEdit(w, { x, y, z }, 1);
+  assert.deepEqual(shell.collected, [B.SHELL]);
+  room.receive(b, { t: 'edit', seq: 9, kind: 'pick', cells: shell.cells });
+  assert.equal(w.get(x, y, z), B.AIR, 'the friend found it');
+  assert.equal(a.all('edit').length, edits + 1, 'and the owner sees it go');
+  assert.deepEqual(a.last('edit').cells, [x, y, z, B.AIR]);
+  assert.deepEqual(b.last('ack'), { t: 'ack', seq: 9, fix: [] });
+  // The pearl too, the sea flowing in where it was.
+  const pearl = pickEdit(w, sea, 1);
+  assert.deepEqual(pearl.cells, [sea.x, sea.y, sea.z, B.WATER]);
+  room.receive(b, { t: 'edit', seq: 10, kind: 'pick', cells: pearl.cells });
+  assert.equal(w.get(sea.x, sea.y, sea.z), B.WATER);
+  // And the shell gone, there is nothing there to find any more.
+  room.receive(b, { t: 'edit', seq: 11, kind: 'pick', cells: [x, y - 1, z, B.AIR] });
+  assert.equal(w.get(x, y - 1, z), ground);
+});
+
+test('an island that stays as it was made keeps its treasures too', () => {
+  const { room } = makeRoom({ shared: true });
+  const a = join(room);
+  const w = room.world;
+  const x = Math.floor(w.spawn.x) + 2;
+  const z = Math.floor(w.spawn.z) + 2;
+  const y = w.top(x, z) + 1;
+  w.set(x, y, z, B.SHELL);
+  room.receive(a, { t: 'edit', seq: 1, kind: 'pick', cells: pickEdit(w, { x, y, z }, 1).cells });
+  assert.equal(w.get(x, y, z), B.SHELL);
 });
 
 test('phrases, stickers and anything typed can be said: tidied, and never empty, endless or too fast', () => {

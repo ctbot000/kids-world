@@ -5112,7 +5112,7 @@ export class UI {
         // An island that stays just as it is (the CTB island) has no such toggle.
         if (!g.settings.owned) {
           root.append(
-            toggle(g.settings.build === 'everyone', '🧱 Friends can build', 'Turn off so only you can change the island.', (on) =>
+            toggle(g.settings.build === 'everyone', '🧱 Friends can build', 'Turn off so only you can change the island. Friends can still pick up treasures.', (on) =>
               g.send({ t: 'host', cmd: 'settings', settings: { build: on ? 'everyone' : 'host' } }),
             ),
           );
