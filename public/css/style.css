@@ -83,6 +83,21 @@ body {
   outline: none;
 }
 
+/* The Lost Kingdom's own picture (render/vista/host.js), over the game's
+   canvas, which still takes every touch and click through it. */
+.vista-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: none;
+  pointer-events: none;
+}
+
+.vista-canvas.on {
+  display: block;
+}
+
 button {
   font: inherit;
   color: inherit;

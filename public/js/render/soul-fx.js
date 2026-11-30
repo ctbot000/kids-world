@@ -849,6 +849,63 @@ class InkFlourish extends Show {
 // frame. far: how far off what it aims at is, if it is aimed at anything; empty:
 // nothing was hit (the wolf springs out by itself then: otherwise it is told
 // which way: SpiritWolf); near: in a dream, nothing reaches as far as it looks.
+// ---------------------------------------------------------------- Dawnbringer
+
+const FIRE_FRAG = /* glsl */ `
+  varying vec2 vUv;
+  uniform float uTime;
+  uniform float uOn;
+  uniform vec3 uA;
+  uniform vec3 uB;
+  void main() {
+    float along = 1.0 - vUv.y;
+    float flick = fbm2(vec2(vUv.x * 7.0, along * 5.0 - uTime * 9.0));
+    float body = smoothstep(1.0, 0.5, along) * (0.55 + 0.65 * flick) * smoothstep(0.0, 0.06, along);
+    vec3 col = mix(uA, uB, smoothstep(0.25, 1.0, along));
+    col = mix(vec3(1.0, 0.98, 0.9), col, smoothstep(0.0, 0.3, along));
+    float a = body * uOn;
+    gl_FragColor = vec4(col * a * 1.3, min(1.0, a));
+    #include <colorspace_fragment>
+  }
+`;
+
+// A jet of golden dawn-fire out of the point, straight ahead, as far as the
+// lance's line reaches, sparks flying off it.
+class DawnFire extends Show {
+  constructor(scene, effects, frame, { far = 8, size = 1 } = {}) {
+    super(scene, frame, 0.6);
+    this.effects = effects;
+    this.far = far;
+    this.size = size;
+    this.mat = shader({ uTime: { value: 0 }, uOn: { value: 1 }, uA: C('#ffd27a'), uB: C('#4fd6ff') }, FIRE_FRAG);
+    const g = new THREE.CylinderGeometry(0.6, 0.12, 1, 20, 8, true);
+    g.rotateX(Math.PI / 2);
+    g.translate(0, 0, 0.5);
+    this.jet = this.mesh(g, this.mat);
+    this.light = halo('#ffe9a0', 2.4 * size, 0.55);
+    this.group.add(this.light);
+    this.step(0, 0);
+  }
+
+  step(k, dt) {
+    const go = easeOut(clamp01(k * 1.7));
+    this.mat.uniforms.uTime.value = this.t;
+    this.mat.uniforms.uOn.value = k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45;
+    const w = this.size * (0.55 + 0.45 * go);
+    this.jet.position.z = 0.7;
+    this.jet.scale.set(w, w, Math.max(0.01, go * this.far));
+    this.light.position.z = 0.7 + go * this.far * 0.8;
+    this.light.scale.setScalar(2.4 * this.size * (1 - k * 0.5));
+    const n = dt > 0 ? Math.round(dt * 110) : 0;
+    for (let i = 0; i < n; i++) {
+      const z = 0.7 + Math.random() * go * this.far;
+      const p = this.at((Math.random() - 0.5) * 0.8 * w, (Math.random() - 0.5) * 0.8 * w, z);
+      const v = this.way((Math.random() - 0.5) * 1.6, Math.random() * 1.4, 0.5 + Math.random() * 2);
+      this.effects.add(i % 3 ? 'sparkle' : 'star', p.x, p.y, p.z, { vx: v.x, vy: v.y, vz: v.z, straight: true, size: 0.14 + Math.random() * 0.2, life: 0.4 + Math.random() * 0.35, drag: 2, spin: 5, color: ['#fff3c4', '#ffd27a', '#ffffff', '#4fd6ff'][i % 4] });
+    }
+  }
+}
+
 export function soulShows(scene, effects, spec, frame, { empty = true, near = 1 } = {}) {
   const out = [];
   const arm = 1.2;
@@ -882,6 +939,9 @@ export function soulShows(scene, effects, spec, frame, { empty = true, near = 1 
         break;
       case 'book':
         out.push(new InkFlourish(scene, effects, frame, { reach: Math.min(5.4, arm + (spec.sweep ?? 3)) * near, size }));
+        break;
+      case 'kingdom':
+        out.push(new DawnFire(scene, effects, frame, { far: (arm + (spec.line ?? 6)) * near, size }));
         break;
       default:
         break;

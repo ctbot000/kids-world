@@ -192,7 +192,7 @@ export async function verifySignature(publicKey, peer, nonce, sig) {
 // game's own (stickers.js), so a new sticker or count needs no change here
 // and is kept even by a keeper running older code, while a made-up profile
 // stays small.
-export const KEPT_MAX = 512;
+export const KEPT_MAX = 1024;
 
 // What is kept of a profile: your name and look, your basket, coins,
 // potions and gear from the shop, chest keys (the isle's own world of you), what you have done and the stickers it

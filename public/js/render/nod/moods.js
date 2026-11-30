@@ -66,4 +66,10 @@ export const MOODS = {
     light: { key: '#fff0d4', sky: '#a9b8f0', earth: '#7a6a5a', rim: '#ffe2a8', rimK: 0.5, haze: '#25307a', hazeK: 0.003, sun: 1.4, hemi: 0.85 },
     motes: ['#ffe9b0', '#9fb8ff'],
   },
+  // A sunrise over the clouds, the sun just up.
+  soulkingdom: {
+    sky: { top: '#1a2a6a', mid: '#e8708a', low: '#ffd27a', foldA: '#4fd6ff', foldB: '#ffb04a', fold: 0.55, stars: 0.5, puffs: 0.45, puffLit: '#ffe9c4', puffShade: '#c07a8a', orb: { dir: [0.3, 0.12, -0.95], color: '#fff0c0', size: 0.2, kind: 2 } },
+    light: { key: '#ffe6c4', sky: '#c9b8e8', earth: '#8a6a5a', rim: '#ffd27a', rimK: 0.55, haze: '#e8908a', hazeK: 0.0026, sun: 1.45, hemi: 0.85 },
+    motes: ['#ffe9a8', '#9fe8ff'],
+  },
 };

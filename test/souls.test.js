@@ -38,11 +38,12 @@ const dice = (seed) => {
 
 // ---------------------------------------------------------------- the weapons
 
-test('seven of them, one for each episode, none of them in any shop, each of parts all its own', () => {
+test('eight of them, one for each episode, none of them in any shop, each of parts all its own', () => {
   assert.deepEqual(S.SOULS.map((w) => w.episode), EPISODES.map((e) => e.n));
   assert.equal(S.soulOfEpisode(7).name, 'Fable', 'the Storybook’s too');
-  assert.equal(S.soulOfEpisode(8), null);
-  assert.equal(new Set(S.SOULS.map((w) => w.name)).size, 7);
+  assert.equal(S.soulOfEpisode(8).name, 'Dawnbringer', 'and the Lost Kingdom’s');
+  assert.equal(S.soulOfEpisode(9), null);
+  assert.equal(new Set(S.SOULS.map((w) => w.name)).size, 8);
   const names = S.SOULS.flatMap((w) => w.parts.map((p) => p.name));
   assert.equal(new Set(names).size, names.length, 'no two parts alike, of any of them');
   for (const w of S.SOULS) {
@@ -67,7 +68,7 @@ test('seven of them, one for each episode, none of them in any shop, each of par
   }
 });
 
-test('combined, each more soul is mightier; every two have a name of their own, and all seven are Everheart', () => {
+test('combined, each more soul is mightier; every two have a name of their own, and all eight are Everheart', () => {
   const names = new Set();
   for (const a of S.SOUL_KEYS) {
     for (const b of S.SOUL_KEYS) {
@@ -80,7 +81,7 @@ test('combined, each more soul is mightier; every two have a name of their own, 
       assert.ok(spec.reach >= Math.max(S.soulWeapon(key(a)).reach, S.soulWeapon(key(b)).reach));
     }
   }
-  assert.equal(names.size, 21);
+  assert.equal(names.size, 28);
   let ids = [];
   let power = 0;
   for (const k of S.SOUL_KEYS) {
@@ -92,12 +93,15 @@ test('combined, each more soul is mightier; every two have a name of their own, 
   }
   const all = S.soulWeapon(key(S.idOf(S.SOUL_KEYS)));
   assert.equal(all.name, S.EVERHEART);
-  assert.equal(all.title, 'all seven souls in one');
+  assert.equal(all.title, 'all eight souls in one');
   assert.ok(all.line && all.round && all.chain && all.daze && all.sweep && all.end, 'it strikes every way there is');
-  // Six of them are not all of them any more, and lose nothing by it.
+  // Six of them are not all of them any more, and lose nothing by it; nor seven.
   const six = S.soulWeapon(key(S.idOf(S.SOUL_KEYS.slice(0, 6))));
   assert.equal(six.name, 'Six-Soul Starfall');
   assert.equal(six.power, 30, 'as mighty as when six were all there were');
+  const seven = S.soulWeapon(key(S.idOf(S.SOUL_KEYS.slice(0, 7))));
+  assert.equal(seven.name, 'Seven-Soul Starfall');
+  assert.equal(seven.power, 35, 'as mighty as when seven were all there were');
   // Said one way only: anything else is no weapon.
   for (const bad of ['', 'star', 'soul:', 'soul:moon', 'soul:star+star', 'soul:star+nod+wild', 'soul:constructor', `soul:${'star+'.repeat(20)}`, 7, null]) assert.equal(S.soulWeapon(bad), null, String(bad));
   assert.equal(S.soulWeapon('soul:nod+star+wild').name, 'Three-Soul Lullaby');
@@ -382,8 +386,8 @@ test('yours, on the isle: found, put together, won, combined, held and melted, e
     assert.deepEqual([stats.forged, stats.souls, stats.fused, stats.soulmax], [2, 2, 1, 2]);
     for (const k of ['parts', 'forged', 'souls', 'fused', 'soulmax']) assert.ok(STAT_KEYS.includes(k), k);
     for (const k of ['parts', 'forged', 'souls', 'fused', 'soulmax']) assert.ok(XP_FOR[k].xp > 0, `${k} earns XP`);
-    for (const s of ['soul-part', 'soul-smith', 'soul-keeper', 'soul-fusion', 'six-souls', 'everheart']) assert.ok(STICKERS.some((x) => x.key === s), s);
-    assert.ok(STICKERS.find((x) => x.key === 'everheart').test({ soulmax: 7 }) && !STICKERS.find((x) => x.key === 'everheart').test({ soulmax: 6 }), 'Everheart is all seven');
+    for (const s of ['soul-part', 'soul-smith', 'soul-keeper', 'soul-fusion', 'six-souls', 'seven-souls', 'everheart']) assert.ok(STICKERS.some((x) => x.key === s), s);
+    assert.ok(STICKERS.find((x) => x.key === 'everheart').test({ soulmax: 8 }) && !STICKERS.find((x) => x.key === 'everheart').test({ soulmax: 7 }), 'Everheart is all eight');
     assert.deepEqual(new Profile().data.gear.souls.held, ['star', 'rainbow'], 'kept');
   } finally {
     delete globalThis.localStorage;
@@ -735,7 +739,7 @@ test('each is swung its own way, and is there in the hand of whoever holds it', 
     assert.deepEqual([swing.keys[0].w ?? 0, swing.keys.at(-1).w ?? 0], [0, 0], `${w.name}: from how the hand hangs, and back to it`);
     for (let k = 0; k <= 1; k += 0.02) for (const v of Object.values(swingPose(swing, k))) assert.ok(Number.isFinite(v), w.name);
   }
-  assert.equal(forms.size, 7);
+  assert.equal(forms.size, 8);
   assert.equal(swingOf('soul:moon'), swingOf('punch'));
   const a = new Avatar({ ...LOOK, weapon: 'soul:wild+star' });
   assert.equal(a.weaponKind, 'soul:wild+star');

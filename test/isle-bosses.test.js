@@ -22,6 +22,8 @@ const LATER = ['scarabold', 'glimmershell', 'baronboo', 'sprocket', 'nimbus'];
 const RAINBOW = ['dotty', 'bushytail', 'bumble', 'blendalot', 'inkwell', 'mochi', 'grizzle'];
 // And the third's, on the Wild Isle.
 const WILD = ['ironclaw', 'bramblepaw', 'gnasher', 'curlhorn', 'murk'];
+// The Lost Kingdom's (the eighth episode's) great beasts, and Gloomwing.
+const KINGDOM = ['shadowpaw', 'coralclaw', 'embermane', 'frostantler', 'gloomwing'];
 const MOVES = ['stomp', 'leap', 'charge', 'hurl', 'puff', 'breath', 'blink', 'call'];
 
 function conn() {
@@ -90,12 +92,15 @@ test('every chapter has a boss of its own, on the end of the kinds, in the colle
   const wild = MONSTER_KINDS.indexOf(WILD[0]);
   assert.ok(wild > rainbow, 'and the third’s after those');
   assert.deepEqual(MONSTER_KINDS.slice(wild, wild + WILD.length), WILD);
+  const kingdom = MONSTER_KINDS.indexOf(KINGDOM[0]);
+  assert.ok(kingdom > wild, 'and the eighth’s after those');
+  assert.deepEqual(MONSTER_KINDS.slice(kingdom, kingdom + KINGDOM.length), KINGDOM);
   assert.equal(MONSTER_KINDS.indexOf('king'), 1, 'King Grumble where he was');
   assert.deepEqual(MONSTER_STATES.slice(9, 13), ['rear', 'charge', 'hurl', 'leap']);
   // (The fourth episode's chapters have no boss: Jinx's challenges instead;
   // the fifth's battles end with Baron Bluster at the last of them.)
   // (The seventh's are stories, their bosses of their own: test/book.test.js.)
-  assert.deepEqual(CHAPTERS.filter((c) => !c.quests && !c.battles && !c.nightmares && !c.pages).map((c) => c.boss), ['clawbeard', 'puffcap', 'frostfang', 'gumbo', 'scarabold', 'bogmaw', 'glimmershell', 'baronboo', 'moltok', 'sprocket', 'nimbus', 'king', ...RAINBOW, ...WILD]);
+  assert.deepEqual(CHAPTERS.filter((c) => !c.quests && !c.battles && !c.nightmares && !c.pages).map((c) => c.boss), ['clawbeard', 'puffcap', 'frostfang', 'gumbo', 'scarabold', 'bogmaw', 'glimmershell', 'baronboo', 'moltok', 'sprocket', 'nimbus', 'king', ...RAINBOW, ...WILD, ...KINGDOM]);
   assert.ok(CHAPTERS.filter((c) => c.quests).every((c) => !c.boss));
   assert.deepEqual(CHAPTERS.filter((c) => c.battles).map((c) => c.boss ?? null), [null, null, null, null, 'bluster']);
   assert.ok(isBoss('bluster') && MONSTER_KINDS.indexOf('bluster') > MONSTER_KINDS.indexOf(WILD.at(-1)), 'the Baron after the third episode’s');

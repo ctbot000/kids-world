@@ -113,7 +113,8 @@ export const STICKERS = [
   { key: 'soul-keeper', icon: '👻', name: 'Soul Keeper', text: 'Beat the soul of a weapon to make it yours', test: (s) => s.souls >= 1 },
   { key: 'soul-fusion', icon: '💫', name: 'Two Souls in One', text: 'Combine two soul weapons into one', test: (s) => s.soulmax >= 2 },
   { key: 'six-souls', icon: '💞', name: 'Six Souls in One', text: 'Combine six soul weapons into one', test: (s) => s.soulmax >= 6, goal: 6, of: 'soulmax' },
-  { key: 'everheart', icon: '💖', name: 'Everheart', text: 'Combine all seven soul weapons into one', test: (s) => s.soulmax >= 7, goal: 7, of: 'soulmax' },
+  { key: 'seven-souls', icon: '💗', name: 'Seven Souls in One', text: 'Combine seven soul weapons into one', test: (s) => s.soulmax >= 7, goal: 7, of: 'soulmax' },
+  { key: 'everheart', icon: '💖', name: 'Everheart', text: 'Combine all eight soul weapons into one', test: (s) => s.soulmax >= 8, goal: 8, of: 'soulmax' },
   { key: 'swapsies', icon: '🤝', name: 'Swapsies', text: 'Trade parts of soul weapons with a friend on Adventure Isle', test: (s) => s.trades >= 1 },
   { key: 'monster-collector', icon: '👑', name: 'Monster Collector', text: 'Collect every monster figure, King Grumble too', test: (s) => s.monstertoys >= MONSTER_FIGURES.length },
   { key: 'channel-surfer', icon: '📺', name: 'Channel Surfer', text: `Flip through ${CHANNELS.length} channels on a TV`, test: (s) => s.channels >= CHANNELS.length },
@@ -177,7 +178,7 @@ export const STICKERS = [
 // every kind of monster, the easiest first (the bosses last, in the order
 // of the chapters they hold: bosses.js), each counted twice, as seen
 // (seen<kind>, 1 once you have) and as popped (pop<kind>, how many).
-export const MONSTER_LOG = ['blob', 'snapper', 'cub', 'mosquito', 'spiky', 'mole', 'shroom', 'gummy', 'spider', 'big', 'yeti', 'knight', 'ghost', 'mummy', 'rattle', 'wolf', 'hawk', 'golem', 'stinger', 'mimic', 'woodmimic', 'goldmimic', 'queen', 'wizard', 'oak', 'cyclops', 'hydra', 'rex', 'clawbeard', 'puffcap', 'frostfang', 'gumbo', 'scarabold', 'bogmaw', 'glimmershell', 'baronboo', 'moltok', 'sprocket', 'nimbus', 'king', 'dotty', 'bushytail', 'bumble', 'blendalot', 'inkwell', 'mochi', 'grizzle', 'fox', 'boar', 'ironclaw', 'bramblepaw', 'gnasher', 'curlhorn', 'murk', 'nest', 'bluster'];
+export const MONSTER_LOG = ['blob', 'snapper', 'cub', 'mosquito', 'spiky', 'mole', 'shroom', 'gummy', 'spider', 'big', 'yeti', 'knight', 'ghost', 'mummy', 'rattle', 'wolf', 'hawk', 'golem', 'stinger', 'mimic', 'woodmimic', 'goldmimic', 'queen', 'wizard', 'oak', 'cyclops', 'hydra', 'rex', 'clawbeard', 'puffcap', 'frostfang', 'gumbo', 'scarabold', 'bogmaw', 'glimmershell', 'baronboo', 'moltok', 'sprocket', 'nimbus', 'king', 'dotty', 'bushytail', 'bumble', 'blendalot', 'inkwell', 'mochi', 'grizzle', 'fox', 'boar', 'ironclaw', 'bramblepaw', 'gnasher', 'curlhorn', 'murk', 'nest', 'bluster', 'shadowpaw', 'coralclaw', 'embermane', 'frostantler', 'gloomwing'];
 export const seenKey = (kind) => `seen${kind}`;
 export const popKey = (kind) => `pop${kind}`;
 // The 🐟 Fish Dictionary (ui.js fishDialog): every kind of fish there is

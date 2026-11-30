@@ -8238,7 +8238,7 @@ test('a new game of the isle starts from stage 1, from the title or the isle, wh
   try {
     await clickButton(page, '⚔️ Adventure');
     await clickButton(page, 'Adventure Isle');
-    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 8);
+    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 9);
     const rows = await page.$$eval('#modal .isle-game', (els) => els.map((el) => el.textContent));
     assert.match(rows[0], /Stage 3 of 12: Frostpeak Pass/);
     assert.match(rows[1], /Start a new game/);
@@ -8252,6 +8252,8 @@ test('a new game of the isle starts from stage 1, from the title or the isle, wh
     assert.match(rows[6], /Start Episode 6Needs the 🛏️ Cloud Pillow: pop Baron Bluster at the end of Episode 5🔒/);
     // (Nor the seventh's Bedtime Storybook.)
     assert.match(rows[7], /Start Episode 7Needs the 📕 Bedtime Storybook: calm the Night Mare at the end of Episode 6🔒/);
+    // (Nor the eighth's Explorer’s Spyglass.)
+    assert.match(rows[8], /Start Episode 8Needs the 🔭 Explorer’s Spyglass: pop Count Inkblot at the end of Episode 7🔒/);
     await clickButton(page, 'Start a new game', '#modal');
     await until(page, (code) => window.kidsWorld.session?.started && window.kidsWorld.game?.code !== code && window.kidsWorld.game?.adventure?.stage === 1, first.code);
     await inGame(page);
@@ -8276,7 +8278,7 @@ test('a new game of the isle starts from stage 1, from the title or the isle, wh
     await clickButton(page, 'Leave island', '#modal');
     await until(page, () => !document.getElementById('title').hidden);
     await clickButton(page, 'Adventure Isle');
-    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 10);
+    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 11);
     assert.deepEqual(pageErrors, []);
   } finally {
     await page.browserContext().close();
@@ -8306,7 +8308,7 @@ test('the isle’s second episode starts from the title in a game of its own, wi
     assert.equal(await page.$eval('#modal .ticket-note', (el) => el.textContent), '🎫 You hold the Rainbow Ticket: Episode 2 is open to you.');
     // (Not the third episode's yet, nor any later one's: each takes the one
     // before it, told to its end.)
-    assert.deepEqual(await page.$$eval('#modal .isle-game.locked', (els) => els.map((el) => el.dataset.episode)), ['3', '4', '5', '6', '7']);
+    assert.deepEqual(await page.$$eval('#modal .isle-game.locked', (els) => els.map((el) => el.dataset.episode)), ['3', '4', '5', '6', '7', '8']);
     await page.click('#modal .isle-game.new[data-episode="2"]');
     await until(page, (first) => window.kidsWorld.session?.started && window.kidsWorld.game?.adventure?.stage === first, firstStage(2));
     await inGame(page);
@@ -8495,6 +8497,65 @@ test('the isle’s fifth episode is a big cartoon island under the clouds, told 
     await until(page, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('It’s a trap!')));
     assert.equal(ambush.state, 'on');
     assert.ok(room.adventure.battles.fog.isSeen(ambush.x, ambush.z), 'found, for everyone');
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await page.browserContext().close();
+    await games.shutdown();
+  }
+});
+
+// The eighth episode, the Lost Kingdom: its islands drawn by a renderer of
+// their own (render/vista/: three.js's WebGPU renderer, on a canvas over the
+// game's), real stone, water and light, no block drawn as one — and still
+// played as any island of camps is, its story telling of the Heartstones,
+// its guards real animals.
+test('the isle’s eighth episode, the Lost Kingdom, is drawn by its own WebGPU renderer and played as an island of camps', { skip }, async () => {
+  const games = createGameServer({ log: () => {}, publicAdventure: true });
+  await new Promise((done) => games.listen(0, '127.0.0.1', done));
+  const isle = games.publicAdventure;
+  const { code } = isle.newRun('Happy Panda', Date.now(), 8);
+  const run = isle.runs.find((r) => r.entry?.code === code);
+  const room = run.entry.room;
+  // (Someone who has seen the seventh episode's ending: they hold the
+  // Explorer’s Spyglass; and this game's intro, which plays at its start.)
+  const films = ['intro', 'ending', 'intro2', 'ending2', 'intro3', 'ending3', 'intro4', 'ending4', 'intro5', 'ending5', 'intro6', 'ending6', 'intro7', 'ending7', 'intro8', `intro8@${run.id}.1`];
+  const page = await openPlayer(`http://127.0.0.1:${games.address().port}/`, { name: 'Brave Fox', seenFilms: films });
+  try {
+    await clickButton(page, '⚔️ Adventure');
+    await clickButton(page, 'Adventure Isle');
+    await until(page, (c) => document.querySelector(`#modal .isle-game[data-code="${c}"]`), code);
+    await page.click(`#modal .isle-game[data-code="${code}"]`);
+    await inGame(page);
+    await page.evaluate(() => window.kidsWorld.ui.closeModal());
+    // Its own renderer, once it has started: its canvas shown over the game's,
+    // the island drawn by it, the blocks' terrain with nothing of its own.
+    await until(page, () => window.kidsWorld.renderer.vistaReady || window.kidsWorld.renderer.vistaFailed, null, 60000);
+    const seen = await page.evaluate(() => {
+      const r = window.kidsWorld.renderer;
+      return {
+        ready: r.vistaReady,
+        theme: window.kidsWorld.game.world.theme,
+        shown: Boolean(document.querySelector('.vista-canvas.on')),
+        drawn: r.vista.world.group.children.length,
+        blocks: r.terrain.group.children.filter((c) => c.name?.startsWith('chunk') && c.children.some((m) => m.geometry?.getAttribute('uvl'))).length,
+      };
+    });
+    assert.deepEqual([seen.ready, seen.theme, seen.shown, seen.blocks], [true, 'lostverdant', true, 0]);
+    assert.ok(seen.drawn > 5, 'ground, sea, sky, plants and ruins');
+    // A picture of it, buttons and all left out.
+    const shot = await page.evaluate(() => window.kidsWorld.renderer.photo());
+    assert.ok(shot.startsWith('data:image/png') && shot.length > 20000, `a picture (${shot.length})`);
+    // The island card and the story: its camps, and the Heartstones to win back.
+    await page.click('#island-badge');
+    await until(page, () => document.querySelectorAll('#modal .adventure-list .camp').length >= 4);
+    const card = await page.$eval('#modal', (el) => el.textContent);
+    for (const text of ['The Verdant Ruins', 'Heartstones0 of 5', 'Mossy Steps', 'Temple of Leaves']) assert.ok(card.includes(text), `${text} in ${card}`);
+    await page.evaluate(() => window.kidsWorld.ui.closeModal());
+    // Its guards are real animals, drawn as the Wild Isle's are.
+    const c = room.adventure.camps[0];
+    const boar = room.monsters.add(room.world, c.x + 0.5, c.y, c.z + 0.5, { camp: c.id, kind: 'boar' });
+    await until(page, (id) => window.kidsWorld.game.monsters.get(id)?.model, boar.id);
+    assert.equal(await page.evaluate((id) => window.kidsWorld.game.monsters.get(id).model.constructor.name, boar.id), 'RealAnimal');
     assert.deepEqual(pageErrors, []);
   } finally {
     await page.browserContext().close();
@@ -8843,9 +8904,9 @@ test('the isle’s second episode is shut to whoever holds no ticket to it, and 
     assert.equal(await page.evaluate(() => window.kidsWorld.isle.data.stats.toldstar), 0);
     await clickButton(page, '⚔️ Adventure');
     await clickButton(page, 'Adventure Isle');
-    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 9);
+    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 10);
     const rows = await page.$$eval('#modal .isle-game', (els) => els.map((el) => [el.classList.contains('locked'), el.textContent]));
-    assert.deepEqual(rows.map((r) => r[0]), [false, true, false, true, true, true, true, true, true], 'the first episode open, every later one shut');
+    assert.deepEqual(rows.map((r) => r[0]), [false, true, false, true, true, true, true, true, true, true], 'the first episode open, every later one shut');
     assert.match(rows[1][1], /Episode 2 · Stage 1 of 7: Tulip FieldsNeeds the 🎫 Rainbow Ticket🔒/);
     assert.match(rows[3][1], /Start Episode 2Needs the 🎫 Rainbow Ticket: pop King Grumble at the end of Episode 1🔒/);
     assert.equal(await page.$('#modal .ticket-note'), null);
@@ -8871,7 +8932,7 @@ test('the isle’s second episode is shut to whoever holds no ticket to it, and 
     // the second is shut too, and there is no ticket in the isle's backpack.
     await noToasts();
     await clickButton(page, 'Adventure Isle');
-    await until(page, () => !document.getElementById('modal').hidden && document.querySelectorAll('#modal .isle-game').length === 9);
+    await until(page, () => !document.getElementById('modal').hidden && document.querySelectorAll('#modal .isle-game').length === 10);
     await page.click(`#modal .isle-game[data-code="${isle.room.code}"]`);
     await inGame(page);
     await page.evaluate(() => window.kidsWorld.ui.backpackDialog());

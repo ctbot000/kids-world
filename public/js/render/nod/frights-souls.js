@@ -1,7 +1,7 @@
 // The souls of the soul weapons as they look (shared/souls.js), each on its own
 // little world (shared/nod/duel.js) with the weapon it is the soul of: Astra the Star
 // Knight, Iris the Rainbow Serpent, Rowan the Wild Wolf, Carillon the Bell Giant,
-// Scrawl the Living Doodle, Nocturne the Moon Owl and Folio the Paper Phoenix. Frights like the others
+// Scrawl the Living Doodle, Nocturne the Moon Owl, Folio the Paper Phoenix and Sola the Dawn Dragon. Frights like the others
 // (frights.js has how each is told it is), made of something like light: its edges
 // shine.
 import * as THREE from '../../../vendor/three.module.js';
@@ -949,6 +949,83 @@ class Folio extends Soul {
   }
 }
 
+// ---------------------------------------------------------------- Sola
+
+// Sola, the Dawn Dragon: the little dragon Gloomwing turned out to be, grown
+// golden in the sunrise — a long neck and horns, wings of light, a heartstone
+// glowing in her chest and a tail of sparks; round her mountain top she flies,
+// the lance she is the soul of in her claws.
+class Sola extends Soul {
+  constructor() {
+    super('kingdom', { height: 2.6, radius: 1.15 });
+    const b = joint(this.body, 0, 0.45, 0);
+    this.drake = b;
+    this.skin(b, 'sola-body', () => sculpted(
+      [
+        { a: [0, 0.8, 0.05], r: 0.48, s: [0.85, 0.92, 1.25] },
+        { a: [0, 0.72, -0.5], r: 0.36, s: [0.85, 0.85, 1.2] },
+        { a: [0, 1.0, 0.45], b: [0, 1.4, 0.95], r: 0.19, r1: 0.14 },
+        { a: [0, 1.5, 1.06], r: 0.21, s: [0.9, 0.8, 1.35] },
+        { a: [0, 1.44, 1.36], r: 0.12, s: [0.8, 0.62, 1.45] },
+        { a: [0, 0.62, -0.85], b: [0, 0.42, -1.55], r: 0.19, r1: 0.06 },
+        { a: [0.22, 0.35, 0.25], b: [0.24, 0.0, 0.32], r: 0.09, r1: 0.06 },
+        { a: [-0.22, 0.35, 0.25], b: [-0.24, 0.0, 0.32], r: 0.09, r1: 0.06 },
+        { a: [0.2, 0.35, -0.5], b: [0.22, 0.0, -0.45], r: 0.1, r1: 0.07 },
+        { a: [-0.2, 0.35, -0.5], b: [-0.22, 0.0, -0.45], r: 0.1, r1: 0.07 },
+      ],
+      { k: 0.18, cell: 0.06, paint: fade(0.0, 1.9, '#d9861f', '#ffe9a8') },
+    ));
+    // A heartstone in her chest, and a row of spines down her back.
+    piece(b, 'glow', [[ball(0.11, 14, 10), '#4fd6ff', where(0, 0.86, 0.46, [1, 1.2, 0.6])]]);
+    piece(b, 'gloss', Array.from({ length: 6 }, (_, i) => [cone(0.045, 0.16, 6), '#fff3d0', where(0, 1.16 - i * 0.06, 0.2 - i * 0.22, 1, -0.4)]));
+    // Her head: horns sweeping back, eyes of heartstone light.
+    this.head = joint(b, 0, 1.5, 1.06);
+    piece(this.head, 'gloss', [-1, 1].map((sd) => [cone(0.05, 0.38, 8), '#fff3d0', where(sd * 0.1, 0.12, -0.2, 1, -1.2, 0, sd * 0.3)]));
+    this.eyes = this.gaze(this.head, { x: 0.11, y: 0.07, z: 0.14, r: 0.055, tall: 1.1, slope: 0.35, color: '#9fe8ff' });
+    // Her wings: golden bones, and between them light.
+    this.wings = [-1, 1].map((side) => {
+      const w = joint(b, side * 0.3, 1.05, 0.02);
+      const inner = joint(w);
+      piece(inner, 'gloss', [[rod(0.035, 0.025, 0.8, 6), '#ffcf5a', along(side * 0.38, 0.18, 0, [side, 0.45, 0])]]);
+      piece(inner, 'glow', [[ball(0.6, 16, 10), '#ffd27a', where(side * 0.46, 0.12, -0.12, [1, 0.72, 0.06])]]);
+      const tip = joint(inner, side * 0.76, 0.36, 0);
+      piece(tip, 'gloss', [0, 1, 2].map((i) => [rod(0.022, 0.01, 0.75 - i * 0.12, 5), '#ffcf5a', along(side * (0.3 - i * 0.03), -0.05 - i * 0.12, -0.08 * i, [side, 0.2 - i * 0.35, -0.1])]));
+      piece(tip, 'glow', [[ball(0.5, 14, 9), '#ffe9a8', where(side * 0.34, -0.12, -0.1, [1, 0.66, 0.05])]]);
+      return { w, inner, tip, s: side };
+    });
+    this.tail = joint(b, 0, 0.5, -1.0);
+    this.plume(b, [[0, 0.45, -1.4], [0, 0.4, -1.8], [0, 0.35, -2.2]], { n: 40, size: 0.3, drift: [0, 0.4, -0.6], spread: 0.2, hot: '#fff3c4', cold: '#ffb53a', glow: 0.8, body: 0.25 });
+    // The lance she is the soul of, in her claws.
+    this.hold = joint(b, 0, 0.2, 0.3);
+    const lance = weaponOf('kingdom', 1.2);
+    lance.rotation.z = -Math.PI / 2;
+    lance.position.set(-0.75, 0, 0.12);
+    this.hold.add(lance);
+  }
+
+  pose(dt, s) {
+    const t = this.time;
+    const wind = s.state === 'wind' ? (s.k ?? 0) : 0;
+    const act = s.state === 'act';
+    const down = Boolean(s.open);
+    const swoop = act && (s.kind === 'lunge' || s.kind === 'charge');
+    const rate = wind ? 10 : 3.8;
+    const beat = down ? 0.3 : swoop ? -0.5 : Math.sin(t * rate) * (0.55 + wind * 0.25) + 0.1;
+    for (const { w, inner, tip, s: side } of this.wings) {
+      inner.rotation.z = ease(inner.rotation.z, side * (down ? -0.6 : 0.45 + beat * 0.75), 18, dt);
+      tip.rotation.z = ease(tip.rotation.z, side * (down ? -0.3 : 0.3 + Math.sin(t * rate - 0.7) * 0.4), 16, dt);
+      w.rotation.y = ease(w.rotation.y, side * (swoop ? 0.9 : 0.12), 10, dt);
+    }
+    this.drake.position.y = 0.45 + (down ? -0.2 : Math.sin(t * rate) * -0.08 + Math.sin(t * 1.3) * 0.08);
+    this.drake.rotation.x = ease(this.drake.rotation.x, down ? 0.28 : swoop ? 0.85 : -0.22 * wind, 10, dt);
+    this.head.rotation.y = down ? Math.sin(t * 5) * 0.45 : Math.sin(t * 0.9) * 0.3;
+    this.head.rotation.x = ease(this.head.rotation.x, swoop ? -0.5 : act && (s.kind === 'shot' || s.kind === 'beam') ? -0.35 : wind * -0.25, 10, dt);
+    this.hold.rotation.x = ease(this.hold.rotation.x, act && (s.kind === 'shot' || s.kind === 'lob') ? -0.8 : 0, 14, dt);
+    this.look(this.eyes, s);
+    this.smoke(s, down ? 0.4 : 1);
+  }
+}
+
 // ---------------------------------------------------------------- their helpers
 
 // Little ones some of them call: a spark of the same light.
@@ -982,7 +1059,7 @@ class Wisp extends Fright {
   }
 }
 
-const MODELS = { star: Astra, rainbow: Iris, wild: Rowan, bells: Carillon, toon: Scrawl, nod: Nocturne, book: Folio };
+const MODELS = { star: Astra, rainbow: Iris, wild: Rowan, bells: Carillon, toon: Scrawl, nod: Nocturne, book: Folio, kingdom: Sola };
 addFrightModels({
   ...Object.fromEntries(Object.entries(MODELS).map(([k, M]) => [`soul${k}`, M])),
   wispstar: class extends Wisp { constructor() { super('#5a7bff', '#fff3a0'); } },
@@ -990,6 +1067,7 @@ addFrightModels({
   wisptoon: class extends Wisp { constructor() { super('#ff5cb0', '#ffffff'); } },
   wispnod: class extends Wisp { constructor() { super('#7a5cf0', '#ffe9a8'); } },
   wispbook: class extends Wisp { constructor() { super('#f6ecd4', '#4f7dff'); } },
+  wispkingdom: class extends Wisp { constructor() { super('#ffd27a', '#4fd6ff'); } },
 });
 
 // A soul as a model by itself, for the stage (render/soul-shows.js): it has group,

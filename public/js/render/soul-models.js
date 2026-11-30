@@ -537,6 +537,82 @@ const PARTS = {
       ];
     },
   ],
+  kingdom: [
+    // Verdant Vine Grip: the lance's foot, of jungle wood, a vine wound round
+    // it in flower, a golden cap at its end.
+    () => {
+      const vine = Array.from({ length: 30 }, (_, i) => [Math.sin(i * 0.9) * 0.042, -0.5 + i * 0.026, Math.cos(i * 0.9) * 0.042]);
+      const out = [
+        ['matte', taper([[0, -0.55, 0], [0, -0.2, 0], [0, 0.1, 0], [0, 0.26, 0]], [0.036, 0.034, 0.033, 0.032], { seg: 24, round: 12 }), fade('y', -0.55, 0.26, '#3a2a1c', '#6b4a30', '#7a5636')],
+        ['satin', taper(vine, [0.006, 0.01, 0.01, 0.009, 0.005], { seg: 100, round: 7 }), fade('y', -0.5, 0.26, '#2f7a3a', '#6fc04a')],
+        ['metal', ball(0.05, 16, 12), '#ffcf5a', at(0, -0.57, 0, [1, 0.8, 1])],
+        ['metal', hoop(0.038, 0.009, 24, 7), '#ffcf5a', at(0, -0.5, 0, 1, Math.PI / 2)],
+      ];
+      for (let i = 3; i < 30; i += 3) {
+        const a = i * 0.9;
+        out.push(['satin', cut([[0, 0], [0.02, 0.026], [0.012, 0.058], [0, 0.072], [-0.012, 0.058], [-0.02, 0.026]], 0.004, 0.002, true), i % 6 ? '#58b848' : '#3d9a3d', along(Math.sin(a) * 0.048, -0.5 + i * 0.026, Math.cos(a) * 0.048, [Math.sin(a), 0.6, Math.cos(a)])]);
+      }
+      for (const i of [8, 20]) {
+        const a = i * 0.9 + 1.5;
+        for (let k = 0; k < 5; k++) out.push(['gloss', ball(0.012, 8, 6), '#ff8fb8', at(Math.sin(a) * 0.055 + Math.cos(k * 1.257) * 0.015, -0.5 + i * 0.026 + Math.sin(k * 1.257) * 0.015, Math.cos(a) * 0.055)]);
+      }
+      return out;
+    },
+    // Glimmer Shell Guard: a scallop shell, pearly, with pearls at its rim.
+    () => {
+      const shell = Array.from({ length: 23 }, (_, i) => {
+        const a = Math.PI * (0.08 + (i / 22) * 0.84);
+        const r = 0.15 + 0.012 * Math.cos(i * 2.6);
+        return [Math.cos(a) * r, Math.sin(a) * r * 0.7];
+      });
+      return [
+        ['gloss', cut([[0, 0], ...shell], 0.03, 0.01), fade('y', 0, 0.1, '#ffd2c8', '#fff2ea', '#d8f4ff'), at(0, 0.27, 0.02, 1, -Math.PI / 2)],
+        ['gloss', cut([[0, 0], ...shell], 0.03, 0.01), fade('y', 0, 0.1, '#ffd2c8', '#fff2ea', '#d8f4ff'), at(0, 0.27, -0.02, 1, Math.PI / 2)],
+        ...Array.from({ length: 9 }, (_, i) => ['gem', ball(0.014, 10, 8), '#fffaf2', at(Math.cos(Math.PI * (0.1 + i * 0.1)) * 0.152, 0.27, Math.sin(Math.PI * (0.1 + i * 0.1)) * 0.1 - 0.05)]),
+        ['metal', hoop(0.04, 0.012, 24, 8), '#ffcf5a', at(0, 0.27, 0, 1, Math.PI / 2)],
+      ];
+    },
+    // Embermane Tassel: a tassel of the lion's mane, hanging below the guard,
+    // its ends glowing like embers.
+    () => [
+      ['metal', ball(0.03, 12, 9), '#ffcf5a', at(0.06, 0.24, 0)],
+      ...Array.from({ length: 9 }, (_, i) => {
+        const a = (i / 9) * TAU;
+        return ['satin', taper([[0.06, 0.23, 0], [0.06 + Math.cos(a) * 0.03, 0.12, Math.sin(a) * 0.03], [0.07 + Math.cos(a) * 0.045, 0.0, Math.sin(a) * 0.045]], [0.008, 0.007, 0.002], { seg: 12, round: 5 }), fade('y', 0, 0.23, '#ffd23a', '#ff7a1a', '#a8321a')];
+      }),
+      ...Array.from({ length: 5 }, (_, i) => ['glow', ball(0.009, 6, 5), '#ffb53a', at(0.07 + Math.cos(i * 1.257) * 0.04, 0.0, Math.sin(i * 1.257) * 0.04)]),
+    ],
+    // Frostspire Shard: the lance's long shaft, white as the peaks, a ring of
+    // ice crystals round it.
+    () => [
+      ['satin', taper([[0, 0.28, 0], [0, 0.7, 0], [0, 1.22, 0]], [0.03, 0.028, 0.026], { seg: 30, round: 12 }), fade('y', 0.28, 1.22, '#dfe8f2', '#f6faff', '#bfe3ff')],
+      ...Array.from({ length: 6 }, (_, i) => {
+        const a = (i / 6) * TAU;
+        return ['gem', cone(0.018, 0.12, 6), '#bfe8ff', along(Math.cos(a) * 0.04, 0.86, Math.sin(a) * 0.04, [Math.cos(a), 0.55, Math.sin(a)])];
+      }),
+      ['glow', hoop(0.034, 0.005, 24, 6), '#9fe8ff', at(0, 0.86, 0, 1, Math.PI / 2)],
+      ...[0.5, 1.12].map((y) => ['metal', hoop(0.033, 0.008, 24, 7), '#ffcf5a', at(0, y, 0, 1, Math.PI / 2)]),
+    ],
+    // Gloomspire Pennant: the citadel's banner, purple and gold, flying from
+    // under the point.
+    () => [
+      ['satin', cut([[0, 0], [0.3, -0.05], [0.24, -0.1], [0.3, -0.16], [0, -0.17]], 0.006, 0.002), fade('x', 0, 0.3, '#5a3aa8', '#8a5ad8'), at(0.03, 1.18, 0)],
+      ['metal', cut([[0, -0.02], [0.08, -0.06], [0, -0.1]], 0.008, 0.002), '#ffcf5a', at(0.06, 1.13, 0.006)],
+      ['metal', rod(0.006, 0.006, 0.2, 6), '#ffcf5a', at(0.02, 1.1, 0)],
+    ],
+    // Heartstone Point: the blade, a long leaf of heartstone, glowing from
+    // within, set in gold.
+    () => {
+      const half = [[0, 1.2], [0.055, 1.23], [0.085, 1.32], [0.08, 1.46], [0.05, 1.6], [0.02, 1.7], [0, 1.76]];
+      const leaf = [...half, ...flip(half).reverse().slice(1, -1)];
+      return [
+        ['gem', cut(leaf, 0.04, 0.014), fade('y', 1.2, 1.76, '#1f8fd8', '#4fd6ff', '#d8f6ff')],
+        ['glow', cut(grow(half, 0.4).concat(flip(grow(half, 0.4)).reverse().slice(1, -1)), 0.046, 0.004), '#c8f4ff'],
+        ['metal', lathe([[0.0, 1.14], [0.04, 1.15], [0.05, 1.19], [0.06, 1.22], [0.0, 1.24]], 20), '#ffcf5a'],
+        ...[1, -1].map((s) => ['metal', taper([[0, 1.2, 0], [s * 0.07, 1.17, 0], [s * 0.11, 1.22, 0]], [0.012, 0.01, 0.003], { seg: 10, round: 6 }), '#ffcf5a']),
+      ];
+    },
+  ],
 };
 
 // Lullaby's blade and its spine, turned a little round the pole, so that neither
@@ -747,8 +823,8 @@ export function soulBody(key, kit = gameKit()) {
 }
 
 // How far up each weapon shoots from, and how far up the emblems go round it.
-const TIPS = { star: 1.45, rainbow: 0.42, wild: 1.2, bells: 0.8, toon: 1.3, nod: 1.1, book: 1.42 };
-const MIDDLE = { star: 0.75, rainbow: 0.42, wild: 0.75, bells: 0.8, toon: 0.85, nod: 0.95, book: 0.8 };
+const TIPS = { star: 1.45, rainbow: 0.42, wild: 1.2, bells: 0.8, toon: 1.3, nod: 1.1, book: 1.42, kingdom: 1.74 };
+const MIDDLE = { star: 0.75, rainbow: 0.42, wild: 0.75, bells: 0.8, toon: 0.85, nod: 0.95, book: 0.8, kingdom: 0.7 };
 
 // The little emblem of each soul, going round a weapon it has been combined into.
 const EMBLEMS = {
@@ -770,6 +846,11 @@ const EMBLEMS = {
   book: () => [
     ['glow', cut([[0, -0.55], [0.95, -0.3], [0.95, 0.78], [0, 0.5], [-0.95, 0.78], [-0.95, -0.3]], 0.24, 0.08), '#a9c0ff'],
     ['glow', cut(starPts(4, 0.32, 0.12), 0.32, 0.04), '#fff3c4', at(0, 0.12, 0)],
+  ],
+  // A heartstone, and the dawn behind it.
+  kingdom: () => [
+    ['glow', cut([[0, 1], [0.6, 0.15], [0.42, -0.62], [0, -1], [-0.42, -0.62], [-0.6, 0.15]], 0.3, 0.1), '#4fd6ff'],
+    ['glow', cut(starPts(6, 0.42, 0.2), 0.34, 0.04), '#ffe9a8', at(0, 0.05, 0)],
   ],
 };
 
@@ -817,6 +898,7 @@ const GLOWS = {
   toon: [[0, 1.2, 0, 0.7], [0, 0.85, 0, 0.5]],
   nod: [[0, 1.08, 0, 0.6], [0.4, 1.02, 0.2, 0.6], [-0.185, 0.79, 0, 0.4]],
   book: [[0, 0.95, 0, 0.55], [-0.14, 0.62, -0.05, 0.42], [0, 0.2, 0.09, 0.36]],
+  kingdom: [[0, 1.46, 0, 0.62], [0, 0.86, 0, 0.36], [0.06, 0.06, 0, 0.32]],
 };
 
 // A soul weapon whole, as it is in someone's hand: its form, the emblems of the

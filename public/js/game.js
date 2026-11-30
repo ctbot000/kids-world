@@ -373,6 +373,12 @@ const TOUGH_TOLD = {
   // Toon Isle's (the fifth episode).
   nest: { icon: '🥚', text: 'A Storm Nest! It hatches the Storm Gang every few seconds. Bop it till it bursts — it never comes after you, but its hatchlings do!' },
   bluster: { icon: '🎩', text: 'Baron Bluster! Up on his cloud nobody can reach him: stand on all three lightning rods at once to zap him down, then bop him. Run out of the red rings where his lightning strikes!' },
+  // The Lost Kingdom's (the eighth episode).
+  shadowpaw: { icon: '🐆', text: 'Shadowpaw! Run out of the red ring when he crouches to pounce, step aside when he charges — and when he melts into the shadows, look about for where he comes out!' },
+  coralclaw: { icon: '🦀', text: 'Coralclaw! Step aside when she scuttles at you, jump when her claw comes down, and run out of the red rings where her coral lands!' },
+  embermane: { icon: '🦁', text: 'Embermane! Get out of the way when he rears back to breathe fire, run out of the red rings where his lava lands — and out of the ring when he crouches to pounce!' },
+  frostantler: { icon: '🦌', text: 'Frostantler! Step aside when he lowers his antlers, jump when he rears up to stamp, and run out of the red rings where his ice lands!' },
+  gloomwing: { icon: '🐉', text: 'Gloomwing! Keep out of the way of his fire, run out of the red rings where his gloom lands, jump when he stamps — and when he vanishes, look about for where he comes out!' },
 };
 // What each thing a boss throws looks like coming down (see bossFx), and
 // the sound of it.

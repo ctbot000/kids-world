@@ -427,8 +427,21 @@ function shotAt(t) {
 
 const ease = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 
+// An island of the Lost Kingdom is drawn by its own renderer (render/vista/),
+// which starts in a while: wait for it, a frame drawn in the meantime would be
+// only the sky's colour.
+async function vistaReady() {
+  for (let i = 0; i < 600 && renderer.vistaOn && !renderer.vistaReady && !renderer.vistaFailed; i++) await new Promise((r) => setTimeout(r, 50));
+  // (And its shaders made, the first picture drawn.)
+  if (renderer.vistaReady) {
+    // (What the WebGPU renderer cannot draw made fit first: vista/compat.js.)
+    renderer.vista.compat.apply(renderer.scene, renderer.vista.world.group);
+    await renderer.vista.renderer.compileAsync(renderer.scene, renderer.camera);
+  }
+}
+
 // One frame at time t (seconds into the film), as a JPEG data URL.
-export function frame(t) {
+export async function frame(t) {
   const i = shotAt(t);
   const shot = film.shots[i];
   const local = t - shot.at;
@@ -439,6 +452,7 @@ export function frame(t) {
     renderer.effects.update(10);
     renderer.bossFx = renderer.bossFx.filter((f) => (f.dispose?.(), false));
     useWorld(shot.world.world);
+    await vistaReady();
     shotIndex = i;
     renderer.sky.setWeather(shot.weather ?? 'clear');
     shot.setup?.(shot);
@@ -462,7 +476,7 @@ export function frame(t) {
   focus.set(...cam.look);
   const up = cam.up ?? [0, 1, 0];
   renderer.frame(dt, { time, weather: shot.weather ?? 'clear', focus, tornado: null, satIn: 0, up: { x: up[0], y: up[1], z: up[2] }, lit: shot.lit ?? 0, asleep: () => false, zones: shot.zones?.(local) ?? [], ...(renderer.book ? { book: bookState(shot, acting), freeCamera: true } : {}) });
-  ctx.drawImage(canvas, 0, 0, W, H);
+  ctx.drawImage(renderer.vistaOn && renderer.vistaReady ? renderer.vista.canvas : canvas, 0, 0, W, H);
   // Coming in: a fade from black, or a flash of white.
   const into = local < 0.6 ? 1 - local / 0.6 : 0;
   if (into && shot.cut === 'fade') {

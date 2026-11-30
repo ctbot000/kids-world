@@ -64,6 +64,7 @@ import { BookView } from './book/view.js';
 import { AvatarCards } from './book/cards.js';
 import { BOOK_D, BOOK_VIEW_H } from './book/themes.js';
 import { bookKey, bookLevel } from '../shared/book/stories/index.js';
+import { isVista } from './vista/themes.js';
 
 // All of the biggest edit there can be, a huge tent on a hillside say.
 const MAX_PREVIEW = MAX_EDIT_CELLS;
@@ -234,6 +235,10 @@ export class Renderer {
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.08, 1500);
     this.camera.position.set(0, 40, 40);
     this.terrain = new Terrain(this.scene, atlas);
+    // (Blocks changed on an island of the Lost Kingdom: shown by its renderer.)
+    this.terrain.onCells = (cells) => {
+      if (this.vistaReady) this.vista.world?.cellsChanged(cells);
+    };
     this.sky = new Sky(this.scene);
     this.effects = new Effects(this.scene, this.camera);
     this.jolted = new Jolt();
@@ -324,6 +329,15 @@ export class Renderer {
     this.selfHidden = false;
     // False while time is stepped without frames (see main.js): it moves on, nothing is drawn.
     this.drawing = true;
+    // The Lost Kingdom's own renderer (vista/host.js: three.js's WebGPU one,
+    // on a canvas over this one), made the first time it is needed; whether
+    // the island now is one of the kingdom's (vistaOn) and drawn by it yet
+    // (vistaReady); and whether it could not be made (the kingdom is then
+    // drawn as the Wild Isle is, real.js).
+    this.vista = null;
+    this.vistaOn = false;
+    this.vistaReady = false;
+    this.vistaFailed = false;
     this.resize();
   }
 
@@ -333,7 +347,11 @@ export class Renderer {
     const wasCartoon = Boolean(this.cartoon);
     const wasNod = Boolean(this.nod);
     const wasBook = Boolean(this.book);
-    this.terrain.setWorld(world, this.gl, this.level ?? 'low');
+    const wasVista = this.vistaOn;
+    // An island of the Lost Kingdom (vista/): drawn by its own renderer; the
+    // blocks' terrain only has its furniture (a treasure chest) to draw.
+    this.vistaOn = isVista(world.theme) && !this.vistaFailed;
+    this.terrain.setWorld(world, this.gl, this.level ?? 'low', { vista: this.vistaOn, asReal: isVista(world.theme) && this.vistaFailed });
     // A dream of the Land of Nod (nod/view.js): no island and no blocks at
     // all, but bodies of any shape hung in a sky of its own, with its own
     // light, and up wherever you are.
@@ -350,8 +368,10 @@ export class Renderer {
       this.cards?.dispose();
       this.cards = null;
     }
-    this.sky.group.visible = !this.nod && !this.book;
+    this.sky.group.visible = !this.nod && !this.book && !this.vistaOn;
     this.terrain.group.visible = !this.nod && !this.book;
+    if (this.vistaOn) this.openVista(world);
+    else this.closeVista();
     this.effects.setUp(null);
     this.hemi.position.set(0, 1, 0);
     this.camera.up.set(0, 1, 0);
@@ -369,7 +389,7 @@ export class Renderer {
     this.gl.toneMapping = this.real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     this.gl.toneMappingExposure = 1;
     this.realFog = this.real ? new THREE.FogExp2(0xbfd8ee, 0.004) : null;
-    if ((wasReal !== Boolean(this.real) || wasCartoon !== Boolean(this.cartoon) || wasNod !== Boolean(this.nod) || wasBook !== Boolean(this.book)) && this.level) {
+    if ((wasReal !== Boolean(this.real) || wasCartoon !== Boolean(this.cartoon) || wasNod !== Boolean(this.nod) || wasBook !== Boolean(this.book) || wasVista !== this.vistaOn) && this.level) {
       this.buildFinish();
       this.resize();
     }
@@ -378,15 +398,54 @@ export class Renderer {
     this.plotMark.visible = false;
   }
 
+  // An island of the Lost Kingdom shown: its renderer made (once) and given
+  // the island; until it is ready the picture is only the sky's colour.
+  openVista(world) {
+    this.vistaReady = false;
+    const go = (host) => {
+      if (this.world !== world || !this.vistaOn) return;
+      host.setWorld(world, this.terrain.light, this.level ?? 'low', this.scene);
+      host.setQuality(this.level ?? 'low');
+      this.vistaReady = true;
+      host.show(true);
+      this.resize();
+    };
+    if (this.vista) {
+      go(this.vista);
+      return;
+    }
+    this.vistaLoading ??= import('./vista/host.js')
+      .then((m) => m.VistaHost.create(this.canvas))
+      .then((host) => {
+        this.vista = host;
+        this.vistaLoading = null;
+        if (this.world) go(host);
+      })
+      .catch((error) => {
+        // No WebGPU and no WebGL 2 for it: the kingdom drawn as the Wild Isle is.
+        console.warn('The Lost Kingdom’s renderer could not start:', error);
+        this.vistaFailed = true;
+        this.vistaLoading = null;
+        if (this.world && isVista(this.world.theme)) this.setWorld(this.world);
+      });
+  }
+
+  closeVista() {
+    this.vistaReady = false;
+    if (!this.vista) return;
+    this.vista.clearWorld(this.scene);
+    this.vista.show(false);
+  }
+
   // How far round you shadows are drawn, either way.
   get shadowExtent() {
-    return this.nod ? NOD_SHADOW_EXTENT : this.real || this.cartoon ? REAL_SHADOW_EXTENT : SHADOW_EXTENT;
+    return this.nod ? NOD_SHADOW_EXTENT : this.real || this.cartoon || this.vistaOn ? REAL_SHADOW_EXTENT : SHADOW_EXTENT;
   }
 
   // What stands on the ground is drawn standing on its skin, where there is
   // one (real.js, cartoon.js).
   get skin() {
-    return this.real ?? this.cartoon ?? null;
+    return this.real ?? this.cartoon ?? (this.vistaReady ? this.vista.world : null) ?? null;
   }
 
   // Toon Isle's Cloud Blanket (isle-battles-view.js readFog), or null: kept
@@ -405,8 +464,10 @@ export class Renderer {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     if (w < 2 || h < 2) return;
-    this.gl.setPixelRatio(Math.max(1, Math.min(this.ratio, Math.sqrt(this.finish.pixels / (w * h)))));
+    const ratio = Math.max(1, Math.min(this.ratio, Math.sqrt(this.finish.pixels / (w * h))));
+    this.gl.setPixelRatio(ratio);
     this.gl.setSize(w, h, false);
+    if (this.vistaReady) this.vista.resize(w, h, ratio);
     this.camera.aspect = w / h;
     // Keep a sensible sideways view on tall, narrow screens.
     const wide = 2 * Math.atan(Math.tan((62 * Math.PI) / 360) / this.camera.aspect) * (180 / Math.PI);
@@ -432,6 +493,7 @@ export class Renderer {
       this.buildFinish();
       this.real?.setQuality(level);
       this.cartoon?.setQuality(level);
+      if (this.vistaReady) this.vista.setQuality(level);
     }
     this.resize();
   }
@@ -459,14 +521,15 @@ export class Renderer {
         shadow.map = null;
       }
       const extent = this.shadowExtent;
-      Object.assign(shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 1, far: this.real || this.cartoon ? 320 : 120 });
+      Object.assign(shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 1, far: this.real || this.cartoon || this.vistaOn ? 320 : 120 });
       shadow.camera.updateProjectionMatrix();
       const texel = (2 * extent) / q.shadows;
       shadow.bias = -0.0005;
       shadow.normalBias = 1.5 * texel;
       shadow.radius = 2;
     }
-    if (!q.post) return;
+    // (The Lost Kingdom's picture is finished by its own renderer: vista/post.js.)
+    if (!q.post || this.vistaOn) return;
     // The scene is drawn into a picture of its own, with its depth for the
     // passes after it, and room for the bright glints of glossy toys where
     // the GPU can; then each pass draws into one of two plain pictures by
@@ -546,6 +609,15 @@ export class Renderer {
 
   render() {
     const gl = this.gl;
+    if (this.vistaOn) {
+      if (this.vistaReady) this.vista.render(this.scene, this.camera, this.sun);
+      else {
+        gl.setRenderTarget(null);
+        gl.setClearColor(0x9fc4e8, 1);
+        gl.clear();
+      }
+      return;
+    }
     const post = this.post;
     if (!post) {
       gl.render(this.scene, this.camera);
@@ -795,7 +867,7 @@ export class Renderer {
   addMonster(id, kind = 'blob') {
     this.removeMonster(id);
     // The Wild Isle's animals as real ones (real-animals.js).
-    const m = isRealAnimal(kind, Boolean(this.real)) ? new RealAnimal(kind, this.world?.theme) : kind === 'nest' ? new NestModel() : kind === 'king' ? new KingModel(this.world?.theme, STOMP.reach) : isBoss(kind) ? makeBoss(kind, this.world?.theme) : isBeast(kind) ? makeBeast(kind, this.world?.theme) : kind === 'mosquito' ? new MosquitoModel(this.world?.theme, id) : kind === 'queen' ? new QueenMosquitoModel(this.world?.theme, id) : kind === 'spider' ? new SpiderModel(this.world?.theme, id) : kind === 'mole' ? new MoleModel(this.world?.theme, id) : kind === 'snapper' ? new SnapperModel(this.world?.theme, id) : kind === 'shroom' ? new ShroomModel(this.world?.theme, id) : kind === 'mummy' ? new MummyModel(this.world?.theme, id) : new MonsterModel(this.world?.theme, kind, id);
+    const m = isRealAnimal(kind, Boolean(this.real) || this.vistaOn) ? new RealAnimal(kind, this.world?.theme) : kind === 'nest' ? new NestModel() : kind === 'king' ? new KingModel(this.world?.theme, STOMP.reach) : isBoss(kind) ? makeBoss(kind, this.world?.theme) : isBeast(kind) ? makeBeast(kind, this.world?.theme) : kind === 'mosquito' ? new MosquitoModel(this.world?.theme, id) : kind === 'queen' ? new QueenMosquitoModel(this.world?.theme, id) : kind === 'spider' ? new SpiderModel(this.world?.theme, id) : kind === 'mole' ? new MoleModel(this.world?.theme, id) : kind === 'snapper' ? new SnapperModel(this.world?.theme, id) : kind === 'shroom' ? new ShroomModel(this.world?.theme, id) : kind === 'mummy' ? new MummyModel(this.world?.theme, id) : new MonsterModel(this.world?.theme, kind, id);
     this.entities.add(m.group, m.shadow);
     this.monsters.set(id, m);
     return m;
@@ -984,7 +1056,7 @@ export class Renderer {
     this.plotMark.visible = false;
     this.draw();
     // Read it back in the same task, before the frame is handed to the screen and cleared.
-    const url = this.canvas.toDataURL('image/png');
+    const url = (this.vistaOn && this.vistaReady ? this.vista.canvas : this.canvas).toDataURL('image/png');
     [this.preview.visible, this.outline.visible, this.plotMark.visible] = shown;
     return url;
   }
@@ -1396,6 +1468,10 @@ export class Renderer {
     }
     this.time += dt;
     const env = environment(state.time, state.weather, this.world?.theme, this.env);
+    if (this.vistaOn) {
+      this.vistaFrame(dt, state, env);
+      return;
+    }
     this.snow = Math.min(1, Math.max(0, this.snow + dt * (state.weather === 'snow' ? SNOW_RATE : -MELT_RATE)));
     // A flash of lightning lights the sky and the island up white.
     const flash = this.sky.flash;
@@ -1522,6 +1598,50 @@ export class Renderer {
     }
   }
 
+  // Each frame on an island of the Lost Kingdom (vista/): the sun and the
+  // sky's light as a real sky's are (the sky's own light, vista/host.js, lights
+  // what the sun does not), and everything that moves as anywhere else.
+  vistaFrame(dt, state, env) {
+    const fogFar = this.free ? Math.max(this.fogFar ?? 150, FREE_FOG) : (this.fogFar ?? 150);
+    this.scene.fog = null;
+    this.focus.x = state.focus.x;
+    this.focus.y = state.focus.y;
+    this.focus.z = state.focus.z;
+    this.tornado.update(dt, this.time, state.tornado ?? null, env.day);
+    const clear = state.weather === 'clear' || state.weather === 'rainbow';
+    this.sun.color.copy(env.sun);
+    this.sun.intensity = (0.12 + 3.6 * env.day) * (clear ? 1 : 0.45);
+    this.aimSun(state.focus, env.day > 0.15 ? env.sunDir : env.moonDir);
+    this.hemi.color.copy(env.top);
+    this.hemi.groundColor.setRGB(0.3, 0.27, 0.22);
+    this.hemi.intensity = 0.05;
+    if (this.finish.shadows) {
+      this.sweepIn -= dt;
+      if (this.sweepIn <= 0) {
+        this.sweepIn = 0.5;
+        this.castShadows();
+      }
+    }
+    if (this.focusPass) this.focusPass.enabled = false;
+    if (this.vistaReady) this.vista.frame(dt, env, state.weather, this.camera);
+    this.terrain.update(state.focus, 6);
+    this.terrain.updateVisibility(this.camera.position, fogFar);
+    this.terrain.animate(this.time, state.time, state.satIn, state.swinging);
+    this.fires.update(dt, state.focus);
+    this.campfireSparks(dt, state.focus);
+    this.effects.update(dt);
+    this.shockwaves = this.shockwaves.filter((s) => s.update(dt));
+    const going = this.bossFx;
+    this.bossFx = [];
+    this.bossFx = going.filter((f) => f.update(dt)).concat(this.bossFx);
+    this.outline.material.opacity = 0.55 + 0.35 * Math.sin(this.time * 6);
+    if (this.drawing) this.draw();
+    else {
+      this.scene.updateMatrixWorld();
+      this.camera.updateMatrixWorld();
+    }
+  }
+
   // The sun (or the moon) shines on what is round focus, from dir. With
   // shadows, its aim moves in whole texels of the shadow map, so the shadows
   // of things standing still hold still as you walk.
@@ -1541,11 +1661,12 @@ export class Renderer {
       target.addScaledVector(tmpX, Math.round(x / texel) * texel - x).addScaledVector(tmpY, Math.round(y / texel) * texel - y);
     }
     this.sun.target.position.copy(target);
-    this.sun.position.copy(target).addScaledVector(dir, this.real || this.cartoon ? 150 : 50);
+    this.sun.position.copy(target).addScaledVector(dir, this.real || this.cartoon || this.vistaOn ? 150 : 50);
   }
 
   dispose() {
     this.disposePost();
+    this.vista?.dispose();
     this.nod?.dispose();
     this.book?.dispose();
     this.cards?.dispose();

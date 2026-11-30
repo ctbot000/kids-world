@@ -310,7 +310,8 @@ export const SOUL_FOES = {
   wisptoon: wisp('A blot', '🎨'),
   wispbook: wisp('A paper bird', '🕊️'),
 };
-for (const w of SOULS) Object.assign(SOUL_FOES[`soul${w.key}`], { name: w.soul.name, icon: w.icon });
+// (The eighth's soul is added after everything else: soul-foes-dawn.js.)
+for (const w of SOULS) if (SOUL_FOES[`soul${w.key}`]) Object.assign(SOUL_FOES[`soul${w.key}`], { name: w.soul.name, icon: w.icon });
 addFrights(SOUL_FOES);
 
 Object.assign(NOD_BOSSES, {
@@ -322,3 +323,6 @@ Object.assign(NOD_BOSSES, {
   soulnod: { name: 'Nocturne', icon: '🌙', moves: ['Crescents', 'Swoop', 'The dark'] },
   soulbook: { name: 'Folio', icon: '✒️', moves: ['Flying pages', 'Paper blaze', 'THE END'] },
 });
+
+// What the later souls (soul-foes-dawn.js) are made of too.
+export { big, from, helpers, only, ringAt, under, wisp };

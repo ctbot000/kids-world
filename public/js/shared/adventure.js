@@ -663,9 +663,10 @@ export class AdventureSim {
 
   // Whether fake chests, golden and wooden, lie among the island's chests
   // (treasure.js) while it is not yet free: wherever monsters are about, but
-  // the Wild Isle, where every creature is a real one.
+  // the Wild Isle, where every creature is a real one (but the Lost Kingdom,
+  // whose old treasure has its own mimics: an adventure's).
   get fakesHere() {
-    return !this.won && !this.quests && !this.dream && !this.tale && !this.story.episode.real;
+    return !this.won && !this.quests && !this.dream && !this.tale && (!this.story.episode.real || Boolean(this.story.episode.vista));
   }
 
   // A fake chest (treasure.js) found out by person (one of the people, as

@@ -108,6 +108,19 @@ export function palette(theme) {
       return { rockAt: 99, top: B.GRASS, under: B.DIRT, deep: B.STONE, beach: B.PEBBLES, cliff: B.STONE, peak: B.SNOW, peakAt: 13, flowers: [B.BLUEBELL, B.DAISY], grass: B.TALL_GRASS, path: B.PEBBLES };
     case 'toonstorm':
       return { rockAt: 99, top: B.GRASS, under: B.DIRT, deep: B.STONE, beach: B.PEBBLES, cliff: B.STONE, flowers: [B.BLUEBELL, B.MUSHROOM, B.COSMOS], grass: B.TALL_GRASS, path: B.PEBBLES };
+    // The Lost Kingdom of its eighth episode, drawn as a land in an adventure
+    // of today is (render/vista/): a jungle over old ruins, a lagoon, a canyon
+    // of red rock, snowy peaks and the citadel on its crag.
+    case 'lostverdant':
+      return { rockAt: 99, top: B.GRASS, under: B.DIRT, deep: B.STONE, beach: B.SAND, cliff: B.STONE, flowers: [B.FERN, B.FERN, B.BUSH, B.MUSHROOM], grass: B.FERN, path: B.PEBBLES };
+    case 'lostlagoon':
+      return { rockAt: 99, top: B.GRASS, under: B.SAND, deep: B.STONE, beach: B.SAND, cliff: B.STONE, flowers: [B.DAISY, B.BUSH, B.TALL_GRASS], grass: B.TALL_GRASS, path: B.SAND };
+    case 'lostcanyon':
+      return { rockAt: 99, top: B.SAND, under: B.SAND, deep: B.STONE, beach: B.SAND, cliff: B.STONE, flowers: [B.BUSH], grass: 0, path: B.DIRT };
+    case 'lostpeaks':
+      return { top: B.GRASS, under: B.DIRT, deep: B.STONE, beach: B.PEBBLES, cliff: B.STONE, rock: B.STONE, rockAt: 13, peak: B.SNOW, peakAt: 16, flowers: [B.BLUEBELL, B.DAISY], grass: B.TALL_GRASS, path: B.PEBBLES };
+    case 'lostcitadel':
+      return { rockAt: 99, top: B.GRASS, under: B.DIRT, deep: B.STONE, beach: B.PEBBLES, cliff: B.STONE, flowers: [B.BLUEBELL, B.DAISY, B.MUSHROOM], grass: B.TALL_GRASS, path: B.PEBBLES };
     case 'desert':
       return { top: B.SAND, under: B.SAND, deep: B.STONE, beach: B.SAND, flowers: [], grass: 0 };
     case 'volcano':

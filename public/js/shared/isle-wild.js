@@ -146,7 +146,7 @@ function lighthouse(m, cx, cz) {
 // lands, comes down to the sea in a beach. So the only way up from one
 // terrace to the next is the way, through its gate. shape: how far inside
 // the island a point is (1 in its middle, 0 on its coast), if not round.
-function wildLand(m, tierAt, { hills = () => 2, lift = 5, coast = 2.5, base = 3.5, shape = null, rim = 58, wiggle = 0.1 } = {}) {
+export function wildLand(m, tierAt, { hills = () => 2, lift = 5, coast = 2.5, base = 3.5, shape = null, rim = 58, wiggle = 0.1 } = {}) {
   const { seed } = m;
   const SEA = m.sea;
   return (x, z) => {
@@ -167,7 +167,7 @@ function wildLand(m, tierAt, { hills = () => 2, lift = 5, coast = 2.5, base = 3.
 
 // The terraces of a map (isle-maps.js terraces), their edges wandering as
 // real escarpments do rather than running straight across the island.
-function wildTiers(m, nodes, wander = 5) {
+export function wildTiers(m, nodes, wander = 5) {
   const flat = terraces(m, nodes);
   const { seed } = m;
   const warp = (x, z) => [x + fbm(seed + 201, x / 17, z / 17, 3) * wander, z + fbm(seed + 202, x / 17, z / 17, 3) * wander];
@@ -183,9 +183,9 @@ function wildTiers(m, nodes, wander = 5) {
 
 // A gate of logs piled across the way, two or three high; of boulders; of
 // brambles; of a fallen tree, its trunk across and its branches up.
-const logGate = (x, y, z, i) => (i < 2 || (i === 2 && (x + z) % 3 !== 0) ? B.LOGS : 0);
-const rockGate = (seed) => (x, y, z, i) => (i < 2 || (i === 2 && hash2(seed + 3, x, z) < 0.75) ? B.BOULDER : 0);
-const thornGate = (x, y, z, i) => (i < 3 ? B.BRAMBLE : 0);
+export const logGate = (x, y, z, i) => (i < 2 || (i === 2 && (x + z) % 3 !== 0) ? B.LOGS : 0);
+export const rockGate = (seed) => (x, y, z, i) => (i < 2 || (i === 2 && hash2(seed + 3, x, z) < 0.75) ? B.BOULDER : 0);
+export const thornGate = (x, y, z, i) => (i < 3 ? B.BRAMBLE : 0);
 
 // Trees where pick(top, x, z, y, rng) says, off the way and the camps.
 export function wildTrees(m, tries, apart, pick, reach = 3.5) {

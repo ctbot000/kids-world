@@ -28,6 +28,7 @@ import { palette } from './worldgen.js';
 import { WILD_MAPS } from './isle-wild.js';
 import { BELL_MAPS, mirrorQuests } from './isle-bells.js';
 import { mirrorBattles, TOON_MAPS } from './isle-toon.js';
+import { KINGDOM_MAPS } from './isle-kingdom.js';
 import { nodTheme, nodWorld } from './nod/worlds/index.js';
 import { bookLevel, bookTheme } from './book/stories/index.js';
 
@@ -3422,7 +3423,7 @@ function vale(m) {
   return { fruit: B.FRUIT_ITEMS[4] };
 }
 
-const CHAPTER_MAPS = { shore, woods, frost, candy, dunes, marsh, caverns, hollow, ember, works, spires, castle, tulip, maple, honey, jungle, lagoon, moor, vale, ...WILD_MAPS, ...BELL_MAPS, ...TOON_MAPS };
+const CHAPTER_MAPS = { shore, woods, frost, candy, dunes, marsh, caverns, hollow, ember, works, spires, castle, tulip, maple, honey, jungle, lagoon, moor, vale, ...WILD_MAPS, ...BELL_MAPS, ...TOON_MAPS, ...KINGDOM_MAPS };
 
 // ---------------------------------------------------------------- the isle
 

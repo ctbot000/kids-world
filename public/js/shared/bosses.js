@@ -576,6 +576,111 @@ export const BOSSES = {
       { move: 'call', from: 2, windup: 900, kind: 'knight', count: 2, most: 1, far: 24 },
     ],
   },
+  // ------------------------------------------------ Episode 8: The Lost Kingdom
+  // Shadowpaw, in the Temple of Leaves at the top of the Verdant Ruins: a
+  // jaguar as black as night. He pounces onto you from afar, charges, slips
+  // into the shadows and comes out somewhere else when he is cross, and
+  // roars for the boars when he is crosser. His minions: wild boars.
+  shadowpaw: {
+    icon: '🐆',
+    name: 'Shadowpaw',
+    body: { radius: 1.2, height: 1.9 },
+    hearts: 1.5,
+    bump: 1.5,
+    run: [4.2, 5, 5.8],
+    gap: [3000, 2300, 1800],
+    minion: 'boar',
+    moves: [
+      { move: 'leap', from: 0, windup: 750, reach: 5, jump: 13, far: 18, bumps: 2 },
+      { move: 'charge', from: 0, windup: 950, speed: 15, far: 18, near: 3, bumps: 2 },
+      { move: 'blink', from: 1, windup: 800, to: [6, 10], far: 40 },
+      { move: 'stomp', from: 1, windup: 850, reach: 6, jump: 9.5, bumps: 1.5 },
+      { move: 'call', from: 2, windup: 900, kind: 'boar', count: 2, most: 1, far: 24 },
+    ],
+  },
+  // Coralclaw, in the Drowned Shrine on Glimmer Lagoon: a crab so old that
+  // coral grows all over her shell. She scuttles at you, slams a claw down
+  // so the shrine shakes, throws lumps of coral when she is cross and calls
+  // her Snappy Crabs when she is crosser. Her minions: Snappy Crabs.
+  coralclaw: {
+    icon: '🦀',
+    name: 'Coralclaw',
+    body: { radius: 1.45, height: 1.7 },
+    hearts: 1.55,
+    bump: 1.5,
+    run: [3.6, 4.4, 5.2],
+    gap: [3000, 2300, 1800],
+    minion: 'snapper',
+    moves: [
+      { move: 'charge', from: 0, windup: 950, speed: 14, far: 18, near: 3, bumps: 2 },
+      { move: 'stomp', from: 0, windup: 850, reach: 6, jump: 8.5, bumps: 1.5 },
+      { move: 'hurl', from: 1, windup: 850, what: 'crystal', count: 3, scatter: 2, reach: 2.1, ms: 1250, far: 20, bumps: 1.5 },
+      { move: 'call', from: 2, windup: 900, kind: 'snapper', count: 2, most: 1, far: 24 },
+    ],
+  },
+  // Embermane, on the Ember Throne at the head of Ashfall Canyon: a lion
+  // whose mane burns like a bonfire. He breathes fire the way he faces,
+  // pounces, throws blobs of lava when he is cross and charges when he is
+  // crosser. His minions: wolves.
+  embermane: {
+    icon: '🦁',
+    name: 'Embermane',
+    body: { radius: 1.3, height: 2.1 },
+    hearts: 1.6,
+    bump: 2,
+    run: [4, 4.8, 5.6],
+    gap: [2900, 2200, 1750],
+    minion: 'wolf',
+    moves: [
+      { move: 'breath', from: 0, windup: 900, ms: 1200, reach: 7, angle: 0.45, bumps: 1.5 },
+      { move: 'leap', from: 0, windup: 800, reach: 5, jump: 13, far: 18, bumps: 2 },
+      { move: 'hurl', from: 1, windup: 850, what: 'lava', count: 3, scatter: 2, reach: 2.2, ms: 1250, far: 20, bumps: 1.5 },
+      { move: 'charge', from: 2, windup: 950, speed: 15, far: 18, near: 3, bumps: 2 },
+    ],
+  },
+  // Frostantler, in the Hall of Ice on top of Frostspire Peaks: a great
+  // white stag whose antlers are ice. He charges with his antlers down,
+  // stamps so the mountain shakes, throws shards of ice when he is cross
+  // and bounds onto you when he is crosser. His minions: wolves.
+  frostantler: {
+    icon: '🦌',
+    name: 'Frostantler',
+    body: { radius: 1.25, height: 2.6 },
+    hearts: 1.65,
+    bump: 2,
+    run: [4.2, 5, 5.8],
+    gap: [2900, 2200, 1750],
+    minion: 'wolf',
+    moves: [
+      { move: 'charge', from: 0, windup: 950, speed: 16, far: 20, near: 3, bumps: 2 },
+      { move: 'stomp', from: 0, windup: 850, reach: 6.5, jump: 10, bumps: 1.5 },
+      { move: 'hurl', from: 1, windup: 850, what: 'snowball', count: 3, scatter: 2, reach: 2.1, ms: 1250, far: 20, bumps: 1.5 },
+      { move: 'leap', from: 2, windup: 800, reach: 5, jump: 14, far: 18, bumps: 2 },
+    ],
+  },
+  // Gloomwing, on Gloomspire at the end of the eighth episode: a dragon who
+  // cannot bear sunshine, as dark as a storm cloud, eyes like embers. He
+  // breathes fire, swoops onto you, hurls balls of gloom, vanishes into his
+  // own gloom and comes out somewhere else when he is cross, and calls his
+  // wolves and stamps the citadel when he is very cross. His minions: wolves.
+  gloomwing: {
+    icon: '🐉',
+    name: 'Gloomwing',
+    body: { radius: 1.6, height: 2.8 },
+    hearts: 1.8,
+    bump: 2,
+    run: [4, 4.8, 5.6],
+    gap: [2900, 2200, 1700],
+    minion: 'wolf',
+    moves: [
+      { move: 'breath', from: 0, windup: 900, ms: 1300, reach: 8, angle: 0.5, bumps: 1.5 },
+      { move: 'leap', from: 0, windup: 800, reach: 5.5, jump: 15, far: 20, bumps: 2 },
+      { move: 'hurl', from: 1, windup: 850, what: 'fog', count: 3, scatter: 2, reach: 2.2, ms: 1300, far: 22, bumps: 1.5 },
+      { move: 'blink', from: 1, windup: 800, to: [6, 10], far: 40 },
+      { move: 'call', from: 2, windup: 900, kind: 'wolf', count: 2, most: 1, far: 24 },
+      { move: 'stomp', from: 2, windup: 850, reach: 7, jump: 11, bumps: 1.5 },
+    ],
+  },
 };
 
 // Whether a monster kind is a boss.
