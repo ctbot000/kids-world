@@ -218,6 +218,10 @@ export class Agent {
     ];
     this.steps = 0;
     this.changed = new Set(changed);
+    // What this try changed itself. The push to make a change goes by it,
+    // not by changed: carrying on from kept work, a try counts as having
+    // changed every file that work touched, and one read for 48 steps so.
+    this.made = new Set();
     // Reads whose lines are still in view: { path, start, end, step, message }.
     this.reads = [];
   }
@@ -286,6 +290,8 @@ export class Agent {
       }
       const { tool: name, id, ...args } = step;
       const call = { id: typeof id === 'string' && id ? id : `call_${this.steps}_${answer.calls.length}`, name, args };
+      // What it changed before the restart is this try's own.
+      if (/^Result of (write:\nWrote|edit:\nEdited) /.test(e.result)) this.made.add(this.span(step.path).path);
       answer.calls.push(call);
       this.messages.push({ role: 'tool', id: call.id, content: e.result, result: true });
     }
@@ -357,7 +363,7 @@ export class Agent {
   footer() {
     const left = this.maxSteps - this.steps;
     if (left <= 5) return `\n(Step ${this.steps} of ${this.maxSteps}: ${left} left. Finish with done if the change is whole and its tests pass; if not, use them on it: what you have changed is kept, and the next try carries on from it.)`;
-    if (!this.changed.size && this.steps >= this.maxSteps * NUDGE_AT) return `\n(Step ${this.steps} of ${this.maxSteps}, and nothing changed yet: stop looking around and make the change now, a small first version if need be.)`;
+    if (!this.made.size && this.steps >= this.maxSteps * NUDGE_AT) return `\n(Step ${this.steps} of ${this.maxSteps}, and nothing changed${this.changed.size ? ' in this try' : ''} yet: stop looking around and make the change now, a small first version if need be.)`;
     return `\n(Step ${this.steps} of ${this.maxSteps}.)`;
   }
 
@@ -424,7 +430,7 @@ export class Agent {
         }
         let result;
         const seen = step.tool === 'read' ? this.seenAt(step.path, step.from, step.to) : 0;
-        const enough = LOOKING.has(step.tool) && !this.changed.size && this.steps > this.maxSteps * LOOK_UNTIL;
+        const enough = LOOKING.has(step.tool) && !this.made.size && this.steps > this.maxSteps * LOOK_UNTIL;
         this.cutRead = false;
         try {
           if (enough) result = 'No more looking around until you have changed something: you have read enough. Make the change now with edit or write, a small first version if need be, from what is above; or give_up and say why.';
@@ -573,6 +579,7 @@ export class Agent {
     if (old?.isSymbolicLink()) return 'Error: that is a symbolic link.';
     await writeFile(full, content);
     this.changed.add(relative(this.root, full));
+    this.made.add(relative(this.root, full));
     return `Wrote ${path} (${content.split('\n').length} lines).${content.trim() ? await this.checked(full) : ''}`;
   }
 
@@ -586,6 +593,7 @@ export class Agent {
     if (text.indexOf(old, at + 1) >= 0) return 'Error: old appears more than once. Include more of the lines around it.';
     await writeFile(full, text.slice(0, at) + now + text.slice(at + old.length));
     this.changed.add(relative(this.root, full));
+    this.made.add(relative(this.root, full));
     const line = text.slice(0, at).split('\n').length;
     return `Edited ${path} at line ${line}.${await this.checked(full)}`;
   }
