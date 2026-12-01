@@ -34,6 +34,11 @@
 //   { t: 'quizbook', book? }              → { t: 'quizbook', book }
 //   { t: 'quiz', answers }                → { t: 'kept', what: 'quiz', changes }
 //   keeper → page   { t: 'quiz-news', changes }   (unasked, to a page whose 'me' said quiz: true)
+// And its stars for an episode of the isle's story it saw told to its end
+// (see ratings.js), the latest for each episode kept:
+//   { t: 'rate', rating }                 → { t: 'kept', what: 'rate', episode, stars }
+//                                           (or error early: its copy of the isle's
+//                                            world of it does not say so yet)
 // The ranking of the players with a login (see ranking.js), for any page:
 //   { t: 'ranking', watch?, world? }      → { t: 'ranking', players, boards, shown? }
 //                                           (world: 'isle' for the isle's own boards;
@@ -187,7 +192,7 @@ export async function verifySignature(publicKey, peer, nonce, sig) {
 // game's own (stickers.js), so a new sticker or count needs no change here
 // and is kept even by a keeper running older code, while a made-up profile
 // stays small.
-export const KEPT_MAX = 512;
+export const KEPT_MAX = 1024;
 
 // What is kept of a profile: your name and look, your basket, coins,
 // potions and gear from the shop, chest keys (the isle's own world of you), what you have done and the stickers it

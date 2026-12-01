@@ -1176,6 +1176,109 @@ function intro7(b, c) {
   b.strings(go.end - 2.4, 2.4, CHORDS.D, 0.04, { attack: 0.1, release: 1.6 });
 }
 
+
+// Gloomwing's tune: slow and heavy, wings beating low, rising at the end.
+const GLOOM = [
+  ['D3', 1], ['F3', 0.5], ['E3', 0.5], ['D3', 1], ['A2', 1],
+  ['Bb2', 0.5], ['A2', 0.5], ['G2', 0.5], ['A2', 0.5], ['D3', 1.5], [null, 0.5],
+];
+
+function intro8(b, c) {
+  const glass = c('spyglass');
+  const kingdom = c('kingdom');
+  const wing = c('gloomwing');
+  const beasts = c.all('beast');
+  const last = c('last');
+  const beach = c('beach');
+  // Dawn over the happy isle: a spyglass out of the Storybook.
+  b.bed(0, glass.end, BPM, ['D', 'G', 'A'], 0.022, { attack: 1.2, release: 1.2 });
+  b.twinkle(0, glass.end - 0.3, BPM, ['D', 'G', 'A'], 0.04);
+  b.tune(1, BPM, THEME.slice(0, 8), 'flute', 0.06);
+  b.sea(0, glass.end + 0.5, 0.03);
+  // Through it: the Lost Kingdom, wide strings over the sea, a swell.
+  b.sea(kingdom.at, kingdom.dur, 0.06);
+  b.bed(kingdom.at, kingdom.end, 70, ['D', 'Bm', 'G', 'A'], 0.04, { attack: 1.4, release: 1.4 });
+  b.choir(kingdom.at + 1.5, kingdom.dur - 2, ['D4', 'A4', 'D5'], 0.02);
+  b.swell(kingdom.end - 3, 3, 0.07);
+  b.horn(kingdom.end - 2.1, 2, 'A4', 0.06);
+  // Gloomwing roaring on Gloomspire, the Heartstones scattering.
+  const at = wing.m.roar;
+  b.strings(wing.at, wing.dur, ['D1', 'A1', 'D2', 'F2'], 0.04, { attack: 0.8, release: 1, tremolo: true });
+  b.tune(at, BPM, GLOOM, 'bassoon', 0.08);
+  b.timpaniRoll(at + 0.2, 0.9, 'D2', 0.22);
+  b.crash(at + 1.1, 0.12, 3);
+  for (let k = 0; k < 5; k++) b.whoosh(at + 1.2 + k * 0.2, 0.06, 0.8, (k % 2) - 0.5);
+  // His four beasts, a bar each.
+  const m0 = beasts[0].at;
+  b.beat(m0, 92.3, beasts.length, 0.28);
+  ['Dm', 'Bb', 'Gm', 'A'].forEach((ch, i) => {
+    const t = m0 + i * 2.6;
+    b.strings(t, 2.65, CHORDS[ch], 0.03, { attack: 0.08, release: 0.3 });
+    b.bass(t, 1.25, CHORDS[ch][0], 0.1);
+    b.horn(t, 0.35, CHORDS[ch][2], 0.08);
+    for (let k = 0; k < 8; k++) b.pluck(t + k * 0.325, hz(CHORDS[ch][k % 2 ? 1 : 0]), { gain: 0.08, decay: 0.3, type: 'sawtooth', verb: 0.15 });
+  });
+  // Gloomwing with the last one: his tune, low.
+  b.tune(last.at + 0.2, BPM, GLOOM.slice(0, 5), 'bassoon', 0.09);
+  b.bed(last.at, last.end, BPM, ['Dm', 'A'], 0.03, { attack: 0.4, release: 1 });
+  // You on the beach, and the title: the theme in full.
+  const title = beach.m.title;
+  b.swell(beach.at, 2.5, 0.08);
+  b.sea(beach.at, beach.dur, 0.03);
+  b.bed(beach.at + 1, title, BPM, ['Bm', 'G', 'A'], 0.022, { attack: 0.8, release: 0.8 });
+  b.timpaniRoll(title - 0.8, 0.8, 'D2', 0.2);
+  b.chords(title, BPM, THEME_CHORDS.slice(0, 2), 0.04, { attack: 0.2, release: 0.6 });
+  b.tune(title, BPM, THEME.slice(0, 9), 'horn', 0.1);
+  b.crash(title, 0.12, 3);
+  b.sparkle(title, 10, 0.04);
+  b.strings(beach.end - 2.3, 2.3, CHORDS.D, 0.04, { attack: 0.1, release: 1.6 });
+}
+
+function ending8(b, c) {
+  const poof = c('poof');
+  const home = c('home');
+  const awake = c('awake');
+  const party = c('party');
+  const credits = c('credits');
+  const nap = c('nap');
+  const at = poof.m.poof;
+  // POOF, and a little dragon sneezing.
+  b.timpaniRoll(poof.at + 0.2, at - poof.at - 0.2, 'D2', 0.2);
+  b.pop(at, 0.35);
+  b.whoosh(at, 0.08, 1.2);
+  b.crash(at, 0.12, 3);
+  b.sparkle(at + 0.1, 10, 0.05);
+  // The Heartstones flying home, the kingdom waking.
+  b.chords(home.at, BPM, ['G', 'A'], 0.03, { attack: 0.6, release: 0.8 });
+  for (let k = 0; k < 12; k++) b.pluck(home.at + 0.2 + k * 0.3, hz(['D4', 'E4', 'F#4', 'A4', 'B4', 'D5'][k % 6]), { gain: 0.07, decay: 1.4, type: 'triangle', bell: true, verb: 0.45 });
+  const out = home.at + 4.5;
+  b.swell(out - 2, 2, 0.1);
+  b.crash(out, 0.16, 4);
+  b.drum(out, { f: 80, to: 40, decay: 1.5, gain: 0.5 });
+  b.sparkle(out, 20, 0.06);
+  b.strings(out, home.end - out, ['D3', 'A3', 'D4', 'F#4', 'A4'], 0.045, { attack: 0.05, release: 1.6 });
+  b.choir(out + 0.2, home.end - out - 0.2, ['D4', 'A4', 'D5'], 0.025);
+  // The ruins in the morning sun.
+  b.bed(awake.at, awake.end, 72, ['D', 'G', 'A', 'D'], 0.035, { attack: 0.8, release: 1 });
+  b.tune(awake.at + 0.4, 72, THEME.slice(0, 8), 'flute', 0.06);
+  // The party on the beach.
+  b.beat(party.at, BPM, Math.floor(party.dur / BAR), 0.26);
+  b.bed(party.at, party.end, BPM, THEME_CHORDS.slice(0, 4), 0.035, { attack: 0.05, release: 0.4 });
+  b.tune(party.at, BPM, THEME.slice(0, 14), 'horn', 0.085);
+  for (let t = party.at + 0.4; t < party.end - 0.5; t += 1.1) b.firework(t, 0.1);
+  b.cheer(party.at + 0.2, 6.5, 0.035);
+  // The credits, gently.
+  b.bed(credits.at, credits.end, 80, ['D', 'Bm', 'G', 'A', 'D'], 0.025, { attack: 1, release: 1.4 });
+  b.twinkle(credits.at, credits.end, 80, ['D', 'Bm', 'G', 'A', 'D'], 0.04);
+  b.tune(credits.at + 1.2, 80, THEME.slice(0, 14), 'flute', 0.06);
+  // Gloomwing asleep in the sun: his tune, warm at last.
+  const title = nap.m.title;
+  b.tune(nap.at + 0.4, BPM, GLOOM.slice(0, 5), 'flute', 0.06);
+  b.bed(nap.at + 2, title, 72, ['D', 'G'], 0.03, { attack: 0.6, release: 1 });
+  b.strings(title - 0.4, nap.end - title + 0.4, ['D3', 'A3', 'F#4'], 0.035, { attack: 0.4, release: 1.6 });
+  for (const [i, n] of ['D4', 'F#4', 'A4', 'D5'].entries()) b.pluck(title + i * 0.16, hz(n), { gain: 0.09, decay: 1.6, type: 'triangle', bell: true, verb: 0.45 });
+}
+
 function ending7(b, c) {
   const splosh = c('splosh');
   const end = c('theend');
@@ -1219,7 +1322,7 @@ function ending7(b, c) {
 export async function score(name, secs, cues) {
   const b = new Band(secs);
   const c = cueBook(cues);
-  ({ intro, ending, intro2, ending2, intro3, ending3, intro4, ending4, intro5, ending5, intro6, ending6, intro7, ending7 }[name] ?? ending)(b, c);
+  ({ intro, ending, intro2, ending2, intro3, ending3, intro4, ending4, intro5, ending5, intro6, ending6, intro7, ending7, intro8, ending8 }[name] ?? ending)(b, c);
   await b.voices(cues.lines);
   return b.render();
 }

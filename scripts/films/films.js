@@ -3582,8 +3582,382 @@ function ending7() {
     camera: facing(top, top.dir, 1.2, [[9, 4.2, 2.6, 50], [7.6, 3.6, 1.8, 48]], 8),
   });
   const title = night.start + night.marks(night).title;
-  r.over(titleCard(title, night.start + night.dur - title - 0.2, 'A new journey begins!', 'Come back to Adventure Isle!', { size: 70 }));
+  r.over(titleCard(title, night.start + night.dur - title - 0.2, 'To be continued…', 'Look through the spyglass: Episode 8, The Lost Kingdom!', { size: 70 }));
   return r.done({ poster: end.start + 6 });
 }
 
-export const films = { intro, ending, intro2, ending2, intro3, ending3, intro4, ending4, intro5, ending5, intro6, ending6, intro7, ending7 };
+
+// ------------------------------------------------------------ the intro, episode 8
+
+// The Lost Kingdom (the eighth episode, drawn by its own WebGPU renderer:
+// render/vista/): a spyglass out of the Storybook's back cover, and through
+// it the kingdom of Eldermere asleep in the gloom; Gloomwing stealing its five
+// Heartstones from his citadel; his four great beasts each in its lair with
+// one; the last with him on Gloomspire; and you and your friends on the beach
+// under the jungle ruins.
+const KINGDOM_FROM = CHAPTERS.findIndex((ch) => ch.episode === 8) + 1;
+const KINGDOM_CHAPTERS = CHAPTERS.filter((ch) => ch.episode === 8);
+const BEAST_SAYS = {
+  shadowpaw: 'The shadows are mine!',
+  coralclaw: 'Snip! This shrine is mine!',
+  embermane: 'Roar! Feel the fire!',
+  frostantler: 'Turn back! The peaks are mine!',
+};
+
+// A Heartstone: a crystal of clear blue light, glowing.
+function heartstone(size = 1) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), new THREE.MeshStandardMaterial({ color: '#7fe6ff', emissive: '#2fb8ff', emissiveIntensity: 2.4, roughness: 0.15, metalness: 0.2, flatShading: true }));
+  body.scale.set(0.8, 1.25, 0.8);
+  g.add(body);
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(0.95, 16, 12), new THREE.MeshBasicMaterial({ color: '#8fe8ff', transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending })));
+  g.scale.setScalar(size);
+  return g;
+}
+
+function intro8() {
+  const shore = isle(1, { freed: true });
+  const verdant = isle(KINGDOM_FROM);
+  const citadel = isle(KINGDOM_FROM + 4);
+  const spire = lairSpot(citadel);
+  const r = reel();
+
+  // 1. Dawn over Adventure Isle: the spyglass out of the Storybook.
+  r.add({
+    name: 'spyglass',
+    dur: 6.5,
+    world: shore,
+    time: 0.27,
+    cut: 'fade',
+    speak: 0.6,
+    lines: [['teller', 'As the Storybook closed on THE END, something slid out of its back cover: an old brass spyglass.']],
+    camera: keys([
+      { t: 0, pos: [64, SEA + 24, 140], look: [64, SEA + 14, 20], fov: 50 },
+      { t: 6.5, pos: [64, SEA + 12, 120], look: [64, SEA + 10, -80], fov: 44 },
+    ]),
+  });
+
+  // 2. Through it, far across the sea: the Lost Kingdom.
+  r.add({
+    name: 'kingdom',
+    dur: 9,
+    world: verdant,
+    time: 0.3,
+    cut: 'white',
+    lines: [
+      ['teller', 'And through it, far across the sea, lay the Lost Kingdom of Eldermere — its towers grown over by jungle, its valleys deep in shadow.'],
+      ['teller', 'Nothing there is a toy: its stone is real stone, its water real water.', { gap: 0.4 }],
+    ],
+    camera: keys([
+      { t: 0, pos: [64, SEA + 12, 250], look: [64, SEA + 8, 64], fov: 42 },
+      { t: 9, pos: [86, SEA + 34, 150], look: [64, SEA + 10, 56], fov: 50 },
+    ]),
+  });
+
+  // 3. Gloomwing on Gloomspire: the gloom rolls in, and off fly the Heartstones.
+  r.add({
+    name: 'gloomwing',
+    dur: 7,
+    world: citadel,
+    time: 0.7,
+    weather: 'cloudy',
+    cut: 'fade',
+    speak: 0.4,
+    lines: [
+      ['gloomwing', 'Sunshine? Not while I have wings!'],
+      ['teller', 'Gloomwing, a dragon who cannot bear sunshine, stole its five Heartstones — and the whole kingdom fell fast asleep.', { gap: 1 }],
+    ],
+    keepCamera: true,
+    marks: (s) => ({ roar: s.said[0].end + 0.2 }),
+    setup(shot) {
+      const { roar } = shot.marks(shot);
+      voiced(
+        monster('gloomwing', (t) => ({ x: spire.x, y: spire.y, z: spire.z, yaw: 0.5, state: t < roar ? 'idle' : 'puff' })),
+        'gloomwing',
+        0.6,
+      );
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + 0.4;
+        prop(heartstone(0.9), (t) => {
+          const u = Math.max(0, t - roar - 1);
+          return { x: spire.x + Math.cos(a) * u * 9, y: spire.y + 4.5 + u * 3 + Math.sin(t * 3 + i) * 0.2, z: spire.z + Math.sin(a) * u * 9, ry: t * 2, visible: u < 3.1 };
+        });
+      }
+    },
+    camera: later((shot) =>
+      keys([
+        { t: 0, pos: [spire.x + 4, spire.y + 6.5, spire.z + 7], look: [spire.x, spire.y + 2.2, spire.z], fov: 50 },
+        { t: shot.marks(shot).roar, pos: [spire.x + 5, spire.y + 7.5, spire.z + 8.5], look: [spire.x, spire.y + 2.6, spire.z], fov: 52 },
+        { t: shot.dur, pos: [spire.x + 9, spire.y + 13, spire.z + 13], look: [spire.x, spire.y + 5, spire.z], fov: 58 },
+      ]),
+    ),
+  });
+
+  // 4. His four great beasts, each in its lair with a Heartstone.
+  for (const [i, ch] of KINGDOM_CHAPTERS.slice(0, 4).entries()) {
+    const m = isle(KINGDOM_FROM + i);
+    const spot = lairSpot(m);
+    const c = [spot.x, spot.y, spot.z];
+    const a0 = 0.6 + i * 0.9;
+    const tall = BOSSES[ch.boss].body.height;
+    const shot = r.add({
+      name: `beast${i}`,
+      dur: 2.6,
+      fixed: true,
+      world: m,
+      time: 0.36,
+      cut: i === 0 ? 'flash' : 'cut',
+      speak: 0.3,
+      lines: [[ch.boss, BEAST_SAYS[ch.boss], { max: 2.05 }]],
+      setup() {
+        voiced(
+          monster(ch.boss, (t) => ({ x: c[0], y: c[1], z: c[2], yaw: a0 + 0.3, state: t < 2.2 ? 'idle' : 'chase' })),
+          ch.boss,
+          0.7,
+        );
+        prop(heartstone(1.2), (t) => ({ x: c[0], y: c[1] + tall + 1.8 + Math.sin(t * 3) * 0.15, z: c[2], ry: t * 2 }));
+      },
+      camera: (t) => orbit([c[0], c[1] + tall * 0.55, c[2]], 4.5 + tall * 0.8, 3.2 + tall * 0.5, a0, a0 + 0.35, 2.6, 48)(t),
+    });
+    r.over(nameCard(shot.start + 0.15, 2.3, BOSSES[ch.boss].icon + ' ' + BOSSES[ch.boss].name, ch.icon + ' ' + ch.name + ' · ' + ch.lair, { top: true }));
+  }
+
+  // 5. The last Heartstone, with Gloomwing himself.
+  r.add({
+    name: 'last',
+    dur: 5,
+    world: citadel,
+    time: 0.7,
+    weather: 'cloudy',
+    cut: 'flash',
+    lines: [
+      ['teller', 'The last he kept for himself, on Gloomspire.'],
+      ['gloomwing', 'Let the gloom roll in… and stay forever!', { gap: 0.4 }],
+    ],
+    setup(shot) {
+      const growl = shot.said[1].end;
+      voiced(
+        monster('gloomwing', (t) => ({ x: spire.x, y: spire.y, z: spire.z, yaw: 0.4, state: t < growl ? 'idle' : 'puff' })),
+        'gloomwing',
+        0.6,
+      );
+      prop(heartstone(1.4), (t) => ({ x: spire.x, y: spire.y + 5.2 + Math.sin(t * 2) * 0.2, z: spire.z, ry: t * 1.5 }));
+    },
+    camera: keys([
+      { t: 0, pos: [spire.x + 7, spire.y + 12, spire.z + 14], look: [spire.x - 3, spire.y + 3, spire.z - 2], fov: 56 },
+      { t: 5, pos: [spire.x + 3, spire.y + 6, spire.z + 8], look: [spire.x, spire.y + 2.8, spire.z], fov: 52 },
+    ]),
+  });
+
+  // 6. You and your friends on the beach under the jungle ruins.
+  const sp = verdant.world.spawn;
+  const first = verdant.camps[0];
+  const beach = r.add({
+    name: 'beach',
+    dur: 9,
+    world: verdant,
+    time: 0.32,
+    cut: 'white',
+    out: 'fade',
+    speak: 0.6,
+    lines: [
+      ['teller', 'Without its Heartstones, the Lost Kingdom will sleep forever.'],
+      ['boy', 'Look at those old ruins!', { gap: 0.4 }],
+      ['girl', 'Come on — let’s wake the kingdom up!', { gap: 0.3 }],
+      ['teller', 'The Lost Kingdom!', { gap: 0.7, quiet: true }],
+    ],
+    hold: 3.2,
+    marks: (s) => ({ title: s.said[3].at - 0.2 }),
+    setup(shot) {
+      const [, look, go] = shot.said;
+      for (const i of [0, 1, 2]) {
+        const x = sp.x - 1.6 + i * 1.6;
+        const z = sp.z + 0.6 - Math.abs(i - 1) * 0.5;
+        hero(i, (t) => ({ x, y: groundY(verdant.world, x, z), z, yaw: Math.atan2(first.x - x, first.z - z) + Math.PI, emote: t < look.end ? 'surprise' : t < go.end ? 'wave' : 'cheer', anim: ANIM.idle }));
+      }
+    },
+    camera: keys([
+      { t: 0, pos: [sp.x + 5, sp.y + 2, sp.z + 5], look: [sp.x, sp.y + 1, sp.z], fov: 46 },
+      { t: 3, pos: [sp.x + 6, sp.y + 2.6, sp.z + 6], look: [sp.x, sp.y + 1.2, sp.z], fov: 46 },
+      { t: 9, pos: [sp.x + 4, sp.y + 24, sp.z + 24], look: [first.x - 20, first.y + 6, first.z - 36], fov: 54 },
+    ]),
+  });
+  const title = beach.start + beach.marks(beach).title;
+  r.over(titleCard(title, beach.start + beach.dur - title - 0.2, 'The Lost Kingdom', 'Episode 8 · Win back all five Heartstones — together!', { size: 78 }));
+  return r.done({ poster: title + 1.6 });
+}
+
+// ------------------------------------------------------------ the ending, episode 8
+
+// Its ending: Gloomwing going POOF on Gloomspire, a little dragon sneezing in
+// the sun; the five Heartstones flying home and the kingdom waking up; the
+// party on the lagoon's beach with the great beasts, friendly now; the
+// credits round the citadel; and Gloomwing asleep in the sunniest spot there is.
+function ending8() {
+  const lagoon = isle(KINGDOM_FROM + 1, { freed: true });
+  const citadel = isle(KINGDOM_FROM + 4, { freed: true });
+  const verdant = isle(KINGDOM_FROM, { freed: true });
+  const spire = lairSpot(citadel);
+  const gold = ['#fff3c4', '#ffd27a', '#4fd6ff', '#ffffff'];
+  const r = reel();
+
+  // 1. POOF: Gloomwing shrinks in a cloud of grey into a little dragon.
+  const poof = r.add({
+    name: 'poof',
+    dur: 7,
+    world: citadel,
+    time: 0.3,
+    cut: 'fade',
+    speak: 0.5,
+    lines: [
+      ['teller', 'Gloomwing did not go pop. He went POOF!'],
+      ['gloomwing', 'Aah… aah… ACHOO!', { gap: 0.8 }],
+    ],
+    marks: (s) => ({ poof: s.said[0].end - 0.4 }),
+    setup(shot) {
+      const at = shot.marks(shot).poof;
+      voiced(
+        monster('gloomwing', (t) => ({ x: spire.x, y: spire.y, z: spire.z, yaw: 0.5, state: t < at ? 'dazed' : 'idle', scale: t < at ? 1 : 0.38 })),
+        'gloomwing',
+        0.8,
+      );
+    },
+    fx(t) {
+      once(poof, 'poof', t, poof.marks(poof).poof, () => {
+        renderer.effects.spores(spire.x, spire.y + 1, spire.z, 8, 'mist');
+        renderer.effects.sparkles(spire.x, spire.y + 2, spire.z, 90, gold);
+        renderer.effects.bang(spire.x, spire.y + 2, spire.z);
+      });
+    },
+    camera: keys([
+      { t: 0, pos: [spire.x + 4, spire.y + 7, spire.z + 8], look: [spire.x, spire.y + 2, spire.z], fov: 50 },
+      { t: 7, pos: [spire.x + 2, spire.y + 3.2, spire.z + 5], look: [spire.x, spire.y + 0.8, spire.z], fov: 46 },
+    ]),
+  });
+
+  // 2. The five Heartstones fly home, and the sun comes out over the kingdom.
+  const home = r.add({
+    name: 'home',
+    dur: 8,
+    world: citadel,
+    time: (t) => 0.28 + t * 0.01,
+    cut: 'flash',
+    lines: [['teller', 'All five Heartstones rose up together and flew home to the five great halls — and the Lost Kingdom woke up at last.']],
+    setup() {
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        prop(heartstone(1.3), (t) => {
+          const u = ease((t - i * 0.2) / 4.5);
+          return { x: lerp(spire.x, spire.x + Math.cos(a) * 60, u), y: lerp(spire.y + 3, spire.y + 18, Math.sin(u * Math.PI)), z: lerp(spire.z, spire.z + Math.sin(a) * 60, u), ry: t * 4, visible: t < 5 + i * 0.1 };
+        });
+      }
+    },
+    fx(t) {
+      once(home, 'home', t, 0.3, () => renderer.effects.sparkles(spire.x, spire.y + 3, spire.z, 140, gold));
+    },
+    camera: keys([
+      { t: 0, pos: [spire.x + 14, spire.y + 8, spire.z + 22], look: [spire.x, spire.y + 4, spire.z], fov: 54 },
+      { t: 8, pos: [spire.x + 50, spire.y + 40, spire.z + 70], look: [64, SEA + 14, 64], fov: 58 },
+    ]),
+  });
+
+  // 3. The jungle ruins in the morning sun.
+  r.add({
+    name: 'awake',
+    dur: 6,
+    world: verdant,
+    time: 0.31,
+    cut: 'fade',
+    lines: [['teller', 'Its fountains splashed, its flags flew, and its bells rang from end to end.']],
+    camera: keys([
+      { t: 0, pos: [120, SEA + 30, 120], look: [70, SEA + 12, 60], fov: 52 },
+      { t: 6, pos: [100, SEA + 22, 128], look: [60, SEA + 12, 50], fov: 50 },
+    ]),
+  });
+
+  // 4. The party on the lagoon's beach, the great beasts friendly now.
+  const sp = lagoon.world.spawn;
+  r.add({
+    name: 'party',
+    dur: 9,
+    world: lagoon,
+    time: 0.38,
+    cut: 'fade',
+    lines: [
+      ['teller', 'Every beast in the kingdom came to the party — friendly again, every one of them.'],
+      ['embermane', 'Purr… lovely and warm.', { gap: 0.4, pan: -0.3 }],
+      ['gloomwing', 'Can I stay? It’s so nice in the sun!', { gap: 0.3, pan: 0.3 }],
+      ['teller', 'Thank you, heroes of the Lost Kingdom!', { gap: 0.6 }],
+    ],
+    setup() {
+      for (const i of [0, 1, 2]) {
+        const x = sp.x - 1.6 + i * 1.6;
+        const z = sp.z + 0.5;
+        hero(i, () => ({ x, y: groundY(lagoon.world, x, z), z, yaw: Math.PI, emote: i === 1 ? 'dance' : 'cheer', anim: ANIM.idle }));
+      }
+      for (const [i, ch] of KINGDOM_CHAPTERS.entries()) {
+        const a = -1.2 + i * 0.6;
+        const x = sp.x + Math.sin(a) * 8;
+        const z = sp.z - 3 - Math.cos(a) * 4.5;
+        voiced(
+          monster(ch.boss, (t) => ({ x, y: groundY(lagoon.world, x, z), z, yaw: Math.atan2(sp.x - x, sp.z - z), state: t % 3 < 1.5 ? 'idle' : 'giggle', scale: ch.boss === 'gloomwing' ? 0.38 : 0.6 })),
+          ch.boss,
+          0.7,
+        );
+      }
+    },
+    fx(t) {
+      if (Math.random() < 0.08) renderer.effects.firework(sp.x - 30 + Math.random() * 50, sp.y + 14 + Math.random() * 10, sp.z + 20 + Math.random() * 30);
+      if (t < 0.1) renderer.effects.confetti(sp.x, sp.y + 3, sp.z, 140, 1.4);
+    },
+    camera: keys([
+      { t: 0, pos: [sp.x - 1, sp.y + 2.8, sp.z + 10], look: [sp.x, sp.y + 1.4, sp.z - 3], fov: 56 },
+      { t: 9, pos: [sp.x + 3, sp.y + 7, sp.z + 16], look: [sp.x - 4, sp.y + 4, sp.z - 30], fov: 58 },
+    ]),
+  });
+
+  // 5. The credits, round the citadel at sunset.
+  const C = [spire.x, spire.y, spire.z];
+  const credits = r.add({
+    name: 'credits',
+    dur: 14,
+    world: citadel,
+    time: 0.71,
+    cut: 'fade',
+    fx() {
+      if (Math.random() < 0.03) renderer.effects.firework(C[0] - 20 + Math.random() * 40, C[1] + 16 + Math.random() * 8, C[2] + 10 + Math.random() * 30);
+    },
+    camera: orbit([C[0], C[1] + 6, C[2]], 40, 10, 0.5, -0.4, 14, 50),
+  });
+  const cast = KINGDOM_CHAPTERS.map((ch) => BOSSES[ch.boss].icon + ' ' + BOSSES[ch.boss].name);
+  r.over(roll(credits.start + 0.3, 13.5, ['#The Lost Kingdom', 'Episode 8', '', '#Starring', 'You and your friends', '', '#and', ...cast, '', '#The five Heartstones', ...KINGDOM_CHAPTERS.map((ch) => ch.icon + ' ' + ch.name), '', '#Drawn with', 'three.js and WebGPU', '', '#Voices', 'Kokoro', '', '#Made in Kids World', 'Thank you for playing!']));
+
+  // 6. Gloomwing asleep in the sunniest spot in the whole kingdom.
+  const nap = r.add({
+    name: 'nap',
+    dur: 7.5,
+    world: citadel,
+    time: 0.45,
+    cut: 'fade',
+    out: 'fade',
+    speak: 0.5,
+    lines: [['teller', 'And Gloomwing? He found the sunniest spot in the whole kingdom, and fell fast asleep in it.']],
+    hold: 2.6,
+    marks: (s) => ({ title: s.said[0].end + 0.3 }),
+    setup() {
+      monster('gloomwing', () => ({ x: spire.x, y: spire.y, z: spire.z, yaw: 0.9, state: 'dazed', scale: 0.38 }));
+    },
+    camera: keys([
+      { t: 0, pos: [spire.x + 3, spire.y + 2, spire.z + 5], look: [spire.x, spire.y + 0.5, spire.z], fov: 44 },
+      // Up over the yard: the castle's walls are 10 from its middle, the
+      // spot 4 east of it, so the camera stays inside them as it rises.
+      // He ends up below the title card.
+      { t: 7.5, pos: [spire.x - 4, spire.y + 11, spire.z + 8], look: [spire.x - 2, spire.y + 4, spire.z - 3], fov: 52 },
+    ]),
+  });
+  const title = nap.start + nap.marks(nap).title;
+  r.over(titleCard(title, nap.start + nap.dur - title - 0.2, 'A new journey begins!', 'Come back to Adventure Isle!', { size: 70 }));
+  return r.done({ poster: home.start + 5 });
+}
+
+export const films = { intro, ending, intro2, ending2, intro3, ending3, intro4, ending4, intro5, ending5, intro6, ending6, intro7, ending7, intro8, ending8 };

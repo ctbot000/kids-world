@@ -242,7 +242,7 @@ test('strokes are counted, with the Little Artist sticker for 25, and the keeper
   assert.ok(STICKERS.length * 2 <= KEPT_MAX && STAT_KEYS.length * 2 <= KEPT_MAX, 'room for as many again');
   // One that came after this keeper's code is kept too; a made-up profile stays small.
   assert.equal(keptProfile({ stickers: { 'a-new-one': 5 } }).stickers['a-new-one'], 5);
-  const many = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`s${'x'.repeat(i % 20)}${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26) % 26)}`, 1]));
+  const many = Object.fromEntries(Array.from({ length: KEPT_MAX + 500 }, (_, i) => [`s${'x'.repeat(i % 20)}${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26) % 26)}`, 1]));
   assert.equal(Object.keys(keptProfile({ stats: many }).stats).length, KEPT_MAX);
 });
 

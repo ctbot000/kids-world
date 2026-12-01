@@ -16,6 +16,8 @@
 // seven are one. It keeps the form of the first and strikes with every soul in it.
 // Nothing is lost by it: any can be taken apart again (split).
 //
+// Parts to spare can be swapped with a friend on the isle (trades.js, tradeParts).
+//
 // What someone has of all this is in the isle's own gear of theirs (shop.js
 // cleanGear, gear.souls): see emptySouls.
 import { episodeOf, stagesOf } from './isle-story.js';
@@ -208,6 +210,30 @@ export const SOULS = [
     arc: -0.3,
     end: true,
   },
+  {
+    key: 'kingdom',
+    episode: 8,
+    icon: '🐉',
+    name: 'Dawnbringer',
+    title: 'the Dragon Lance',
+    form: 'lance',
+    color: '#4fd6ff',
+    glow: '#ffd27a',
+    parts: [
+      { icon: '🌿', name: 'Verdant Vine Grip' },
+      { icon: '🐚', name: 'Glimmer Shell Guard' },
+      { icon: '🔥', name: 'Embermane Tassel' },
+      { icon: '❄️', name: 'Frostspire Shard' },
+      { icon: '🏰', name: 'Gloomspire Pennant' },
+      { icon: '💠', name: 'Heartstone Point' },
+    ],
+    soul: { name: 'Sola', title: 'the Dawn Dragon', lines: ['Who wakes a dragon at dawn? Then catch the sunrise, if you can!', 'Brighter! The sun is still climbing!', 'Now — the whole sunrise, all at once!'], yields: 'You chased the gloom away for good. Hold me high, and I shall light your way.' },
+    does: 'Every thrust breathes a jet of golden dawn-fire straight ahead, through everything in its way — and whatever it leaves standing is dazzled a moment.',
+    sweep: 1.6,
+    line: 7.2,
+    wide: 1.2,
+    daze: 900,
+  },
 ];
 
 export const SOUL_KEYS = SOULS.map((w) => w.key);
@@ -230,7 +256,7 @@ export function soulsIn(id) {
 export const idOf = (souls) => soulsIn(souls.join('+'))?.join('+') ?? '';
 
 // What two weapons are called as one; with three souls or more it goes by how
-// many, and with all seven it has a name of its own.
+// many, and with all eight it has a name of its own.
 const PAIRS = {
   'star+rainbow': 'Starbow',
   'star+wild': 'Wildstar',
@@ -253,14 +279,21 @@ const PAIRS = {
   'bells+book': 'Chimetale',
   'toon+book': 'Inkdoodle',
   'nod+book': 'Bedtime Story',
+  'star+kingdom': 'Sunrise Star',
+  'rainbow+kingdom': 'Dawnbow',
+  'wild+kingdom': 'Wilddawn',
+  'bells+kingdom': 'Morning Bell',
+  'toon+kingdom': 'Sunstroke',
+  'nod+kingdom': 'Twilight',
+  'book+kingdom': 'Dragon Tale',
 };
 export const EVERHEART = 'Everheart';
-const HOW_MANY = { 3: 'Three-Soul', 4: 'Four-Soul', 5: 'Five-Soul', 6: 'Six-Soul' };
+const HOW_MANY = { 3: 'Three-Soul', 4: 'Four-Soul', 5: 'Five-Soul', 6: 'Six-Soul', 7: 'Seven-Soul' };
 
 // Hearts off a monster with each blow, and how many times over a boss feels
 // it, by how many souls are in it.
-export const SOUL_POWER = [13, 16, 19, 22, 25, 30, 35];
-export const SOUL_KING = [9, 10, 11, 12, 13, 15, 17];
+export const SOUL_POWER = [13, 16, 19, 22, 25, 30, 35, 40];
+export const SOUL_KING = [9, 10, 11, 12, 13, 15, 17, 19];
 // Each more soul in it carries every strike this much further, and leaps on to
 // one monster more.
 const FURTHER = 0.25;
@@ -297,7 +330,7 @@ function makeSpec(souls) {
   const chain = all.some((w) => w.chain) ? Math.max(...all.map((w) => w.chain ?? 0)) + n - 1 : 0;
   const daze = Math.max(0, ...all.map((w) => w.daze ?? 0));
   const name = n === 1 ? base.name : n === SOUL_KEYS.length ? EVERHEART : n === 2 ? PAIRS[sorted.join('+')] : `${HOW_MANY[n]} ${base.name}`;
-  const title = n === 1 ? base.title : n === SOUL_KEYS.length ? 'all seven souls in one' : `${base.title} with the ${n === 2 ? 'soul' : 'souls'} of ${listed(all.slice(1).map((w) => w.name))}`;
+  const title = n === 1 ? base.title : n === SOUL_KEYS.length ? 'all eight souls in one' : `${base.title} with the ${n === 2 ? 'soul' : 'souls'} of ${listed(all.slice(1).map((w) => w.name))}`;
   return Object.freeze({
     key: `${SOUL_KEY}${souls.join('+')}`,
     id: souls.join('+'),
@@ -333,6 +366,7 @@ const SHORT = {
   toon: 'a huge stroke of paint',
   nod: 'a moon that sends them to sleep',
   book: 'THE END for whatever it leaves nearly beaten',
+  kingdom: 'a jet of dawn-fire that dazzles',
 };
 
 // "a", "a and b", "a, b and c".
@@ -490,6 +524,53 @@ export function meltPart(souls, key, i) {
   if (counts.some(Boolean)) souls.parts[key] = counts;
   else delete souls.parts[key];
   return true;
+}
+
+// ------------------------------------------------ trading with a friend
+
+// Every part someone has to spare, [[key, i, how many], ...], in the order of the
+// weapons and their parts: what they may put in a trade (trades.js).
+export function spareParts(souls) {
+  const out = [];
+  for (const w of SOULS) w.parts.forEach((_, i) => spareOf(souls, w.key, i) && out.push([w.key, i, spareOf(souls, w.key, i)]));
+  return out;
+}
+
+// Every part someone lacks of the weapons they still want parts of: [[key, i], ...].
+export function partsWanted(souls) {
+  const out = [];
+  for (const w of SOULS) if (wantsParts(souls, w.key)) partsOf(souls, w.key).forEach((n, i) => n || out.push([w.key, i]));
+  return out;
+}
+
+// A trade with a friend done (trades.js), souls is changed: what was given goes out
+// of them — only what is to spare, never the one a weapon still wants — and what was
+// got comes in (up to PART_MAX of each). Each list is [[key, i, how many], ...].
+// Returns what changed hands here: { gave, got } as lists like those, and fresh, the
+// parts got that they had none of ([[key, i], ...]).
+export function tradeParts(souls, give, get) {
+  const gave = [];
+  for (const [key, i, n] of give) {
+    const k = Math.min(n, spareOf(souls, key, i));
+    if (!(k > 0)) continue;
+    const counts = [...partsOf(souls, key)];
+    counts[i] -= k;
+    if (counts.some(Boolean)) souls.parts[key] = counts;
+    else delete souls.parts[key];
+    gave.push([key, i, k]);
+  }
+  const got = [];
+  const fresh = [];
+  for (const [key, i, n] of get) {
+    const counts = [...partsOf(souls, key)];
+    const k = Math.min(n, PART_MAX - (counts[i] ?? PART_MAX));
+    if (!(k > 0)) continue;
+    if (!counts[i] && wantsParts(souls, key)) fresh.push([key, i]);
+    counts[i] += k;
+    souls.parts[key] = counts;
+    got.push([key, i, k]);
+  }
+  return { gave, got, fresh };
 }
 
 // ---------------------------------------------------------------- the forge

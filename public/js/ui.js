@@ -47,12 +47,15 @@ import { drawKitchen, KITCHEN_H, KITCHEN_W, rubPoints, VESSEL } from './render/k
 import { Kitchen3D } from './render/kitchen3d.js';
 import { robotKitDialog } from './ui-robokit.js';
 import { duelCard, forgeChip, soulCards, soulChestLine, soulDuelIntro, soulDuelOver, soulForge, soulLines, soulPartShow, soulSays, soulStageSoon } from './ui-souls.js';
+import { tradeDone, tradeEnd, tradeNews } from './ui-trade.js';
+import { goldKeyShow, resultsShow, ticketShow } from './ui-prizes.js';
 import { stockDialog } from './ui-stocks.js';
 import { BY_HEART, workbookByKey, workbookProgress, WORKBOOKS } from './shared/study.js';
 import { BRUSHES, COLORS as DRAW_COLORS, decodePicture, GALLERY_MAX, isBoard, isFrame, MAX_POINTS, PICTURE_H, PICTURE_W } from './shared/drawing.js';
 import { paint } from './render/drawings.js';
-import { DEEDS, MONSTER_BOOK, monsterStats, NEXT_STAGE_SECONDS } from './shared/adventure.js';
+import { MONSTER_BOOK, monsterStats, NEXT_STAGE_SECONDS } from './shared/adventure.js';
 import { beatenOf, CHAPTERS, chapterOf, episodeOf, EPISODES, firstStage, introOf, stageName, ticketFits, ticketNeeded, ticketOf, ticketsHeld } from './shared/isle-story.js';
+import { STAR_WORDS, STARS, starsText } from './shared/ratings.js';
 import { COURAGE } from './nod/fight.js';
 import { questLocked, questTags } from './isle-quests-view.js';
 import { battleFound, battleStatus, battleTags } from './isle-battles-view.js';
@@ -306,7 +309,7 @@ const RANKING_WORLDS = [
 // someone is — the tag over them in the world, the ranking, the players, an
 // invitation, the friends on an island: it travels in their look (look.level).
 // ⭐N, with the level said aloud on a hover.
-const levelTag = (look) => (look?.level ? h('span', { class: 'tag-level', title: `Level ${look.level}` }, `⭐${look.level} `) : null);
+export const levelTag = (look) => (look?.level ? h('span', { class: 'tag-level', title: `Level ${look.level}` }, `⭐${look.level} `) : null);
 
 
 export class UI {
@@ -416,7 +419,7 @@ export class UI {
   }
 
   toast(icon, text, kind = '') {
-    // (What is won by a soul weapon's show waits till it has been seen: ui-souls.js.)
+    // (What is won by a show over everything waits till it has been seen: ui-souls.js.)
     if (this.soulScreen && !this.soulScreen.told && kind.includes('sticker')) {
       this.soulScreen.later.push([icon, text, kind]);
       return;
@@ -623,7 +626,8 @@ export class UI {
     fn?.();
   }
 
-  // (A soul weapon's show over everything is as good as one: ui-souls.js.)
+  // (A show over everything, a soul weapon's or a prize's, is as good as one:
+  // ui-souls.js, ui-prizes.js.)
   get modalOpen() {
     return !$('modal').hidden || Boolean(this.soulScreen);
   }
@@ -2021,23 +2025,10 @@ export class UI {
     );
   }
 
-  // The ticket to an episode of the isle's story (shared/isle-story.js), as a
-  // ticket: what it is called, where it lets you in, and its stub.
-  ticketCard(n) {
-    const ep = episodeOf(n);
-    return h(
-      'div',
-      { class: 'isle-ticket', role: 'img', 'aria-label': `${ep.ticket.name}: admit one to Episode ${n}, ${ep.title}` },
-      h('span', { class: 'emoji' }, ep.icon),
-      h('span', { class: 'what' }, h('b', {}, ep.ticket.name), h('span', { class: 'muted' }, `Episode ${n} · ${ep.title}`)),
-      h('span', { class: 'stub' }, 'ADMIT', h('b', {}, 'ONE')),
-    );
-  }
-
   // Your ticket to the next episode, just given (game.js islandWon, the first
-  // time you are there as an episode is told to its end): shown once its
-  // ending has played, as soon as no other window is open — and before the
-  // stage's results, which wait for it (stageResultsDialog).
+  // time you are there as an episode is told to its end): shown over the whole
+  // screen once its ending has played, as soon as no other window is open (ui-
+  // prizes.js) — and before the stage's results, which come after it.
   ticketDialog(tries = 0) {
     const g = this.game;
     const n = g?.ticketWon;
@@ -2047,26 +2038,7 @@ export class UI {
       return;
     }
     g.ticketWon = 0;
-    const ep = episodeOf(n);
-    this.openModal(
-      (root) => {
-        root.append(
-          h('h2', {}, `${ep.ticket.icon} You got the ${ep.ticket.name}!`),
-          this.ticketCard(n),
-          h('p', {}, `It lets you into Episode ${n}, ${ep.title} — and it is yours to keep, in your 🎒 backpack on the isle. Friends need one of their own to come along: they get it the way you did, by ${beatenOf(n - 1).ing} ${episodeOf(n - 1).villain} at the end of Episode ${n - 1}.`),
-          h('button', { class: 'big green', type: 'button', onclick: () => this.closeModal() }, `${ep.icon} Hooray!`),
-        );
-      },
-      {
-        narrow: true,
-        onClose: () => {
-          this.ticketOpen = false;
-          if (g.stageResults) setTimeout(() => this.game === g && g.stageResults && this.stageResultsDialog(), 0);
-        },
-      },
-    );
-    this.ticketOpen = true;
-    this.sound.play('sticker');
+    ticketShow(this, n, () => g.stageResults && setTimeout(() => this.game === g && g.stageResults && this.stageResultsDialog(), 0));
   }
 
   // Arriving on the isle: its episode's intro film the first time on this
@@ -2109,17 +2081,82 @@ export class UI {
   }
 
   // Straight after an episode's ending film, however soon it was skipped, and
-  // before the countdown to the next stage goes on: the ticket to the next
-  // episode, when it has just been given (ticketDialog), then the stage's
-  // results (stageResultsDialog), then its golden key quiz — not at the times
-  // they would have come had the film played to its end.
+  // before the countdown to the next stage goes on: how you liked the episode
+  // (rateDialog), then the ticket to the next episode, when it has just been
+  // given (ticketDialog), then the stage's results (stageResultsDialog), then
+  // its golden key quiz — not at the times they would have come had the film
+  // played to its end.
   afterEnding() {
     const g = this.game;
     if (!g) return;
     const now = performance.now();
     for (const offer of g.keyOffers) if (offer.gold) offer.at = Math.min(offer.at, now);
+    if (g.rateEpisode && this.keeper?.canRate) this.rateDialog();
+    else this.afterRating();
+  }
+
+  // What comes after rating the episode (or with nothing to rate).
+  afterRating() {
+    const g = this.game;
+    if (!g) return;
+    g.rateEpisode = null;
     if (g.ticketWon) this.ticketDialog();
     else if (g.stageResults) this.stageResultsDialog();
+    else this.keyOfferNews();
+  }
+
+  // An episode of the isle's story told to its end with you there (game.js
+  // islandWon): how did you like it? Tap from one star to five, then Send,
+  // and your stars go to the keeper, for the grown-ups (shared/ratings.js);
+  // or Not now. Either way, the ticket it gives and the stage's results come
+  // next (afterRating): they wait for it.
+  rateDialog() {
+    const g = this.game;
+    const rate = g?.rateEpisode;
+    if (!rate) return;
+    const ep = episodeOf(rate.episode);
+    let picked = 0;
+    const word = h('p', { class: 'rate-word', 'aria-live': 'polite' }, 'Tap the stars!');
+    const send = h('button', { class: 'big green rate-send', type: 'button', disabled: true }, '⭐ Send');
+    const stars = Array.from({ length: STARS }, (_, i) =>
+      h('button', { class: 'rate-star', type: 'button', 'aria-label': `${i + 1} ${i ? 'stars' : 'star'}: ${STAR_WORDS[i + 1]}`, 'aria-pressed': 'false', onclick: () => pick(i + 1) }, '★'),
+    );
+    const pick = (n) => {
+      picked = n;
+      for (const [i, star] of stars.entries()) {
+        star.classList.toggle('on', i < n);
+        star.setAttribute('aria-pressed', String(i === n - 1));
+      }
+      word.textContent = STAR_WORDS[n];
+      send.disabled = false;
+      this.sound.play('ui');
+    };
+    send.onclick = () => {
+      if (!picked) return;
+      const sent = this.keeper?.rate({ episode: ep.n, stars: picked, journey: rate.journey });
+      this.closeModal();
+      if (sent) this.toast('⭐', `Thank you! You gave Episode ${ep.n} ${starsText(picked)}`);
+    };
+    this.openModal(
+      (root) => {
+        root.append(
+          h('div', { class: 'chest-pic', 'aria-hidden': 'true' }, ep.icon),
+          h('h2', {}, `How did you like Episode ${ep.n}?`),
+          h('p', { class: 'muted' }, `${ep.title}: the end! Give it from one star to five.`),
+          h('div', { class: 'rate-stars', role: 'group', 'aria-label': 'Your stars' }, ...stars),
+          word,
+          h('div', { class: 'rate-buttons' }, send, h('button', { class: 'big rate-later', type: 'button', onclick: () => this.closeModal() }, 'Not now')),
+        );
+      },
+      {
+        narrow: true,
+        onClose: () => {
+          this.rateOpen = false;
+          setTimeout(() => this.game === g && this.afterRating(), 0);
+        },
+      },
+    );
+    this.rateOpen = true;
   }
 
   // One of Adventure Isle's films (made by scripts/films, a video in
@@ -2551,8 +2588,7 @@ export class UI {
             if (!level) continue;
             if (g.key === 'weapon') {
               // Any of the weapons you own can be the one in your hand; on
-              // the island, N (or the button by the bop button) flips
-              // through them too.
+              // the island, N flips through them too.
               const held = wornWeapon(gear);
               // A broken one waits for the shop to fix it.
               WEAPONS.slice(0, level).forEach((w, i) => {
@@ -2998,7 +3034,7 @@ export class UI {
           card('🎹', 'Pianos', ['Put down a piano or a grand piano from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Play). Tap the keys — or play on your keyboard, Z to M low and Q to I high — and friends nearby hear you! Pick a song and the next key to play glows, or make one of your own with ⏺ Record and hear it again with ▶ Play.']),
           card('📺', 'TVs', ['Put down a TV, a Retro TV or a Wall TV (on a wall) from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Watch). Flip through the channels with ◀ ▶ (or the arrow keys, or 1 to ' + CHANNELS.length + '): fish, a bunny, a rocket, your island\'s weather and a dance party! On 🪩 Dance Party you dance along until you flip away. When the grown-ups put a show on, every TV gets 📡 Live after those.']),
           card('📹', 'Broadcast Station', ['Put down a Broadcast Station (a TV camera on a tripod) from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Go live). Say yes to your camera and microphone, tap 🔴 Go live, and you\'re on every TV on every island, on the 📹 On Air channel! One at a time; close the window to stop.']),
-          card('👊', 'Monsters', ['Jump on a monster to pop it! Or walk right up to it and press ', h('kbd', {}, 'X'), ' or the 👊 button to swing: the swing sweeps round in front of you and bops every monster it passes, flashing it white. When one crouches, a red strip on the ground shows where it will pounce: step out of it (or jump over it), then bop it while it’s dizzy — every bop counts twice! And now and then a swing lands as a 💥 CRITICAL HIT, taking twice the hearts off everything it hits. With nothing in your hand — or the 🥊 King’s Punch Glove on — hold it down for a second and let go for a 👑 King Punch that bops everything in front of you, golden and far wider with the glove! A toy weapon from the 🛒 shop bops harder, and a sword or a bubble blaster reaches further. Press ', h('kbd', {}, 'N'), ' (or the weapon button by the 👊 button) to carry the next of the weapons you own. Weapons wear out as they bop: fix them in the 🛒 shop before they break. A big red Bruiser takes a few jumps and bumps hard, never jump on a prickly orange Spiky or a darting giant mosquito: bop them! And a giant spider scuttles quicker than you walk, so run — two jumps or four bops see it off.']),
+          card('👊', 'Monsters', ['Jump on a monster to pop it! Or walk right up to it and press ', h('kbd', {}, 'X'), ' or the 👊 button to swing: the swing sweeps round in front of you and bops every monster it passes, flashing it white. When one crouches, a red strip on the ground shows where it will pounce: step out of it (or jump over it), then bop it while it’s dizzy — every bop counts twice! And now and then a swing lands as a 💥 CRITICAL HIT, taking twice the hearts off everything it hits. With nothing in your hand — or the 🥊 King’s Punch Glove on — hold it down for a second and let go for a 👑 King Punch that bops everything in front of you, golden and far wider with the glove! A toy weapon from the 🛒 shop bops harder, and a sword or a bubble blaster reaches further. Pick the one in your hand in your 🎒 backpack, or press ', h('kbd', {}, 'N'), ' to carry the next of the weapons you own. Weapons wear out as they bop: fix them in the 🛒 shop before they break. A big red Bruiser takes a few jumps and bumps hard, never jump on a prickly orange Spiky or a darting giant mosquito: bop them! And a giant spider scuttles quicker than you walk, so run — two jumps or four bops see it off.']),
           card('🪙', 'Treasure', ['Every monster you pop drops something: 🪙 coins (a 💰 bag of them from the big ones), and now and then a ❤️ heart for HP back, a 🧪 HP potion or a jewel. Walk up to it and it flies to you. Friends who helped pop it get the same, whoever picks it up, and what is left lying comes to you by itself after a while. The tougher the monster, the more it drops!']),
           card('🧪', 'HP potions', ['A bump from a monster takes some of your HP, and it comes back by itself. In a fix? Buy a 🧪 potion at the 🛒 shop and drink it with the 🧪 button by your HP (or press ', h('kbd', {}, 'Y'), '): all your HP back at once, and up you get on your own if you were sitting dizzy!']),
           card('🗼', 'Tower defense islands', ['Make one with 🗼 Tower defense on. Monsters march along the road from their gate to the Star Stone. Stand by a wooden pad beside the road and tap 🗼 Build (or press ', h('kbd', {}, 'V'), ') for a tower that blows bubbles at them; build again to make it bigger. Every monster popped brings bricks. Ready? Tap 🌊 Start for the next wave!']),
@@ -3011,7 +3047,7 @@ export class UI {
           card('⌨️', 'Typing', ['Put down a Computer from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap ⌨️ Type). In ⌨️ Typing practice, copy a line of keys or words: the next key lights up on the keyboard, coloured by the finger that types it. In 🌧️ Word Rain, words fall from the sky: type one to pop it before it lands. Three that land end the game.']),
           card('📚', 'Studying', ['Put down a Study Desk from the toy box\'s 🛋️ Home tab and sit at it (press ', h('kbd', {}, 'Q'), ' beside it, or tap Sit): your workbooks open — adding, taking away, times tables, sharing and spelling. New facts are shown to you first, then you type the answers. Miss one and you see the answer and a way to work it out, and it comes back soon. Get a fact right in four studies and you know it by heart; the bar under each workbook fills up a little with every study. Press ', h('kbd', {}, 'Q'), ' (or tap Study) to open them again, and walk to get up.']),
           card('🔑', 'Key quizzes', ['On 🌟 Adventure Isle, each camp you help free gives you one quiz, at the level you pick: one question, one try, and the right answer is a 🔑 key to a treasure chest. Win a whole stage for one quiz for a 👑 golden key, which opens the golden chest. A quiz comes up by itself; if you shut it, the 🔑 button over the hotbar brings it back.']),
-          card('⚒️', 'Soul weapons', ['Seven weapons no shop sells, one for each episode of 🌟 Adventure Isle. Each lies in pieces in the 👑 golden chests of its episode: the first you open on each island has a part for you — any of them, so maybe one you have already (melt one to spare for 🪙 coins). Very rarely a 🧰 wooden chest has one too! With every part, put it together at the ⚒️ Soul Forge, in the isle’s 🎒 backpack or 🛒 shop. Then its soul wakes: beat it on your own, rolling (', h('kbd', {}, 'Shift'), ' or 💨) just as a blow lands and bopping back what it throws or what flashes, and the weapon is yours. It never wears out — and two of yours combine into one that is mightier still!']),
+          card('⚒️', 'Soul weapons', ['Eight weapons no shop sells, one for each episode of 🌟 Adventure Isle. Each lies in pieces in the 👑 golden chests of its episode: the first you open on each island has a part for you — any of them, so maybe one you have already (melt one to spare for 🪙 coins). Very rarely a 🧰 wooden chest has one too! With every part, put it together at the ⚒️ Soul Forge, in the isle’s 🎒 backpack or 🛒 shop. Then its soul wakes: beat it on your own, rolling (', h('kbd', {}, 'Shift'), ' or 💨) just as a blow lands and bopping back what it throws or what flashes, and the weapon is yours. It never wears out — and two of yours combine into one that is mightier still!']),
           card('🌟', 'The shared isle', ['The 🌟 Adventure Isle button goes straight to one island everybody conquers together — anyone can come, and the more of you there are, the sooner its bosses go pop. Its story has seven episodes, each with a film at its start and its end. In the first, 📖 The Star of Adventure Isle, King Grumble broke the lighthouse’s Star into twelve Star Shards and gave them to his captains to keep, and every stage is a chapter with a map of its own — Shipwreck Shore, the Whispering Woods, Frostpeak Pass, Candy Canyon, Sunscorch Dunes, Misty Marsh, the Crystal Caverns, Haunted Hollow, Ember Mountain, Cogwheel City, the Stormcloud Spires and his castle on Gloom Rock. Free the camps one after another along the way: each one freed opens the gate on to the next (there is no way round a gate: swim round one, and back you go), and at the end waits the chapter’s boss — one of King Grumble’s eleven captains, or at the very last the King himself — each with moves of its own: run out of the red rings, step aside when it charges, jump when it stomps! Pop it for a Star Shard — then 🏆 everyone’s results show what each of you did for the stage, and pay each of you coins and diamonds by how much you helped — and the next chapter is up, harder — after the fireworks everyone there goes on to it by themselves (or tap Go now). The higher stages fight back: flags slide down while monsters hold them, monsters ambush you half way up a flag, and things come down on the way between the camps. Pop King Grumble on its last stage and everyone there gets the 🎫 Rainbow Ticket, to keep — the only way into the second episode, 🌈 The Rainbow of Adventure Isle, which begins there and then: his big sister Queen Grizzle caught the rainbow in her great grey umbrella and hid its seven colours in the Rainbow Lands — the Tulip Fields, Maple Ridge, the Honeycomb Hills, Tangle Jungle, Bubble Lagoon, Moonbeam Moor and Violet Vale — each with a boss of its own, and every one you pop brings a colour back. Pop Queen Grizzle at its end and everyone there gets the 🧭 Wild Isle Compass, the only way into the third episode, 🏞️ The Wild Isle: an island far out to sea that is not made of bricks at all — real rocks, real trees, real waves and real animals — where Old Murk, the Fog Wolf, has stolen its five Sunstones and given them to the biggest creatures there: Driftwood Bay, Deepwood Forest, Thunder Falls, Snowcap Ridge, and Murk Fen, where he waits in his tower. Pop Old Murk and everyone there gets the 🪶 Magpie Feather, the only way into the fourth episode, 🔔 The Golden Bells, which is another kind of adventure altogether: no camps, no gates, no monsters at all. Jinx the Magpie has carried off the isle’s five Golden Bells and locked each in a cage on one of his Puzzle Isles — Bellbuoy Bay, Henhouse Hills, Topsy Gardens, Kite Cliffs and his own Magpie’s Nest — with a lock for each of his challenges there, to beat in any order you like: find the shinies he dropped (they glint!), climb to a golden key at the top of something tall, catch a cheeky monkey (it runs out of puff), lead lost chicks or sheep home, light every bonfire at once, sing back the Singing Stones’ tune, and at the very last, dazzle Jinx with his own beacons and catch him. Catch Jinx and everyone there gets the 🗺️ Toon Isle Map, the only way into the fifth episode, ☁️ Toon Isle: the biggest islands of all, drawn as a cartoon and hidden under Baron Bluster’s Cloud Blanket until somebody gets there — then the clouds roll back for everyone. His Storm Gang fights in battles, not camps: ambushes that shut you in a ring of thorns, wave after wave; beacons to keep alight while they storm them; Storm Nests to burst; Big Bads to hunt across the island (follow them when they run off to rest); and gangs roaming the paths. Win every battle to light each island’s Sky Lantern — Lollipop Bay, Toadstool Woods, Rumble Canyon, Snowball Peaks, and Thunder Top, where you zap the Baron down off his cloud with his own lightning rods. Pop Baron Bluster and everyone there gets the 🛏️ Cloud Pillow, the only way into the sixth episode, 🌙 The Land of Nod, which has no island in it at all, and not one block: every dream is a sky of little worlds of any shape, and each has a down of its own, so you can walk right round every one of them; step on a spring and it flings you to the next. The Night Mare has trampled five dreams into nightmares — Pillow Moons, Pumpkin Skies, the Music Box, Tick-Tock Skies and the Dark Side — and here it is not how strong your weapon is that counts: her frights guard themselves, and each has a way in. Roll (Shift, or 💨) just as a blow lands, bop back what is thrown or what flashes, jump and bop to slam down, trick them into things — then bop while they are dizzy, and once your five ★ are full, let a ✨ Brave Burst out (', h('kbd', {}, 'V'), ')! Every nightmare over lights a lamp round the dream’s night-light; light them all, and its golden spring flings you up to the boss. Calm the Night Mare and everyone there gets the 📕 Bedtime Storybook, the only way into the seventh episode, 📖 The Storybook: open it and you fall in, on to the page, where everything is flat — only left and right, and up and down — drawn as paper cut-outs, you too. Run, jump (hold it to go higher) and drop through planks; land on Count Inkblot’s foes to pop them (never on a prickly one: bop those), ride what floats and flies, bounce on springs, pick up ⭐ stars and light every 🔖 bookmark to keep everyone’s place, and at the end of each story land on its boss while it is weak — Hopscotch Meadow, Paper Boat Harbor, Once-upon Castle, Twinkle Sky and Inkwell Keep, where the Count himself waits. Only popping Count Inkblot on the very last stage starts the story over, on a new journey — but you can start a new game any time, from stage 1 or, with your ticket, straight from a later episode (🆕 New game in the island’s card, or from 🌟 Adventure Isle on the title), and the other games keep going, each at its own stage. It is an adventure on foot: its toy box stays shut, and you cannot fly on your own there. And it is a world of its own: the ⭐ XP and level you earn, the coins, treasures and gear you have there are the isle’s, apart from yours everywhere else — kept at the island keeper as yours is, and ranked on boards of their own.']),
           card('⛺', 'Tents', ['Stamp a huge Circus Tent or Camping Tent, or build one with tent cloth. Be in a tent at night for a camp out. No monster ever comes in!']),
           card('🍎', 'Treasures', ['Tap fruit, seashells, pearls and star pieces to put them in your basket. Plant fruit to grow a tree! And tap a giant clam in the sandy shallows: sometimes there is a pearl in there for you, sometimes nothing but bubbles.']),
@@ -3924,13 +3960,6 @@ export class UI {
       game.attack();
     };
     $('btn-attack').onpointerup = $('btn-attack').onpointerleave = $('btn-attack').onpointercancel = () => (this.input.bopHeld = false);
-    // The weapon button, by it: the next of your toy weapons into your hand.
-    $('btn-weapon').onmousedown = (e) => e.preventDefault();
-    $('btn-weapon').onclick = () => {
-      $('btn-weapon').blur();
-      this.sound.unlock();
-      game.cycleWeapon();
-    };
     // The potion button, like the ride button, never keeping the focus,
     // where Space (to jump) would press it again.
     $('btn-potion').onmousedown = (e) => e.preventDefault();
@@ -4101,6 +4130,10 @@ export class UI {
     on('soul-part', (e) => soulPartShow(this, e.detail));
     on('soul-says', (e) => soulSays(this, e.detail));
     on('duel', (e) => soulDuelOver(this, e.detail));
+    // Trading their parts with a friend (ui-trade.js): asked, in it, done, or over.
+    on('trade', () => tradeNews(this));
+    on('trade-done', (e) => tradeDone(this, e.detail));
+    on('trade-end', (e) => tradeEnd(this, e.detail));
     on('quiz', () => this.quizNews());
     on('next-stage', () => this.nextStageNews());
     on('tool', () => {
@@ -4168,6 +4201,7 @@ export class UI {
     this.bossSpeech = null;
     $('chatlog').replaceChildren();
     this.closeModal();
+    for (const el of $('invitations').querySelectorAll('.trade-ask')) el.remove();
   }
 
   // On the shared isle nobody builds and nobody flies on their own, so its
@@ -5078,7 +5112,7 @@ export class UI {
         // An island that stays just as it is (the CTB island) has no such toggle.
         if (!g.settings.owned) {
           root.append(
-            toggle(g.settings.build === 'everyone', '🧱 Friends can build', 'Turn off so only you can change the island.', (on) =>
+            toggle(g.settings.build === 'everyone', '🧱 Friends can build', 'Turn off so only you can change the island. Friends can still pick up treasures.', (on) =>
               g.send({ t: 'host', cmd: 'settings', settings: { build: on ? 'everyone' : 'host' } }),
             ),
           );
@@ -7721,56 +7755,24 @@ export class UI {
 
   // ------------------------------------------------ a stage's results
 
-  // A stage of the isle won: everyone who was there, most points first, with
-  // what each did for it (monsters popped, bops on the boss, seconds raising
-  // flags, friends helped up) and what it paid them (game.js islandWon,
-  // shared/adventure.js stageResults). Never over a film still playing, nor
-  // over the ticket an episode's ending gives: it waits for them. Closed, the
-  // golden key quiz waiting comes up.
+  // A stage of the isle won: its trophy, and everyone who was there, most
+  // points first, with what each did for it (monsters popped, bops on the
+  // boss, seconds raising flags, friends helped up) and what it paid them
+  // (game.js islandWon, shared/adventure.js stageResults), over the whole
+  // screen (ui-prizes.js). Never over a film still playing, nor over the stars
+  // for an episode just told to its end: it waits for them, and comes after
+  // the ticket it gives. Closed, the golden key quiz waiting comes up.
   stageResultsDialog() {
     const g = this.game;
     const res = g?.stageResults;
     if (!res) return;
-    if (!$('modal').hidden && ($('modal').classList.contains('film') || this.ticketOpen)) {
+    if (!$('modal').hidden && ($('modal').classList.contains('film') || this.rateOpen)) {
       clearTimeout(this.resultsWait);
       this.resultsWait = setTimeout(() => g === this.game && g.stageResults === res && this.stageResultsDialog(), 500);
       return;
     }
     g.stageResults = null;
-    // (Toon Isle's battles count their points another way: isle-battles.js.)
-    // (So does the Land of Nod: shared/nod/dream.js, by way of room.js.)
-    const battles = Boolean(g.adventure?.battles);
-    const nod = Boolean(g.nod);
-    // (And a story of the Storybook: shared/book/tale.js.)
-    const book = Boolean(g.book);
-    const deed = (icon, n, what) => (n ? h('span', { class: 'deed', title: what }, icon, ' ', String(n)) : null);
-    const row = (r) =>
-      h(
-        'li',
-        { class: `rank-row${r.id === g.pid ? ' you' : ''}${r.here ? '' : ' gone'}` },
-        h('span', { class: 'place', 'aria-label': `Number ${r.place}` }, MEDALS[r.place] ?? String(r.place)),
-        h(
-          'span',
-          { class: 'who' },
-          h('b', { lang: langOf(r.name) || undefined }, r.name, r.id === g.pid ? h('span', { class: 'muted' }, ' (you)') : r.here ? null : h('span', { class: 'muted' }, ' (left)')),
-          h('span', { class: 'deeds' }, deed('👾', r.pops, nod ? 'Points for frights popped' : 'Monsters popped'), deed('👑', r.boss, nod ? 'Points for hearts off the boss' : 'Bops on the boss'), deed('🚩', r.flag ? `${r.flag}s` : 0, 'Seconds raising flags'), deed('🤝', r.helps, 'Friends helped up'), book ? deed('✨', r.play, 'Points for bookmarks got to, stars picked up and the boss popped') : nod ? deed('✨', r.play, 'Points for nightmares over, winks found and things bopped right back') : battles ? deed('⚔️', r.play, 'Points for battles won') : deed('🧩', r.play, 'Points at Jinx’s challenges'), r.score ? null : h('span', { class: 'muted' }, 'Came to cheer!')),
-        ),
-        h('span', { class: 'score' }, `⭐ ${r.score.toLocaleString()}`),
-        h('span', { class: 'prize' }, r.here ? [`🪙 ${r.coins}`, r.gems ? ` 💎 ${r.gems}` : ''] : ''),
-      );
-    const you = res.mine;
-    this.openModal(
-      (root) => {
-        root.append(
-          h('div', { class: 'dialog-head' }, h('h2', {}, '🏆 ', res.name ? `${res.name} won!` : 'Stage won!')),
-          you ? h('p', { class: 'results-you' }, you.place === 1 && res.rows.length > 1 ? '🏅 You helped the most! ' : 'Thank you for helping! ', `You got 🪙 ${you.coins} coins${you.gems ? ` and 💎 ${you.gems} diamond${you.gems > 1 ? 's' : ''}` : ''}.`) : null,
-          h('ol', { class: 'ranking results' }, res.rows.map(row)),
-          h('p', { class: 'muted' }, book ? `Points: 👾 a foe popped ${DEEDS.pops}, 👑 a heart off the boss ${5 * DEEDS.boss}, 🤝 a friend helped up ${DEEDS.helps}, ✨ getting to a bookmark first ${10 * DEEDS.play}, a star picked up ${DEEDS.play}, being there as the boss goes pop ${20 * DEEDS.play}. The more points, the more coins; a 💎 for everyone who helped, and one more for whoever helped the most.` : nod ? `Points: 👾 a fright popped ${3 * DEEDS.pops} (one with no guard ${DEEDS.pops}), 👑 a heart off the boss ${5 * DEEDS.boss}, 🤝 a friend helped up ${DEEDS.helps}, ✨ being there as a nightmare is over, a wink found, something bopped right back. The more points, the more coins; a 💎 for everyone who helped, and one more for whoever helped the most.` : battles ? `Points: 👾 a monster popped ${DEEDS.pops}, 👑 a bop on Baron Bluster ${DEEDS.boss}, 🔥 a second lighting a beacon or charging a lightning rod ${DEEDS.flag}, 🤝 a friend helped up ${DEEDS.helps}, ⚔️ being there as a battle is won. The more points, the more coins; a 💎 for everyone who helped, and one more for whoever helped the most.` : res.rows.some((r) => r.play) ? 'Points: 🧩 for each thing done at Jinx’s challenges — a shiny found, a key reached, a catch, an animal home, a bonfire lit, a note sung. The more points, the more coins; a 💎 for everyone who helped, and one more for whoever helped the most.' : `Points: 👾 a monster popped ${DEEDS.pops}, 👑 a bop on the boss ${DEEDS.boss}, 🚩 a second raising a flag ${DEEDS.flag}, 🤝 a friend helped up ${DEEDS.helps}. The more points, the more coins; a 💎 for everyone who helped, and one more for whoever helped the most.`),
-          h('button', { class: 'big green', type: 'button', onclick: () => this.closeModal() }, 'Done'),
-        );
-      },
-      { onClose: () => setTimeout(() => this.keyOfferNews(), 0) },
-    );
+    resultsShow(this, res, () => setTimeout(() => this.keyOfferNews(), 0));
   }
 
   // ------------------------------------------------ on to the next stage
@@ -8709,7 +8711,7 @@ export class UI {
   }
 
   // A key quiz answered: its key, or not this time; and the next key quiz
-  // if another is waiting.
+  // if another is waiting. (A golden key is shown over the whole screen.)
   keyQuizResult(q) {
     const g = this.game;
     const els = this.quizEls;
@@ -8721,10 +8723,16 @@ export class UI {
       els.box.replaceChildren(h('div', { class: 'quiz-result' }, '🔒 No key this time'), h('p', { class: 'quiz-credit' }, gold ? 'Not quite! Win another stage for another golden key quiz.' : `Not quite! ${this.keyWords().again} for another try.`), more, done);
       return;
     }
-    const n = gold ? g.profile.data.gkeys : g.profile.data.keys;
+    // A golden key: over the whole screen (ui-prizes.js).
+    if (gold) {
+      this.closeModal();
+      goldKeyShow(this, { have: g.profile.data.gkeys, next: next ? () => this.keyQuizDialog() : null, nextGold: Boolean(next?.gold) });
+      return;
+    }
+    const n = g.profile.data.keys;
     els.box.replaceChildren(
-      h('div', { class: 'quiz-result perfect' }, gold ? '👑 You earned a golden key!' : '🔑 You earned a key!'),
-      h('p', { class: 'quiz-credit' }, `Right! You have ${gold ? '👑' : '🔑'} ${n} ${gold ? 'golden ' : ''}${n === 1 ? 'key' : 'keys'} now. ${gold ? 'Find the golden chest' : 'Find a treasure chest'} ${g.nod ? 'in the dream' : 'on the isle'} and open it!`),
+      h('div', { class: 'quiz-result perfect' }, '🔑 You earned a key!'),
+      h('p', { class: 'quiz-credit' }, `Right! You have 🔑 ${n} ${n === 1 ? 'key' : 'keys'} now. Find a treasure chest ${g.nod ? 'in the dream' : 'on the isle'} and open it!`),
       more,
       done,
     );
@@ -8999,8 +9007,9 @@ export class UI {
 
   // Name tags and speech bubbles follow everyone around; the maps keep up.
   // The bop button, on touch screens while a monster is about, showing the
-  // toy weapon in your hand (or a fist) — and beside it, with two or more
-  // weapons to carry, the button that flips through them.
+  // toy weapon in your hand (or a fist). Another weapon goes into your hand
+  // from the 🎒 backpack (or N), not a button of its own: one by the touch
+  // buttons only got in the way.
   attackButton() {
     const g = this.game;
     const me = g.me?.body;
@@ -9025,10 +9034,6 @@ export class UI {
     }
     const icon = wornWeapon(this.profile.data.gear)?.icon ?? '👊';
     if (el.textContent !== icon) el.textContent = icon;
-    const swap = $('btn-weapon');
-    const weapons = this.profile.weapons.length >= 2;
-    if (swap.hidden === weapons) swap.hidden = !weapons;
-    if (weapons && swap.textContent !== icon) swap.textContent = icon;
   }
 
   frame(dt) {

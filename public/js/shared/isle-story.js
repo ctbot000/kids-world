@@ -234,6 +234,24 @@ export const EPISODES = [
     again: (journey) =>
       `Journey ${journey}! Count Inkblot oozed back out of his inkwell and blotted out every Happy Ending in the Storybook all over again — and this time his foes know their way about the pages.`,
   },
+  {
+    n: 8,
+    key: 'kingdom',
+    icon: '🏛️',
+    title: 'The Lost Kingdom',
+    villain: 'Gloomwing',
+    // Drawn as a land in an adventure of today is (render/vista/, on three.js's
+    // WebGPU renderer): real light and shadow, real stone, water and sky. Its
+    // creatures are as real as the Wild Isle's (real: its camps' own animals,
+    // no toy critters, no Queen Mosquito).
+    real: true,
+    vista: true,
+    token: { one: 'Heartstone', many: 'Heartstones', icon: '💠' },
+    ticket: { icon: '🔭', name: 'Explorer’s Spyglass' },
+    films: { intro: 'intro8', ending: 'ending8', endingMs: 56000 },
+    again: (journey) =>
+      `Journey ${journey}! Gloomwing came winging back out of the storm clouds over Gloomspire, darker and grumpier than ever, snatched the Heartstones all over again and gave them back to his beasts — and the Lost Kingdom has turned itself about, so the way goes round the other side.`,
+  },
 ];
 
 // Each chapter: its key (which map, isle-maps.js), icon and name, the kind
@@ -1195,6 +1213,122 @@ export const CHAPTERS = [
     intro:
       'At the very back of the book, where the last story ought to be, there is only ink: Inkwell Keep, Count Inkblot’s own home, where every foe he has is out at once, and quicker than ever. Through the blotted pages, the forest of quills, over the ink falls and up to the keep — and there, the Count himself, in his top hat. Land on his hat whenever he comes down to catch his breath; and when the ink comes up over the floor, get up on a plank, quick!',
     won: 'Count Inkblot goes pop with an enormous SPLOSH — and every drop of him runs back into his inkwell, where ink belongs, and writes, in the neatest letters anybody ever saw: THE END. All five Happy Endings are back, and the Storybook closes itself with a happy sigh.',
+  },
+  // ------------------------------------------------ Episode 8: The Lost Kingdom
+  {
+    key: 'verdant',
+    episode: 8,
+    level: 17,
+    icon: '🌿',
+    name: 'The Verdant Ruins',
+    theme: 'lostverdant',
+    weather: ['clear', 'clear', 'cloudy'],
+    camps: ['Mossy Steps', 'Vine Bridge', 'The Fallen Giant'],
+    lair: 'Temple of Leaves',
+    boss: 'shadowpaw',
+    guards: ['boar', 'fox'],
+    champions: ['boar', 'wolf'],
+    hazard: 'nut',
+    intro:
+      'As the Storybook closed on THE END, something slid out of its back cover: an old brass spyglass, and a map of a kingdom that is in no story at all. Look through the spyglass, and there it is, far across the sea — the Lost Kingdom of Eldermere, its towers grown over by jungle and its valleys deep in shadow. Long ago five Heartstones shone in its five great halls and kept the whole kingdom bright. Then Gloomwing, a dragon who cannot bear sunshine, stole every one, gave each to a great beast to guard, and the kingdom fell fast asleep in the gloom. Nothing here is a toy: its stone is real stone, its water real water, its light real light — so look about you! The first Heartstone is in the Temple of Leaves, where Shadowpaw, a jaguar as black as night, prowls the ruins. Free the camps on the way up — and mind the nuts dropping out of the treetops!',
+    freed: [
+      'The Mossy Steps are free! The vines across the old stairs shrivel and fall away.',
+      'The Vine Bridge is free! The fallen stones that blocked the way up are rolled aside.',
+      'The Fallen Giant is free! The thorns before the Temple of Leaves wither away — Shadowpaw is waiting inside!',
+    ],
+    won: 'Pop! The gloom puffed out of Shadowpaw’s whiskers, and the great black cat stretched, yawned, and padded off into the jungle as gentle as a kitten — leaving the first Heartstone glowing on the temple’s altar. All round the ruins, the jungle flowers open in the sun.',
+  },
+  {
+    key: 'glimmer',
+    episode: 8,
+    level: 18,
+    icon: '🐚',
+    name: 'Glimmer Lagoon',
+    theme: 'lostlagoon',
+    weather: ['clear', 'clear', 'cloudy'],
+    camps: ['Coral Shallows', 'The Sea Arch', 'Pearl Steps'],
+    lair: 'The Drowned Shrine',
+    boss: 'coralclaw',
+    guards: ['snapper', 'fox'],
+    champions: ['boar', 'wolf'],
+    hazard: 'coconut',
+    intro:
+      'Down the far side of the jungle the land opens out on a lagoon so clear you can count the shells on the bottom: Glimmer Lagoon, where the kings of Eldermere came to swim on summer days. But its old shrine stands half under the water now, and Coralclaw — a crab so old that coral grows all over her shell — has dragged the second Heartstone down into it. Wade the shallows, climb the sea arch, take the Pearl Steps, and get it back!',
+    freed: [
+      'The Coral Shallows are free! The driftwood piled across the sand floats away on the tide.',
+      'The Sea Arch is free! The rocks that fell under the arch are rolled aside.',
+      'Pearl Steps are free! The brambles before the Drowned Shrine wither away — Coralclaw is waiting inside!',
+    ],
+    won: 'Pop! The gloom bubbled up out of Coralclaw’s shell, and she sidled happily back into the lagoon, waving both claws — leaving the second Heartstone shining on the shrine steps. The whole lagoon sparkles in the sun.',
+  },
+  {
+    key: 'ashen',
+    episode: 8,
+    level: 19,
+    icon: '🌋',
+    name: 'Ashfall Canyon',
+    theme: 'lostcanyon',
+    weather: ['clear', 'cloudy'],
+    camps: ['Red Rock Pass', 'The Old Forge', 'Cinder Bridge'],
+    lair: 'The Ember Throne',
+    boss: 'embermane',
+    guards: ['boar', 'wolf'],
+    champions: ['boar', 'wolf'],
+    hazard: 'lava',
+    intro:
+      'Two Heartstones glow in your pack, and the way leads on into Ashfall Canyon, where the kingdom’s smiths once worked their forges with fire straight out of the mountain. The forges have gone cold, but the mountain has not: lava glows down there in the cracks, and blobs of it come spitting out of the vents. On the Ember Throne at the head of the canyon lies Embermane, a lion whose mane burns like a bonfire, with the third Heartstone between his paws.',
+    freed: [
+      'Red Rock Pass is free! The logs piled across the pass roll away down the slope.',
+      'The Old Forge is free! The fallen rocks across the way are cleared.',
+      'Cinder Bridge is free! The thorns before the Ember Throne crackle away to ash — Embermane is waiting!',
+    ],
+    won: 'Pop! Embermane’s fiery mane fluffed out into a perfectly ordinary golden one, and he rolled over in the warm ash like a sleepy cat — leaving the third Heartstone burning bright on his throne. Down in the canyon, the old forges light up one by one.',
+  },
+  {
+    key: 'glacier',
+    episode: 8,
+    level: 20,
+    icon: '🏔️',
+    name: 'Frostspire Peaks',
+    theme: 'lostpeaks',
+    weather: ['clear', 'cloudy', 'snow'],
+    camps: ['Pine Gate', 'Frozen Falls', 'Windy Ledge'],
+    lair: 'The Hall of Ice',
+    boss: 'frostantler',
+    guards: ['wolf', 'fox'],
+    champions: ['boar', 'wolf'],
+    hazard: 'rock',
+    intro:
+      'Up out of the canyon the path climbs into the clouds, past frozen waterfalls, to the white peaks of Frostspire, where the kingdom’s watchmen once kept the beacons lit. Up here the wind howls, rocks come tumbling down the slopes, and in the Hall of Ice at the very top stands Frostantler, a great white stag whose antlers are made of ice — with the fourth Heartstone hanging in them like a lantern.',
+    freed: [
+      'Pine Gate is free! The fallen trunks across the way are rolled aside.',
+      'Frozen Falls is free! The rocks piled across the ice are cleared away.',
+      'Windy Ledge is free! The thorns before the Hall of Ice shiver away — Frostantler is waiting inside!',
+    ],
+    won: 'Pop! Frostantler shook the gloom off his antlers like snow off a branch, and the ice on them melted into sparkling drops — and the fourth Heartstone dropped, glowing, into the snow. Far off on the last peak of all, black against the sky, the towers of Gloomspire wait.',
+  },
+  {
+    key: 'citadel',
+    episode: 8,
+    level: 21,
+    icon: '🏰',
+    name: 'Gloomspire Citadel',
+    theme: 'lostcitadel',
+    weather: ['clear', 'cloudy', 'cloudy'],
+    camps: ['The Old Bridge', 'Courtyard of Bells', 'The Long Stair'],
+    lair: 'Gloomspire',
+    boss: 'gloomwing',
+    guards: ['wolf', 'boar'],
+    champions: ['boar', 'wolf'],
+    hazard: 'bolt',
+    intro:
+      'Here it is at last: Gloomspire Citadel, the kingdom’s own castle, high on its crag above the clouds — and Gloomwing’s home now. Storm clouds roll round its towers, lightning cracks over its walls, and every beast the dragon has left is waiting in its courtyards. Cross the old bridge, ring through the Courtyard of Bells, climb the Long Stair — and on the very top, face Gloomwing himself and win back the last Heartstone!',
+    freed: [
+      'The Old Bridge is free! The fallen stones across it tumble away into the clouds.',
+      'The Courtyard of Bells is free! Every bell in it rings — and the rubble across the way is cleared.',
+      'The Long Stair is free! The thorns at the top wither away — Gloomwing is waiting on Gloomspire!',
+    ],
+    won: 'Gloomwing does not go pop — he goes POOF, in a great cloud of grey, and out of it tumbles a little dragon no bigger than a pony, blinking in the sun. It was the gloom all along: it had puffed him up and made him grumpy, and now it is gone he cannot stop sneezing. All five Heartstones rise up out of your pack and fly to the five great halls, and the Lost Kingdom of Eldermere wakes up at last — its fountains splashing, its flags flying, its bells ringing from end to end.',
   },
 ];
 

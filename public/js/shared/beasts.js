@@ -210,6 +210,28 @@ export const BEASTS = {
       { move: 'hurl', from: 1, windup: 800, what: 'coin', count: 2, scatter: 2, reach: 1.8, ms: 1000, far: 14, bumps: 1 },
     ],
   },
+  // A fake wooden chest found out (treasure.js): the treasure chest it was, a
+  // smaller fight than a Golden Mimic, that only leaps.
+  woodmimic: {
+    icon: '🧰',
+    name: 'Wooden Mimic',
+    tier: 1,
+    fake: true,
+    body: { radius: 0.5, height: 0.8 },
+    hearts: 12,
+    bump: 2,
+    land: 3,
+    stagger: 0.7,
+    shut: true,
+    notice: 4.5,
+    move: { walk: 1.8, run: 4.6, jump: 8 },
+    cross: { walk: 1.8, run: 6.2, jump: 8 },
+    march: 2.5,
+    marchHearts: 2,
+    coins: 15,
+    gap: [3200, 2600, 2000],
+    moves: [{ move: 'leap', from: 0, windup: 500, reach: 2.4, jump: 9, near: 2.5, far: 8, bumps: 2, daze: 900 }],
+  },
   oak: {
     icon: '🌳',
     name: 'Grumble Oak',
@@ -325,13 +347,18 @@ export const BEASTS = {
 };
 
 export const isBeast = (kind) => Object.hasOwn(BEASTS, kind);
-// (The Wild Isle's own, wild, never come out anywhere else, nor a Golden
-// Mimic anywhere but out of a fake golden chest.)
+// (The Wild Isle's own, wild, never come out anywhere else, nor a Golden or
+// Wooden Mimic anywhere but out of a fake chest.)
 export const beastsOfTier = (tier) => Object.keys(BEASTS).filter((kind) => BEASTS[kind].tier === tier && !BEASTS[kind].wild && !BEASTS[kind].fake);
-// The Golden Mimic's kind, and whether a kind is shut up as a treasure chest
-// until it is found out (a Mimic, or a Golden Mimic).
+// The kinds out of fake treasure chests (treasure.js): a Golden Mimic out of
+// a golden one, a Wooden Mimic out of a wooden one. Whether a kind is one, and
+// whether it is shut up as a treasure chest until it is found out (those, or a
+// camp's Mimic).
 export const GOLD_MIMIC = 'goldmimic';
-export const isMimic = (kind) => kind === 'mimic' || kind === GOLD_MIMIC;
+export const WOOD_MIMIC = 'woodmimic';
+export const mimicOf = (gold) => (gold ? GOLD_MIMIC : WOOD_MIMIC);
+export const isFakeMimic = (kind) => kind === GOLD_MIMIC || kind === WOOD_MIMIC;
+export const isMimic = (kind) => kind === 'mimic' || isFakeMimic(kind);
 // How much harder than usual a blow of this (a shop.js key, or 'fire') lands on
 // one of these.
 export const weakTo = (kind, what) => (what && BEASTS[kind]?.weak?.includes(what) ? 2 : 1);

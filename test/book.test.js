@@ -14,6 +14,8 @@ import { BACK_MS, Tale } from '../public/js/shared/book/tale.js';
 import { buildIsle } from '../public/js/shared/isle-maps.js';
 import { chapterOf, CHAPTERS, EPISODES, firstStage, stagesOf } from '../public/js/shared/isle-story.js';
 import { CHESTS_OUT } from '../public/js/shared/nod/chests.js';
+import { BOOK_FAKE_NEAR, BOOK_MIMIC, BOOK_WOOD_MIMIC, MIMIC_HEARTS, MIMIC_HIT_MS, MIMIC_LONELY_MS, mimicAt, mimicBox, newMimic, packMimic, readMimic, WOOD_MIMIC_HEARTS } from '../public/js/shared/book/mimic.js';
+import { JEWELS } from '../public/js/shared/loot.js';
 import { Rng } from '../public/js/shared/rng.js';
 import { CHEST_AGAIN_MS, CHEST_OPEN_MS } from '../public/js/shared/treasure.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
@@ -373,10 +375,13 @@ test('a story’s treasure chests: five out at once, one golden, opened from bes
   const { tale } = room.adventure;
   const a = join(room);
   const rows = a.last('welcome').adventure.book.chests;
-  assert.equal(rows.length, CHESTS_OUT);
-  assert.deepEqual(rows.filter((r) => r[1] === 1).length, 1, 'one golden');
+  // (And a fake golden one and a fake wooden one, over and above them: below.)
+  const real = (list) => list.filter(([k]) => !tale.chests.fakeAt(k));
+  assert.equal(rows.length, CHESTS_OUT + 2);
+  assert.equal(real(rows).length, CHESTS_OUT);
+  assert.deepEqual(real(rows).filter((r) => r[1] === 1).length, 1, 'one golden');
   assert.ok(rows.every(([i, , open]) => tale.level.chests[i] && open === 0));
-  const [i] = rows.find((r) => r[1] === 1);
+  const [i] = real(rows).find((r) => r[1] === 1);
   const spot = tale.level.chests[i];
   room.receive(a, { t: 'book', op: 'chest', i });
   assert.equal(a.fx('chest').length, 0, 'too far off');
@@ -391,17 +396,166 @@ test('a story’s treasure chests: five out at once, one golden, opened from bes
   assert.deepEqual(a.all('soul').map((m) => [m.op, m.w, m.i]), [['part', 'book', 5]]);
   // Gone a while after it was opened, and another turns up later on.
   stay(room, time, a, spot.x + 0.6, spot.y, CHEST_OPEN_MS + 300);
-  assert.ok(a.fx('chests').some((m) => m.c.length === CHESTS_OUT - 1 && !m.c.some(([k]) => k === i)), 'the opened one gone');
+  assert.ok(a.fx('chests').some((m) => real(m.c).length === CHESTS_OUT - 1 && !m.c.some(([k]) => k === i)), 'the opened one gone');
   stay(room, time, a, spot.x + 0.6, spot.y, CHEST_AGAIN_MS[1] + 500);
   const now = a.fx('chests').at(-1).c;
-  assert.equal(now.length, CHESTS_OUT);
-  assert.equal(now.filter((r) => r[1] === 1).length, 1, 'a golden one again');
+  assert.equal(real(now).length, CHESTS_OUT);
+  assert.equal(real(now).filter((r) => r[1] === 1).length, 1, 'a golden one again');
   // And still to be had once the story is won.
   room.adventure.won = true;
-  const [j] = now.find(([k]) => k !== i);
+  const [j] = real(now).find(([k]) => k !== i);
   stay(room, time, a, tale.level.chests[j].x, tale.level.chests[j].y, 100);
   room.receive(a, { t: 'book', op: 'chest', i: j });
   assert.equal(a.fx('chest').at(-1).i, j);
+});
+
+test('a fake golden chest in a story: golden on the wire like the real one, a Golden Mimic for whoever comes up to it, three hits to pop, and the key kept', () => {
+  const time = { t: 1_000_000 };
+  const room = bookRoom(FIRST, time);
+  const { tale } = room.adventure;
+  const a = join(room);
+  const b = join(room, 'Keen Owl');
+  const rows = a.last('welcome').adventure.book.chests;
+  const fake = tale.chests.list.find((c) => c.fake && c.gold);
+  assert.ok(fake, 'one among them');
+  assert.deepEqual(rows.find(([k]) => k === fake.i), [fake.i, 1, 0], 'golden on the wire, as the real one');
+  assert.equal(rows.filter((r) => r[1] === 1).length, 2);
+  const spot = tale.level.chests[fake.i];
+  // A way off: a chest still. Up to it: a Golden Mimic where it stood.
+  stay(room, time, a, spot.x - BOOK_FAKE_NEAR - 1, spot.y, 300);
+  assert.equal(a.fx('mimic').length, 0);
+  stay(room, time, a, spot.x - BOOK_FAKE_NEAR + 0.4, spot.y, 100);
+  const [woke] = a.fx('mimic');
+  assert.equal(woke.i, fake.i);
+  assert.equal(woke.pid, a.pid);
+  const m = readMimic(woke.m);
+  assert.equal(m.hearts, MIMIC_HEARTS);
+  const first = mimicAt(m, m.born, tale.fast);
+  assert.ok(Math.abs(first.x - spot.x) < 0.2 && first.y === spot.y, `starting where the chest was: ${first.x} against ${spot.x}`);
+  const gone = a.inbox.findIndex((x) => x.t === 'bx' && x.k === 'chests' && !x.c.some(([k]) => k === fake.i));
+  assert.ok(gone > a.inbox.indexOf(woke), 'the chest gone after it');
+  assert.ok(!tale.chests.list.some((c) => c.fake && c.gold));
+  // Hopping its ledge, never off it nor into anything.
+  for (let t = m.born; t < m.born + 20000; t += 37) {
+    const p = mimicAt(m, t, tale.fast);
+    assert.ok(p.x >= m.x0 - 1e-6 && p.x <= m.x1 + 1e-6 && p.y >= spot.y - 1e-6, `${t}: ${p.x}, ${p.y}`);
+    const box = mimicBox(m, p);
+    for (let i = Math.floor(box.x - box.w / 2); i <= Math.floor(box.x + box.w / 2 - 1e-6); i++) assert.ok(!tale.level.solid(i, Math.floor(p.y + 0.5)), `${t}: into column ${i}`);
+  }
+  // Three hits (and a hit too soon after another does not count); b helped.
+  const hit = (c, how = 'bop', wait = MIMIC_HIT_MS + 100) => {
+    time.t += wait;
+    room.tick();
+    const p = mimicAt(m, tale.clock, tale.fast);
+    room.players.get(c.pid).s = [p.x, p.y + 0.4, 0, 0, 0, 0];
+    room.receive(c, { t: 'book', op: 'mimic', id: m.id, how, at: Math.round(tale.clock) });
+  };
+  hit(b, 'stomp');
+  assert.deepEqual(a.fx('mhit').map((x) => [x.hearts, x.pid, x.how]), [[MIMIC_HEARTS - 1, b.pid, 'stomp']]);
+  hit(a, 'bop', 50);
+  assert.equal(a.fx('mhit').length, 1, 'not so soon after');
+  hit(a);
+  hit(a);
+  const [pop] = a.fx('mpop');
+  assert.equal(pop.id, m.id);
+  assert.deepEqual(pop.to.sort(), [a.pid, b.pid].sort(), 'for everyone who helped');
+  const coins = pop.got.filter((d) => d.k === 'coin' || d.k === 'bag').reduce((n, d) => n + d.n, 0);
+  assert.equal(coins, 30);
+  assert.equal(pop.got.filter((d) => JEWELS.includes(d.k) && d.k !== 'diamond').length, 2, 'two jewels');
+  assert.equal(pop.got.filter((d) => d.k === 'diamond').length, 1, 'and a diamond');
+  assert.equal(tale.mimics.size, 0, 'gone for good');
+  // Another fake a while after, somewhere else; a key tried in it wakes it,
+  // and nothing is opened, so no key spent.
+  stay(room, time, a, 3, 5, CHEST_AGAIN_MS[1] + 500);
+  const next = tale.chests.list.find((c) => c.fake && c.gold);
+  assert.ok(next, 'another');
+  const at = tale.level.chests[next.i];
+  room.players.get(a.pid).s = [at.x - BOOK_FAKE_NEAR - 0.6, at.y, 0, 0, 0, 0];
+  room.receive(a, { t: 'book', op: 'chest', i: next.i });
+  assert.equal(a.fx('mimic').at(-1).i, next.i);
+  assert.equal(a.fx('chest').length, 0, 'no chest opened');
+  // Left alone a long while, off it goes; with the story won, a fake still
+  // shut goes too, and no more come.
+  stay(room, time, a, 3, 5, MIMIC_LONELY_MS + 1000);
+  assert.ok(a.fx('mgone').some((x) => x.id === a.fx('mimic').at(-1).m[0]));
+  assert.equal(tale.mimics.size, 0);
+  stay(room, time, a, 3, 5, CHEST_AGAIN_MS[1] + 500);
+  const last = tale.chests.list.find((c) => c.fake);
+  assert.ok(last);
+  tale.won = true;
+  stay(room, time, a, 3, 5, 200);
+  assert.ok(a.fx('mgone').some((x) => x.id === undefined && x.x === tale.level.chests[last.i].x));
+  assert.ok(!tale.chests.list.some((c) => c.fake));
+  stay(room, time, a, 3, 5, CHEST_AGAIN_MS[1] * 2);
+  assert.ok(!tale.chests.list.some((c) => c.fake), 'none after');
+});
+
+test('a fake wooden chest in a story: wooden on the wire, a Wooden Mimic for whoever comes up to it, two hits to pop, and the key kept', () => {
+  const time = { t: 1_000_000 };
+  const room = bookRoom(FIRST, time);
+  const { tale } = room.adventure;
+  const a = join(room);
+  const rows = a.last('welcome').adventure.book.chests;
+  const fake = tale.chests.list.find((c) => c.fake && !c.gold);
+  assert.ok(fake, 'one among them');
+  assert.deepEqual(rows.find(([k]) => k === fake.i), [fake.i, 0, 0], 'wooden on the wire, as any wooden one');
+  const spot = tale.level.chests[fake.i];
+  stay(room, time, a, spot.x - BOOK_FAKE_NEAR + 0.4, spot.y, 100);
+  const [woke] = a.fx('mimic');
+  assert.equal(woke.i, fake.i);
+  const m = readMimic(woke.m);
+  assert.equal(m.kind, BOOK_WOOD_MIMIC, 'a Wooden Mimic on the wire');
+  assert.equal(m.hearts, WOOD_MIMIC_HEARTS);
+  assert.ok(WOOD_MIMIC_HEARTS < MIMIC_HEARTS);
+  assert.equal(readMimic(woke.m.slice(0, 9)).kind, BOOK_MIMIC, 'an older island’s Mimic, golden as before');
+  assert.deepEqual(readMimic(packMimic(m)), m);
+  assert.ok(tale.chests.list.some((c) => c.fake && c.gold), 'the fake golden one still shut');
+  // Two hits.
+  const hit = () => {
+    time.t += MIMIC_HIT_MS + 100;
+    room.tick();
+    const p = mimicAt(m, tale.clock, tale.fast);
+    room.players.get(a.pid).s = [p.x, p.y + 0.4, 0, 0, 0, 0];
+    room.receive(a, { t: 'book', op: 'mimic', id: m.id, how: 'bop', at: Math.round(tale.clock) });
+  };
+  hit();
+  assert.deepEqual(a.fx('mhit').map((x) => x.hearts), [WOOD_MIMIC_HEARTS - 1]);
+  hit();
+  const [pop] = a.fx('mpop');
+  assert.ok(pop?.id === m.id && pop.kind === BOOK_WOOD_MIMIC, 'popped, as a Wooden Mimic');
+  assert.equal(pop.got.filter((d) => d.k === 'coin' || d.k === 'bag').reduce((n, d) => n + d.n, 0), 15);
+  assert.equal(pop.got.filter((d) => JEWELS.includes(d.k) && d.k !== 'diamond').length, 1, 'a jewel');
+  assert.equal(pop.got.filter((d) => d.k === 'diamond').length, 0, 'and no diamond');
+  // Another a while after; a key tried in it wakes it, and is kept.
+  stay(room, time, a, 3, 5, CHEST_AGAIN_MS[1] + 500);
+  const next = tale.chests.list.find((c) => c.fake && !c.gold);
+  assert.ok(next, 'another');
+  const at = tale.level.chests[next.i];
+  room.players.get(a.pid).s = [at.x - BOOK_FAKE_NEAR - 0.6, at.y, 0, 0, 0, 0];
+  room.receive(a, { t: 'book', op: 'chest', i: next.i });
+  assert.equal(a.fx('mimic').at(-1).i, next.i);
+  assert.equal(readMimic(a.fx('mimic').at(-1).m).kind, BOOK_WOOD_MIMIC);
+  assert.equal(a.fx('chest').length, 0, 'no chest opened');
+});
+
+test('a Golden or Wooden Mimic out of any chest of any story stays on its ledge, and out of what is solid', () => {
+  for (const [key, kind] of BOOK_KEYS.flatMap((k) => [[k, BOOK_MIMIC], [k, BOOK_WOOD_MIMIC]])) {
+    const L = bookLevel(key);
+    for (const [i, spot] of L.chests.entries()) {
+      const m = newMimic(L, spot, 1, 0, kind);
+      assert.ok(m.x0 <= spot.x + 0.2 && m.x1 >= spot.x - 0.2, `${key} ${i}: ${m.x0}..${m.x1} for ${spot.x}`);
+      const under = Math.floor(spot.y) - 1;
+      for (let t = 0; t < 15000; t += 41) {
+        const p = mimicAt(m, t);
+        assert.ok(L.solid(Math.floor(p.x), under) || L.plank(Math.floor(p.x), under), `${key} chest ${i}: over nothing at ${p.x} (t ${t})`);
+        const box = mimicBox(m, p);
+        // (A hair's breadth of it, against a wall, does not count.)
+        for (let x = Math.floor(box.x - box.w / 2 + 0.12); x <= Math.floor(box.x + box.w / 2 - 0.12); x++) {
+          for (let y = Math.floor(p.y + 0.05); y < p.y + box.h - 0.05; y++) assert.ok(!L.solid(x, y), `${key} chest ${i}: into ${x},${y} (t ${t})`);
+        }
+      }
+    }
+  }
 });
 
 test('the boss comes out once every bookmark is lit and someone is on its page, and its stage is won as it pops', () => {

@@ -8,7 +8,7 @@ import { advanceTime, daylight, isDaytime, isRaining, nextWeather } from '../pub
 import { BODY, bodyOverlapsSolid, makeBody, MOVE, stepBody, unstick } from '../public/js/shared/physics.js';
 import { raycast } from '../public/js/shared/raycast.js';
 import { FACING, facingFromYaw, placeTemplate, STAMPS } from '../public/js/shared/stamps.js';
-import { applyCells, buildEdit, growEdit, hillEdit, paintEdit, pickEdit, stampEdit, validCells } from '../public/js/shared/tools.js';
+import { applyCells, buildEdit, emptied, growEdit, hillEdit, paintEdit, pickEdit, stampEdit, validCells } from '../public/js/shared/tools.js';
 import { base64ToBytes, bytesToBase64, decodeBlocks, encodeBlocks, FORMAT, World } from '../public/js/shared/world.js';
 import { generate, sizeSide } from '../public/js/shared/worldgen.js';
 
@@ -383,6 +383,21 @@ test('digging beside the sea lets the water in', () => {
   for (let x = 0; x < 32; x++) for (let z = 0; z < 8; z++) w.set(x, 5, z, B.WATER);
   const e = pickEdit(w, hitOn(w, 10, 5, 8), 1);
   assert.deepEqual(e.cells, [10, 5, 8, B.WATER]);
+});
+
+test('a treasure gone leaves its cell empty: the sea flowing in where a hole would fill, air elsewhere', () => {
+  const w = flatWorld({ ground: 5, sea: 5 });
+  for (let x = 0; x < 32; x++) for (let z = 0; z < 8; z++) w.set(x, 5, z, B.WATER);
+  // A pearl at the water's edge: the sea, as picking it up lets in.
+  w.set(10, 5, 8, B.PEARL);
+  assert.equal(emptied(w, 10, 5, 8), B.WATER);
+  assert.deepEqual(pickEdit(w, hitOn(w, 10, 5, 8), 1).cells, [10, 5, 8, B.WATER]);
+  // A shell on the land, or down at the sea's level but walled off from it: air.
+  w.set(10, 6, 12, B.SHELL);
+  assert.equal(emptied(w, 10, 6, 12), B.AIR);
+  w.set(20, 5, 20, B.SHELL);
+  assert.equal(emptied(w, 20, 5, 20), B.AIR);
+  assert.deepEqual(pickEdit(w, hitOn(w, 20, 5, 20), 1).cells, [20, 5, 20, B.AIR]);
 });
 
 test('fruit falls from a tree that is taken away, into the basket', () => {

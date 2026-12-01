@@ -2,17 +2,15 @@
 // chests.js): each where the island says one stands, its lid flying open as
 // somebody opens it, and the one beside you, for the Open button (game.js
 // chestTarget), as on any island of the isle.
-import { CHEST_TAKE_MS, chestMaterials, chestModel, openingChest } from '../render/chest-model.js';
-import { quatOf } from '../render/nod/kit.js';
-import { nodMaterial } from '../render/nod/light.js';
+import { CHEST_TAKE_MS, chestModel, openingChest } from '../render/chest-model.js';
+import { NOD_CHEST_BIG, nodChestFinish, quatOf } from '../render/nod/kit.js';
 import { add, cross, dist3, dot, flat, len, mul, sub } from '../shared/nod/shape.js';
 
-const BIG = 1.35;
+const BIG = NOD_CHEST_BIG;
 // This near one (and on its side of things), you can open it.
 const NEAR = 2.2;
 // How near its middle you can get.
 const KEEP = 0.75;
-let materials = null;
 
 export class ChestsView {
   constructor(nod, rows) {
@@ -52,8 +50,7 @@ export class ChestsView {
   }
 
   put(i, spot, gold, open) {
-    materials ??= chestMaterials((f) => nodMaterial({ ...f, envMapIntensity: (f.envMapIntensity ?? 0.5) * 0.8 }, { skin: 'fuzz = 0.1;', key: 'chest', mode: 'object' }));
-    const model = chestModel(materials, `${gold ? 'gold' : 'treasure'}-chest${open ? '-open' : ''}`, this.cell(i));
+    const model = chestModel(nodChestFinish(), `${gold ? 'gold' : 'treasure'}-chest${open ? '-open' : ''}`, this.cell(i));
     model.position.set(spot.x, spot.y, spot.z);
     // (Its front is the other way from the way it is turned.)
     quatOf(spot.up, mul(spot.dir, -1), model.quaternion);

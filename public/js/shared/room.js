@@ -26,7 +26,7 @@ import { CRITTER_INFO, CritterSim, FLOWERS, heldToy, isFixed, MAX_FIREFLIES, spi
 import { advanceTime, DAY_MODES, isNight, isRaining, nextWeather, WEATHERS } from './env.js';
 import { Rng } from './rng.js';
 import { FIRE as BLAZE, Fires, strikeSpot } from './fire.js';
-import { blastEdit, gemBlastEdit, growEdit, validCells } from './tools.js';
+import { blastEdit, findsTreasure, gemBlastEdit, growEdit, validCells } from './tools.js';
 import { cellHitsBody, BODY } from './physics.js';
 import { World } from './world.js';
 import { editPrice, friendPrice, grownWorld, isGrow, isLand, landCount, landPrice, landProblem, MANY_AT_ONCE, PAID_KINDS, raiseColumn, seaWanted, settleSea } from './grow.js';
@@ -41,7 +41,8 @@ import { underTent } from './tents.js';
 import { FIG_HEARTS, isMonsterGashapon, kindsOfFigures } from './gashapon.js';
 import { cleanDishFood, DISH_MAX, isDish } from './dish.js';
 import { CHEST_REACH } from './treasure.js';
-import { isBeast } from './beasts.js';
+import { isBeast, isFakeMimic } from './beasts.js';
+import { mimicAt } from './book/mimic.js';
 import { BOSS_LINES } from './boss-lines.js';
 import { isBoss } from './bosses.js';
 import { ARM_REACH, BOP_SLACK, bopGap, BUMP_HP, GHOST_FIRE, hpAfterBump, hpBack, isHeavy, KING_PUSH, KING_REACH, kindOf, LAVA_BUMPS, maxHp, MonsterSim, SAFE_MS, SPORES, STOMP } from './monsters.js';
@@ -58,6 +59,7 @@ import { hasPower, METEOR_FALL_MS, ROD_LOB_MS, weaponOf } from './shop.js';
 import { duelWorld, SoulDuel } from './nod/duel.js';
 import { packBoss } from './book/bosses.js';
 import { soulOf, soulWeapon } from './souls.js';
+import { ASK_EVERY_MS, Trades } from './trades.js';
 import { cleanChat, cleanIslandName, cleanLook, cleanName, EMOTE_KEYS, isValidName, lookHair, lookTall, NAME_MAX, PHRASES, randomIslandName, randomName, STICKERS } from './words.js';
 
 // The most HP someone has, from the level on their look.
@@ -320,6 +322,8 @@ export class Room {
     // The games of Go at the island's Go boards (go.js), never saved either.
     this.go = new GoSim();
     this.goSent = '';
+    // Parts of soul weapons being traded on the isle (trades.js), never saved either.
+    this.trades = new Trades();
     // The fireflies out tonight (their critter ids), and whether it is night
     // as far as they are concerned. Never saved: they come out again at dusk.
     this.fireflies = [];
@@ -511,6 +515,8 @@ export class Room {
     if (this.go.left(pid)) this.sendGo();
     this.hideSeekLeft(pid);
     this.raceLeft(pid);
+    const trade = this.trades.left(pid);
+    if (trade) this.tradeOver(trade, { gone: pid });
     p.online = false;
     this.broadcast({ t: 'left', pid });
     if (this.host === pid) this.passHost();
@@ -795,6 +801,9 @@ export class Room {
       case 'soul':
         this.soulOp(p, msg);
         break;
+      case 'trade':
+        this.tradeOp(conn, p, msg);
+        break;
       case 'isle':
         this.isleOp(conn, p, msg);
         break;
@@ -829,7 +838,7 @@ export class Room {
     // the title; episode: of which episode of its story, the first unless
     // said): told where that one is, and nothing more — it goes there.
     if (msg.isle === 'new' && this.shared) {
-      this.sendTo(conn, { t: 'isle-run', ...this.newIsleGame(cleanName(msg.name), msg) });
+      this.sendTo(conn, { t: 'isle-run', ...this.newIsleGame(cleanName(msg.name), msg, isWho(msg.who) ? msg.who : '') });
       return;
     }
     // An episode of the isle's story after the first is only for those who
@@ -893,9 +902,10 @@ export class Room {
       p.name = this.uniqueName(wanted, p.id);
       p.ai = msg.ai === true;
       p.friendWho = friendWho;
+      p.trades = msg.trade === true;
     } else {
       const spawn = this.world.spawn;
-      p = { id: this.nextPid++, name: this.uniqueName(wanted, 0), look, online: true, s: [spawn.x, spawn.y, spawn.z, 0, 0, 0], ...(who ? { who } : {}), friendWho, ...(msg.ai === true ? { ai: true } : {}) };
+      p = { id: this.nextPid++, name: this.uniqueName(wanted, 0), look, online: true, s: [spawn.x, spawn.y, spawn.z, 0, 0, 0], ...(who ? { who } : {}), friendWho, ...(msg.ai === true ? { ai: true } : {}), trades: msg.trade === true };
       p.hp = p.maxHp = hpFor(p);
       this.players.set(p.id, p);
       this.prunePlayers();
@@ -922,6 +932,11 @@ export class Room {
     this.sendWelcome(conn, c);
     this.sendSong(conn);
     this.tellFriendWho();
+    // Back in the middle of a trade (a page reloaded, say): told of it again, or,
+    // on a page that cannot trade, out of it.
+    const trade = this.trades.of(p.id);
+    if (trade && p.trades) this.sendTrade(trade);
+    else if (trade && this.trades.close(p.id, trade.id)) this.tradeOver(trade, { gone: p.id });
     this.changed();
   }
 
@@ -1152,7 +1167,11 @@ export class Room {
       ys.sort((a, b) => a - b);
       return ys.every((y, i) => i === 0 || y === ys[i - 1] + 1);
     })();
-    const refused = !swing && this.settings.build === 'host' && p.id !== this.host;
+    // Nor is picking up a treasure where it lies (fruit, a seashell, a
+    // jewel: tools.js findsTreasure): friends find what lies about an
+    // island whoever builds on it.
+    const finding = !swing && findsTreasure(this.world, kind, cells);
+    const refused = !swing && !finding && this.settings.build === 'host' && p.id !== this.host;
     if (refused || c.cells < n) {
       this.sendTo(conn, { t: 'ack', seq, fix: this.current(cells) });
       this.notice(conn, refused ? 'The island owner is the only builder right now.' : 'Whoa, slow down a little!');
@@ -1761,6 +1780,8 @@ export class Room {
       for (const fx of this.hideseek.step(this.world, now, where)) this.broadcast({ t: 'hsfx', ...fx });
       this.sendHideSeek();
     }
+    // Someone asked to trade who never came.
+    if (this.trades.list.size) for (const t of this.trades.expire(now)) this.tradeOver(t, { late: true });
     // A race round a racing island's track, as it goes.
     if (this.race?.round) {
       const drivers = new Set(this.critters.list.filter((c) => c.type === 'kart' && c.rider).map((c) => c.rider));
@@ -1908,8 +1929,8 @@ export class Room {
         // Nobody gets round a gate that is still shut (adventure.js
         // stepSneaks): whoever has, by sea or over a wall, goes back.
         for (const pid of adv.stepSneaks(this.world, now, people)) this.sendBack(this.players.get(pid), now);
-        // A fake golden chest somebody came up beside (treasure.js): a
-        // Golden Mimic, after them.
+        // A fake chest somebody came up beside (treasure.js): a Golden or
+        // Wooden Mimic, after them.
         if (adv.fakesHere) for (const { chest, person } of adv.chests.fakesWoken(people)) this.springFake(chest, person);
       }
     }
@@ -2520,11 +2541,14 @@ export class Room {
   // (King Grumble takes a lot of either, a Big Bruiser a few landings, and
   // a Spiky is not landed on at all: see MonsterSim.step.) A tap of a swing
   // the luck made critical (msg.n, crits.js) takes twice as much of either.
+  // One roaming about is bopped only on an island that has them roam; one of
+  // a camp's, one marching, and a Golden or Wooden Mimic out of a fake chest
+  // (springFake) on any.
   bop(p, msg) {
     if (!Number.isInteger(msg.id)) return;
     const now = this.now();
     const m = this.monsters.get(msg.id);
-    if (!m || (!m.camp && !m.march && !this.settings.monsters) || (p.dizzyUntil ?? 0) > now) return;
+    if (!m || (!m.camp && !m.march && !isFakeMimic(m.kind) && !this.settings.monsters) || (p.dizzyUntil ?? 0) > now) return;
     // A King Punch (a bare fist held to charge, game.js): with an empty hand
     // it is a punch that reaches further round a wider arc (KING_REACH); with
     // the King's Punch Glove on, far further still (its wave) and harder (its
@@ -3184,13 +3208,24 @@ export class Room {
     }
     const out = dream.step(dt, now, people);
     for (const a of out.acts) this.broadcast({ t: 'na', ...a });
-    for (const fx of out.fx) this.broadcast({ t: 'nx', ...fx });
+    this.dreamNews(dream, out.fx);
     if (out.gone.length) this.broadcast({ t: 'nx', k: 'gone', ids: out.gone });
     for (const { n, by } of out.done) this.nightmareOver(n, by);
     // Where they all are, ten times a second while there are any.
     const any = dream.frights.list.length > 0;
     if ((any || this.frightsSent) && this.online > 0) this.broadcast({ t: 'nf', f: dream.frights.pack() });
     this.frightsSent = any;
+  }
+
+  // What there is to see in a dream (nod/dream.js): everyone told. A Golden
+  // or Wooden Mimic just woken out of a fake chest is among the frights before
+  // the chest goes, so it never blinks out between the two on anyone's page.
+  dreamNews(dream, fx) {
+    if (fx.some((f) => f.k === 'mimic')) {
+      this.broadcast({ t: 'nf', f: dream.frights.pack() });
+      this.frightsSent = true;
+    }
+    for (const f of fx) this.broadcast({ t: 'nx', ...f });
   }
 
   // How the adventure is going, for someone (me) arriving: in a story of the
@@ -3229,6 +3264,23 @@ export class Room {
     adv.credit(by, 'play', 10);
     this.broadcast({ t: 'bookmark', id, by });
     this.changed();
+  }
+
+  // A Golden or Wooden Mimic of a story popped by p (book/mimic.js): what was
+  // in it (loot.js lootOf, as its kind's anywhere) for p and everyone who hit
+  // it lately, a heart's HP given here and the rest on their pages.
+  mimicPopped(tale, m, p, now) {
+    const got = lootOf(m.kind, () => this.loot.rng.next(), { level: this.adventure.story.level });
+    const to = [p.id, ...[...(m.hits ?? [])].filter(([pid, at]) => pid !== p.id && tale.clock - at <= HELP_MS).map(([pid]) => pid)].filter((pid) => this.players.get(pid)?.online);
+    const hearts = got.filter((d) => d.k === 'heart').reduce((n, d) => n + d.n, 0);
+    for (const pid of hearts ? to : []) {
+      const q = this.players.get(pid);
+      if ((q.dizzyUntil ?? 0) > now || q.hp >= q.maxHp) continue;
+      q.hp = Math.min(q.maxHp, q.hp + HEART_HP * hearts);
+      this.sendToPid(pid, { t: 'hp', ...this.hpOf(q) });
+    }
+    const pose = mimicAt(m, tale.clock, tale.fast);
+    this.broadcast({ t: 'bx', k: 'mpop', id: m.id, kind: m.kind, pid: p.id, x: +pose.x.toFixed(2), y: +pose.y.toFixed(2), to, got });
   }
 
   // A story's boss gone pop: the stage is won.
@@ -3274,8 +3326,14 @@ export class Room {
         break;
       }
       // A treasure chest (by its spot) opened with a key: everyone sees it,
-      // and whoever opened it spends the key and gets what is inside.
+      // and whoever opened it spends the key and gets what is inside. (A fake
+      // one: a Golden or Wooden Mimic, and the key kept: book/mimic.js.)
       case 'chest': {
+        const woke = { fx: [] };
+        if (Number.isInteger(msg.i) && tale.tryFake(at, msg.i, woke)) {
+          for (const fx of woke.fx) this.broadcast({ t: 'bx', ...fx });
+          break;
+        }
         const c = Number.isInteger(msg.i) ? tale.openChest(at, msg.i, now) : null;
         if (!c) break;
         p.chestAt = now;
@@ -3285,6 +3343,19 @@ export class Room {
       case 'star':
         if (Number.isInteger(msg.i) && (msg.i >= 1000 ? tale.crateStar(at, msg.i - 1000) : tale.star(at, msg.i))) this.adventure.credit(p.id, 'play', 1);
         break;
+      // A Golden or Wooden Mimic landed on or bopped: a heart off it, or
+      // popped, and out of it a shower of treasure for whoever helped.
+      case 'mimic': {
+        const hit = Number.isInteger(msg.id) ? tale.hitMimic(at, msg.id, t, msg.how === 'bop') : null;
+        if (!hit) break;
+        if (!hit.popped) {
+          this.broadcast({ t: 'bx', k: 'mhit', id: msg.id, hearts: hit.hearts, pid: p.id, how: msg.how === 'bop' ? 'bop' : 'stomp' });
+          break;
+        }
+        this.adventure.credit(p.id, 'pops', 3);
+        this.mimicPopped(tale, hit.m, p, now);
+        break;
+      }
       case 'boss':
         if (tale.stompBoss(at, t)) {
           this.adventure.credit(p.id, 'boss', 5);
@@ -3403,6 +3474,12 @@ export class Room {
         }
         break;
       case 'chest': {
+        // A fake chest (nod/chests.js): a Golden or Wooden Mimic, and the key kept.
+        const woke = { fx: [] };
+        if (Number.isInteger(msg.i) && dream.tryFake(msg.i, at, now, woke)) {
+          this.dreamNews(dream, woke.fx);
+          break;
+        }
         // (Whoever the island says opened it spends the key: chestOp.)
         const chest = Number.isInteger(msg.i) ? dream.chests.open(at, msg.i, now) : null;
         if (chest) {
@@ -3482,7 +3559,7 @@ export class Room {
     if (!this.adventure?.chests || !this.shared || !Array.isArray(msg.at) || msg.at.length !== 3 || !msg.at.every(Number.isInteger)) return;
     const [x, y, z] = msg.at;
     if (Math.hypot(p.s[0] - x - 0.5, p.s[2] - z - 0.5) > CHEST_REACH || Math.abs(p.s[1] - y) > 3) return;
-    // A fake golden chest (treasure.js): a Golden Mimic, and the key kept.
+    // A fake chest (treasure.js): a Golden or Wooden Mimic, and the key kept.
     const fake = this.adventure.chests.fakeAt(x, y, z);
     if (fake) {
       if (this.adventure.active && p.online) this.springFake(fake, { id: p.id, x: p.s[0], y: p.s[1], z: p.s[2] });
@@ -3499,9 +3576,9 @@ export class Room {
     this.changed();
   }
 
-  // A fake golden chest found out by person (beside it, or trying a golden
-  // key in it): a Golden Mimic where it stood, after them (adventure.js
-  // springFake). Everyone is told ({ t: 'mimic', id, x, y, z, by }) with the
+  // A fake chest found out by person (beside it, or trying a key in it): a
+  // Golden Mimic (of a golden one) or a Wooden Mimic where it stood, after
+  // them (adventure.js springFake). Everyone is told ({ t: 'mimic', id, x, y, z, by }) with the
   // monster already there, before the chest goes, so it never blinks out
   // between the two on anyone's page.
   springFake(chest, person) {
@@ -3535,6 +3612,79 @@ export class Room {
     else if (msg.op === 'fused' && soulWeapon(msg.key)?.souls.length > 1) this.broadcast({ t: 'soul', op: 'fused', pid: p.id, key: msg.key });
   }
 
+  // ------------------------------------------------ trading parts
+
+  // Trading parts of soul weapons with someone else on the isle (trades.js): asking
+  // them (to: their pid), coming when asked, what you put in and still lack, ✅
+  // Trade! or not yet (on) to it as it was (v), and stopping. Both are told how it
+  // stands whenever it changes ({ t: 'trade', s }); once both said yes to the same,
+  // what changed hands ({ t: 'trade', done }), for each page to take its own out
+  // and put the other's in; and everyone there hears they traded.
+  tradeOp(conn, p, msg) {
+    if (!this.shared || !this.adventure || this.adventure.duel) return;
+    if (msg.op === 'ask') {
+      this.tradeAsk(conn, p, msg.to);
+      return;
+    }
+    if (msg.op === 'join') {
+      const t = this.trades.join(p.id, msg.id);
+      if (t) this.sendTrade(t);
+    } else if (msg.op === 'give') {
+      const t = this.trades.give(p.id, msg.id, msg.give, msg.wants);
+      if (t) this.sendTrade(t);
+    } else if (msg.op === 'ok') {
+      const res = this.trades.ok(p.id, msg.id, msg.v, msg.on === true);
+      if (res?.done) this.tradeDone(res.trade);
+      else if (res) this.sendTrade(res.trade);
+    } else if (msg.op === 'close') {
+      const t = this.trades.close(p.id, msg.id);
+      if (t) this.tradeOver(t, { by: p.id });
+    }
+  }
+
+  // Asking someone on the isle to trade: told of it at once (an old page, which
+  // cannot, never is), and so is whoever asked, or why not.
+  tradeAsk(conn, p, to) {
+    const now = this.now();
+    if (now - (p.tradeAskAt ?? -Infinity) < ASK_EVERY_MS) return;
+    p.tradeAskAt = now;
+    const q = Number.isInteger(to) ? this.players.get(to) : null;
+    if (!q?.online || q.ai || q === p) {
+      this.notice(conn, 'They are not on this island any more.', 'info');
+      return;
+    }
+    if (!q.trades) {
+      this.notice(conn, `${q.name} has to reload Kids World before they can trade.`, 'info');
+      return;
+    }
+    const res = this.trades.ask(p.id, q.id, now);
+    if (res.why === 'mine') this.notice(conn, `Finish trading with ${this.players.get(res.with)?.name ?? 'your friend'} first!`, 'info');
+    else if (res.why === 'busy') this.notice(conn, `${q.name} is trading with somebody else just now. Try again in a moment!`, 'info');
+    if (res.trade) this.sendTrade(res.trade);
+  }
+
+  sendTrade(t) {
+    const msg = { t: 'trade', s: Trades.pack(t) };
+    this.sendToPid(t.a, msg);
+    this.sendToPid(t.b, msg);
+  }
+
+  // Both said yes: the parts change hands, on both their pages.
+  tradeDone(t) {
+    const msg = { t: 'trade', s: null, done: { id: t.id, a: t.a, b: t.b, give: t.give } };
+    this.sendToPid(t.a, msg);
+    this.sendToPid(t.b, msg);
+    this.broadcast({ t: 'soul', op: 'traded', pid: t.a, with: t.b });
+  }
+
+  // Over with nothing traded: stopped by one of them (by), one gone from the island
+  // (gone), or the one asked never came (late); here, whether they had come.
+  tradeOver(t, why) {
+    const msg = { t: 'trade', s: null, end: { id: t.id, a: t.a, b: t.b, here: t.here, ...why } };
+    this.sendToPid(t.a, msg);
+    this.sendToPid(t.b, msg);
+  }
+
   // Someone on the shared isle starting a new game of it, from stage 1 (of
   // the episode of its story they ask for, the first unless said), kept apart
   // from this one (server/adventure.js newRun): they are told where it is
@@ -3544,16 +3694,17 @@ export class Room {
     const now = this.now();
     if (now - (p.isleNewAt ?? -Infinity) < ISLE_NEW_MS) return;
     p.isleNewAt = now;
-    this.sendTo(conn, { t: 'isle-run', ...this.newIsleGame(p.name, msg) });
+    this.sendTo(conn, { t: 'isle-run', ...this.newIsleGame(p.name, msg, p.who ?? '') });
   }
 
   // A new game of the isle as someone asks for it ({ episode, tickets }): where
   // it is ({ code, stage }), or { error } — an episode after the first only
-  // for someone holding its ticket (isle-story.js).
-  newIsleGame(name, msg) {
+  // for someone holding its ticket (isle-story.js). who: their login's, which
+  // counts their games (each may have only so many).
+  newIsleGame(name, msg, who = '') {
     const episode = episodeAsked(msg.episode);
     if (!ticketFits(episode, ticketsSaid(msg.tickets))) return { error: Array.isArray(msg.tickets) ? ticketNeeded(episode) : ticketsNotSaid };
-    return this.onIsleNew?.(name, episode) ?? { error: 'A new game cannot be started here.' };
+    return this.onIsleNew?.(name, episode, who) ?? { error: 'A new game cannot be started here.' };
   }
 
   // Gates the adventure opened (Adventure Isle's, shut across its way until
@@ -3591,8 +3742,8 @@ export class Room {
       const loot = m === king ? this.dropLoot(m.kind, b, p, now, { everyone: true }) : null;
       this.broadcast({ t: 'pop', id: m.id, by: m === king ? p.id : 0, x: +b.x.toFixed(2), y: +b.y.toFixed(2), z: +b.z.toFixed(2), ...(loot ? { loot } : {}) });
     }
-    // And a fake golden chest still shut up as one (treasure.js): pop, with
-    // the rest of the monsters.
+    // And any fake chest still shut up as one (treasure.js): pop, with the
+    // rest of the monsters.
     const fakes = adv.chests?.dropFakes(this.world) ?? [];
     for (const [x, y, z] of fakes) this.broadcast({ t: 'pop', id: 0, by: 0, x: x + 0.5, y, z: z + 0.5 });
     if (fakes.length) this.broadcast({ t: 'edit', by: 0, seq: 0, kind: 'nature', cells: fakes.flat() });

@@ -55,6 +55,41 @@ while (queue.length) {
 }
 console.log(`vendored ${done.size} three.js add-ons -> public/vendor/three-addons/`);
 
+// three.js's WebGPU renderer (three.webgpu.js, which shares three.core.js
+// with the build above) and its shading language (three.tsl.js), with the
+// add-ons the Lost Kingdom is drawn with (render/vista/): its sky and
+// the passes that finish its picture, under
+// three-gpu-addons/ as in examples/jsm/. The page loads them only there.
+for (const name of ['three.webgpu.js', 'three.tsl.js']) {
+  const source = (await read('three', `build/${name}`)).replace(/from\s+['"]three\/webgpu['"]/g, "from './three.webgpu.js'");
+  const result = await minify(source, { module: true, compress: { passes: 2 }, mangle: true, format: { comments: false } });
+  const banner = `/*! three.js r${threeVersion.split('.')[1]} | MIT License | https://threejs.org */\n`;
+  await writeFile(new URL(name, vendor), `${banner}${result.code}\n`);
+  console.log(`vendored three@${threeVersion} -> public/vendor/${name} (${Math.round(result.code.length / 1024)} KB)`);
+}
+const GPU_ADDONS = ['objects/SkyMesh.js', 'tsl/display/GTAONode.js', 'tsl/display/BloomNode.js', 'tsl/display/TRAANode.js', 'tsl/display/FXAANode.js'];
+const gpuAddons = new URL('three-gpu-addons/', vendor);
+await rm(gpuAddons, { recursive: true, force: true });
+const gpuQueue = [...GPU_ADDONS];
+const gpuDone = new Set();
+while (gpuQueue.length) {
+  const file = gpuQueue.shift();
+  if (gpuDone.has(file)) continue;
+  gpuDone.add(file);
+  let source = await read('three', `examples/jsm/${file}`);
+  for (const [, spec] of source.matchAll(/from\s+['"](\.{1,2}\/[^'"]+)['"]/g)) gpuQueue.push(new URL(spec, `file:///${file}`).pathname.slice(1));
+  const up = '../'.repeat(file.split('/').length);
+  source = source
+    .replace(/from\s+['"]three\/webgpu['"]/g, `from '${up}three.webgpu.js'`)
+    .replace(/from\s+['"]three\/tsl['"]/g, `from '${up}three.tsl.js'`)
+    .replace(/from\s+['"]three['"]/g, `from '${up}three.webgpu.js'`);
+  const result = await minify(source, { module: true, compress: { passes: 2 }, mangle: true, format: { comments: false } });
+  const out = new URL(file, gpuAddons);
+  await mkdir(new URL('.', out), { recursive: true });
+  await writeFile(out, `/*! three.js r${threeVersion.split('.')[1]} add-on | MIT License | https://threejs.org */\n${result.code}\n`);
+}
+console.log(`vendored ${gpuDone.size} three.js WebGPU add-ons -> public/vendor/three-gpu-addons/`);
+
 const peerVersion = await version('peerjs');
 const peer = await read('peerjs', 'dist/peerjs.min.js');
 await writeFile(new URL('peerjs.min.js', vendor), `/*! PeerJS ${peerVersion} | MIT License | https://github.com/peers/peerjs */\n${peer}\n`);

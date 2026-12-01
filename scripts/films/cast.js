@@ -71,6 +71,13 @@ export const CAST = {
   crumple: { name: 'Captain Crumple', icon: '🦀', color: '#ff7a6a', voice: 'am_michael', pitch: 0.92, speed: 1.02 },
   paperdragon: { name: 'The Paper Dragon', icon: '🐉', color: '#ff9a6b', voice: 'am_fenrir', pitch: 0.86, speed: 0.95 },
   nibbles: { name: 'King Nibbles', icon: '🐭', color: '#c9c2df', voice: 'am_puck', pitch: 1.3, speed: 1.06 },
+
+  // Episode 8: Gloomwing and the great beasts of the Lost Kingdom.
+  gloomwing: { name: 'Gloomwing', icon: '🐉', color: '#a88cff', voice: 'am_onyx', pitch: 0.82, speed: 0.9, fx: 'echo' },
+  shadowpaw: { name: 'Shadowpaw', icon: '🐆', color: '#c9a2ff', voice: 'af_nicole', pitch: 0.9, speed: 0.92 },
+  coralclaw: { name: 'Coralclaw', icon: '🦀', color: '#ff8f7a', voice: 'bf_isabella', pitch: 0.92, speed: 1 },
+  embermane: { name: 'Embermane', icon: '🦁', color: '#ffae4a', voice: 'am_fenrir', pitch: 0.82, speed: 0.92 },
+  frostantler: { name: 'Frostantler', icon: '🦌', color: '#bfe8ff', voice: 'bm_george', pitch: 0.86, speed: 0.9 },
 };
 
 // What a line is called, wherever it is asked for: who says it, its words,

@@ -314,7 +314,8 @@ async function landed(page, element) {
 async function clickButton(page, text, scope = 'body') {
   for (let tries = 3; ; tries--) {
     const handle = await page.waitForFunction(
-      (text, scope) => [...document.querySelector(scope).querySelectorAll('button')].find((b) => b.textContent.includes(text) && !b.disabled && b.offsetParent !== null),
+      // (A scope not there yet must not throw: Puppeteer would stop polling.)
+      (text, scope) => [...(document.querySelector(scope)?.querySelectorAll('button') ?? [])].find((b) => b.textContent.includes(text) && !b.disabled && b.offsetParent !== null),
       { timeout: 15000 * SLOW },
       text,
       scope,
@@ -339,6 +340,15 @@ async function clickSwitch(page, selector) {
 // A quiz in a dialog's quiz picker (ui.js quizPicker), by its key, once the
 // dialog has landed.
 const clickQuiz = (page, level) => clickSwitch(page, `#modal .quiz-picker [data-level="${level}"]:not(:disabled)`);
+
+// A show over the whole screen (ui-souls.js, ui-prizes.js), skipped on to where it
+// holds and says what it is about, with its buttons.
+const heldShow = (page) =>
+  until(page, () => {
+    const s = window.kidsWorld.ui.soulScreen;
+    if (s && !s.buttons.childElementCount) s.skip();
+    return s?.buttons.childElementCount > 0;
+  });
 
 // A real click in the middle of something beside a see-through dialog, which
 // must not be under the dialog: that would take the click instead.
@@ -381,8 +391,10 @@ async function makeIsland(page, { online, theme = 'Sunny Island', size = '', nam
 // Turns the camera until the top face of one of the cells is in plain view,
 // trying them in turn (islands are random, and a tree crown, a hill or an
 // animal can be in the way), and returns that cell and where it is on screen.
-function inView(page, cells) {
-  return page.evaluate((cells) => {
+// With `itself`, the cell itself instead, low down in it: what stands there
+// (a seashell, a flower), for a click to reach it and nothing round it.
+function inView(page, cells, { itself = false } = {}) {
+  return page.evaluate((cells, itself) => {
     const kw = window.kidsWorld;
     const r = kw.renderer;
     const g = kw.game;
@@ -392,13 +404,13 @@ function inView(page, cells) {
         r.view.pitch = k < 8 ? 1.1 : 0.8;
         r.view.dist = 7;
         kw.step(1 / 60, 40);
-        const p = r.project(c.x + 0.5, c.y + 1, c.z + 0.5);
+        const p = r.project(c.x + 0.5, itself ? c.y + 0.25 : c.y + 1, c.z + 0.5);
         const rect = r.canvas.getBoundingClientRect();
         const ndc = { x: (p.x / rect.width) * 2 - 1, y: -(p.y / rect.height) * 2 + 1 };
         const aim = g.aim(ndc);
         const h = aim?.kind === 'block' ? aim.hit : null;
         // The top of the cell itself, or a flower or tuft of grass standing on it.
-        const onTop = h && h.x === c.x && h.z === c.z && ((h.y === c.y && h.ny === 1) || (h.y === c.y + 1 && g.world.get(h.x, h.y, h.z) >= 50 && g.world.get(h.x, h.y, h.z) < 70));
+        const onTop = h && h.x === c.x && h.z === c.z && (itself ? h.y === c.y : (h.y === c.y && h.ny === 1) || (h.y === c.y + 1 && g.world.get(h.x, h.y, h.z) >= 50 && g.world.get(h.x, h.y, h.z) < 70));
         // ...and nothing on top of it on screen (the hotbar, a button).
         const clear = document.elementFromPoint(rect.left + p.x, rect.top + p.y) === r.canvas;
         if (onTop && clear) {
@@ -407,7 +419,7 @@ function inView(page, cells) {
       }
     }
     return null;
-  }, cells);
+  }, cells, itself);
 }
 
 // A spot on open ground a few steps from where the player stands, and the
@@ -449,9 +461,10 @@ async function spotNear(page, dx, dz, { bare = false } = {}) {
   return seen;
 }
 
-// Where the top face of a cell is on screen, once the camera has turned to see it.
-async function aimAt(page, cell) {
-  const seen = await inView(page, [cell]);
+// Where the top face of a cell is on screen, once the camera has turned to
+// see it (or, with `itself`, the cell itself: inView).
+async function aimAt(page, cell, opts) {
+  const seen = await inView(page, [cell], opts);
   assert.ok(seen, `cell ${JSON.stringify(cell)} can be seen`);
   return seen.at;
 }
@@ -514,6 +527,8 @@ test('playing alone: build with a click, pick up with a right-click, undo, talk'
   assert.equal(await page.$eval('#island-code', (el) => el.textContent), 'Playing alone');
   const { cell, at } = await spotNear(page, 3, 0);
   const above = { ...cell, y: cell.y + 1 };
+  // Air, or a flower or tuft of grass the block goes down over.
+  const first = await blockAt(page, above);
   // The first hotbar slot is grass.
   await page.mouse.click(at.x, at.y);
   await until(page, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) !== 0, above);
@@ -526,6 +541,76 @@ test('playing alone: build with a click, pick up with a right-click, undo, talk'
   // Undo puts it back.
   await page.keyboard.press('KeyZ');
   await until(page, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 2, above);
+  // A treasure found stays found: a seashell on the grass, right-clicked,
+  // goes in the basket, and Undo passes over it to the grass block before
+  // it, taking that away (bringing back what was there before it).
+  const shellAt = { ...above, y: above.y + 1 };
+  const shells = () => page.evaluate(() => window.kidsWorld.profile.basket.shell ?? 0);
+  const had = await shells();
+  await page.evaluate((c) => window.kidsWorld.game.edit('build', [c.x, c.y, c.z, 75], { undoable: false }), shellAt);
+  const atShell = await aimAt(page, shellAt, { itself: true });
+  await page.mouse.click(atShell.x, atShell.y, { button: 'right' });
+  await until(page, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 0, shellAt);
+  assert.equal(await shells(), had + 1);
+  await page.keyboard.press('KeyZ');
+  await until(page, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === c.first, { ...above, first });
+  assert.equal(await blockAt(page, shellAt), 0, 'the shell stays found');
+  // Picking up the block a shell sits on finds the shell too, and Undo
+  // brings back the block alone.
+  await page.evaluate((c) => window.kidsWorld.game.edit('build', [c.x, c.y, c.z, 2, c.x, c.y + 1, c.z, 75], { undoable: false }), above);
+  const picked = await page.evaluate((c) => {
+    const g = window.kidsWorld.game;
+    g.setTool('pick');
+    const hit = { ...c, nx: 0, ny: 1, nz: 0, id: g.world.get(c.x, c.y, c.z) };
+    g.commit(g.plan(hit), hit);
+    g.setTool('build');
+    return [g.world.get(c.x, c.y, c.z), g.world.get(c.x, c.y + 1, c.z)];
+  }, above);
+  assert.deepEqual(picked, [0, 0]);
+  assert.equal(await shells(), had + 2);
+  await page.keyboard.press('KeyZ');
+  await until(page, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 2, above);
+  assert.equal(await blockAt(page, shellAt), 0, 'and this one too');
+  // A house stamped over a shell finds it as well (and any fruit of a tree
+  // in its way): Undo takes the whole house away and leaves where each
+  // treasure was empty, air or the sea.
+  const house = await page.evaluate((c) => {
+    const g = window.kidsWorld.game;
+    const w = g.world;
+    g.setTool('stamp');
+    g.stamp = 'house';
+    const hit = { ...c, nx: 0, ny: 1, nz: 0, id: w.get(c.x, c.y, c.z) };
+    const cells = g.plan(hit).cells;
+    let spot = null;
+    for (let i = 0; i < cells.length && !spot; i += 4) if (cells[i + 3] !== 0 && w.get(cells[i], cells[i + 1], cells[i + 2]) === 0) spot = { x: cells[i], y: cells[i + 1], z: cells[i + 2] };
+    g.edit('build', [spot.x, spot.y, spot.z, 75], { undoable: false });
+    const plan = g.plan(hit);
+    // What Undo should leave in each cell: what was there, or -1 for empty
+    // where a treasure the house took was.
+    const found = new Set(plan.collected);
+    const before = [];
+    for (let i = 0; i < plan.cells.length; i += 4) {
+      const was = w.get(plan.cells[i], plan.cells[i + 1], plan.cells[i + 2]);
+      before.push(plan.cells[i], plan.cells[i + 1], plan.cells[i + 2], found.has(was) ? -1 : was);
+    }
+    g.commit(plan, hit);
+    g.setTool('build');
+    return { spot, before, found: plan.collected, stamped: w.get(spot.x, spot.y, spot.z) };
+  }, above);
+  assert.ok(![0, 75].includes(house.stamped), `the house stands where the shell was: ${house.stamped}`);
+  assert.ok(house.found.includes(75), `the shell is found: ${house.found}`);
+  assert.equal(await shells(), had + 3);
+  await page.keyboard.press('KeyZ');
+  const unstamped = (h) => {
+    const w = window.kidsWorld.game.world;
+    for (let i = 0; i < h.before.length; i += 4) {
+      const [x, y, z, was] = h.before.slice(i, i + 4);
+      const now = w.get(x, y, z);
+      if (was === -1 ? now !== 0 && now !== 10 : now !== was) return false;
+    }
+    return true;
+  };
+  await until(page, unstamped, house);
   // Say hello: a bubble appears over our head.
   await page.click('#btn-say');
   await clickButton(page, 'Hello, friend!', '#modal');
@@ -4247,6 +4332,16 @@ test('two friends peer to peer: visiting, building together, rules and saying go
   }, above2);
   assert.equal(apples[1], apples[0]);
   assert.equal(await blockAt(guest, above2), was);
+  // But a treasure lying about is anyone's to find: a seashell the host
+  // puts down goes in the guest's basket with a click, and the host sees it go.
+  const { cell: cell3, at: at3 } = await spotNear(guest, 2, -2, { bare: true });
+  const above3 = { ...cell3, y: cell3.y + 1 };
+  await host.evaluate((c) => window.kidsWorld.game.edit('build', [c.x, c.y, c.z, 75], { undoable: false }), above3);
+  await until(guest, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 75, above3);
+  const shells = await guest.evaluate(() => window.kidsWorld.profile.basket.shell ?? 0);
+  await guest.mouse.click(at3.x, at3.y);
+  await until(guest, (n) => (window.kidsWorld.profile.basket.shell ?? 0) === n + 1, shells);
+  await until(host, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 0, above3);
 
   // Both worlds are identical, block for block.
   const hash = (page) =>
@@ -8031,19 +8126,22 @@ test('the isle’s intro plays the first time you come, before its story, and th
     await delay(2500);
     assert.equal(await page.evaluate((code) => window.kidsWorld.game.code === code, room.code), true, 'held while the ending plays');
     await page.click('#modal .film-skip');
-    // Straight after it, the ticket to the second episode: everyone there as
-    // the first was told to its end is given one, to keep.
-    await until(page, () => document.querySelector('#modal .isle-ticket'));
-    assert.match(await page.$eval('#modal h2', (el) => el.textContent), /You got the Rainbow Ticket!/);
-    assert.equal(await page.$eval('#modal .isle-ticket', (el) => el.getAttribute('aria-label')), 'Rainbow Ticket: admit one to Episode 2, The Rainbow of Adventure Isle');
+    // Straight after it, the ticket to the second episode, over the whole
+    // screen: everyone there as the first was told to its end is given one,
+    // to keep.
+    await until(page, () => document.querySelector('.soul-show.prize'));
+    assert.equal(await page.$eval('.soul-show', (el) => el.getAttribute('aria-label')), 'Rainbow Ticket: admit one to Episode 2, The Rainbow of Adventure Isle');
+    await heldShow(page);
+    assert.match(await page.$eval('.soul-show', (el) => el.textContent), /You got the ticket to Episode 2!🎫 Rainbow TicketIt lets you into Episode 2, The Rainbow of Adventure Isle/);
     assert.deepEqual(await page.evaluate(() => [window.kidsWorld.isle.data.stats.toldstar, window.kidsWorld.profile.data.stats.toldstar]), [1, 0], 'counted in the isle’s own world of you');
     assert.equal(await page.evaluate((code) => window.kidsWorld.game.code === code, room.code), true, 'held while it shows, too');
     await page.evaluate(() => (window.kidsWorld.ui.nextGo.left = 60));
-    await clickButton(page, 'Hooray!', '#modal');
+    await clickButton(page, 'Hooray!', '.soul-show');
     // Then the stage's results, and its golden key quiz, there and then: not
     // a minute later, as they would have come had the film played to its end.
-    await until(page, () => document.querySelector('#modal .ranking.results'), null, 5000);
-    await clickButton(page, 'Done', '#modal');
+    await until(page, () => document.querySelector('.soul-show.board .ranking.results'), null, 5000);
+    await heldShow(page);
+    await clickButton(page, 'Done', '.soul-show');
     await until(page, () => document.querySelector('#modal h2')?.textContent.includes('golden key quiz'), null, 5000);
     await page.evaluate(() => window.kidsWorld.ui.closeModal());
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('kidsworld.isleFilms'))), ['intro', 'ending']);
@@ -8060,6 +8158,111 @@ test('the isle’s intro plays the first time you come, before its story, and th
   } finally {
     await page.browserContext().close();
     await games.shutdown();
+  }
+});
+
+// An episode told to its end asks everyone there who is logged in how they
+// liked it, straight after its ending film and before its ticket and the
+// stage's results: the stars go to the keeper (after the isle's copy that says
+// they were there, which it takes ratings by), and the admin page's ⭐ Ratings
+// tab shows them.
+test('an episode told to its end asks how you liked it, and the admin page shows your stars', { skip }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kids-world-e2e-'));
+  const identity = await createIdentity(dir);
+  const keeper = await keeperOnline(identity, dir);
+  const games = createGameServer({ log: () => {}, keeperConfig: publicConfig(identity, signal), admin: adminHandler({ store: keeper.store, keeper, isle: () => games.publicAdventure }) });
+  await new Promise((done) => games.listen(0, '127.0.0.1', done));
+  const origin = `http://127.0.0.1:${games.address().port}`;
+  const isle = games.publicAdventure;
+  // On to the first episode's last stage.
+  while (isle.stage < stagesOf(1)) {
+    isle.room.adventure.win(isle.room.monsters);
+    isle.tick();
+  }
+  const made = await keeper.store.makeLogin(KeeperStore.deviceId('a1'.repeat(16)), 'rocket-apple7', { name: 'Sunny Otter', look: { animal: 'fox' } }, { username: 'otter' });
+  // (Not having seen the first episode's ending, they hold no ticket yet.)
+  const page = await openPlayer(`${origin}/`, { name: 'Sunny Otter', seenFilms: ['intro', ...Array.from({ length: 9 }, (_, i) => `intro@${i + 1}.1`)] }, loggedIn(made));
+  const context = await browser.createBrowserContext();
+  try {
+    await until(page, () => window.kidsWorld.keeper.canRate);
+    await clickButton(page, '⚔️ Adventure');
+    await clickButton(page, 'Adventure Isle');
+    await until(page, (code) => document.querySelector(`#modal .isle-game[data-code="${code}"]`), isle.room.code);
+    await page.click(`#modal .isle-game[data-code="${isle.room.code}"]`);
+    await inGame(page);
+    const room = isle.room;
+    const [p] = [...room.players.values()];
+    room.adventure.win(room.monsters);
+    room.adventure.credit(p.id, 'boss', 9);
+    room.broadcast({ t: 'won', by: [p.id], hero: p.id, x: room.adventure.castle.x, y: room.adventure.castle.y, z: room.adventure.castle.z, board: room.stageBoard() });
+    await until(page, () => document.querySelector('#modal.film video')?.getAttribute('src') === 'video/isle-ending.mp4');
+    await page.click('#modal .film-skip');
+    // Straight after it: how did you like it? Nothing to send before a star is tapped.
+    await until(page, () => document.querySelector('#modal .rate-stars'));
+    await page.evaluate(() => window.kidsWorld.ui.nextGo && (window.kidsWorld.ui.nextGo.left = 60));
+    assert.equal(await page.$eval('#modal h2', (el) => el.textContent), 'How did you like Episode 1?');
+    assert.equal(await page.$eval('#modal .rate-send', (b) => b.disabled), true);
+    assert.deepEqual(await page.$$eval('#modal .rate-star', (els) => els.map((b) => b.getAttribute('aria-label'))), ['1 star: Not for me', '2 stars: It was OK', '3 stars: I liked it', '4 stars: I loved it!', '5 stars: The best ever!']);
+    // Each number of stars says what it means, and lights that many up.
+    await page.click('#modal .rate-star:nth-child(2)');
+    await until(page, () => document.querySelector('#modal .rate-word')?.textContent === 'It was OK');
+    await page.click('#modal .rate-star:nth-child(4)');
+    await until(page, () => document.querySelector('#modal .rate-word')?.textContent === 'I loved it!');
+    assert.equal(await page.$$eval('#modal .rate-star.on', (els) => els.length), 4);
+    assert.equal(await page.$eval('#modal .rate-star:nth-child(4)', (b) => b.getAttribute('aria-pressed')), 'true');
+    await page.click('#modal .rate-send');
+    // Then the ticket the episode gives, and the stage's results, as ever.
+    await until(page, () => document.querySelector('.soul-show.prize'));
+    await until(page, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('You gave Episode 1 ★★★★☆')));
+    await heldShow(page);
+    await clickButton(page, 'Hooray!', '.soul-show');
+    await until(page, () => document.querySelector('.soul-show.board .ranking.results'), null, 5000);
+    await heldShow(page);
+    await clickButton(page, 'Done', '.soul-show');
+
+    // At the keeper: theirs, for the first episode, and nothing left waiting on the page.
+    await eventually(async () => (await keeper.store.ratings()).length === 1);
+    const [rating] = await keeper.store.ratings();
+    assert.deepEqual([rating.player, rating.name, rating.username, rating.episode, rating.stars, rating.journey], [made.player, 'Sunny Otter', 'otter', 1, 4, 1]);
+    await until(page, () => window.kidsWorld.keeper.data.ratings.length === 0);
+    // A rating waiting sends the isle's copy first, however lately the last
+    // one went (a change to its counts alone waits a while otherwise): that
+    // copy says they saw the episode told to its end.
+    await until(page, () => window.kidsWorld.keeper.next() === null);
+    const sends = await page.evaluate(() => {
+      const { keeper: k, isle } = window.kidsWorld;
+      k.adventureSentAt = Date.now() + 3600000;
+      isle.count('steps');
+      const alone = k.next()?.msg.t ?? null;
+      k.data.ratings = [{ episode: 1, stars: 5, journey: 1 }];
+      const waiting = k.next()?.msg.t ?? null;
+      k.data.ratings = [];
+      k.adventureSentAt = 0;
+      return [alone, waiting];
+    });
+    assert.deepEqual(sends, [null, 'adventure']);
+
+    // On the admin page's ⭐ Ratings tab, beside the isle's games: the first
+    // episode's average, and the rating, by whom.
+    const admin = await context.newPage();
+    admin.on('pageerror', (error) => pageErrors.push(`admin: ${error.message}`));
+    await admin.goto(`${origin}/admin/#isle/ratings`);
+    await until(admin, () => document.querySelector('#isle-ratings .rating-row'));
+    assert.equal(await admin.$eval('#tab-isle-ratings', (t) => t.getAttribute('aria-selected')), 'true');
+    assert.equal(await admin.$eval('#tab-isle-games', (t) => t.hidden), false, 'the games are a tab away');
+    assert.equal(await admin.$eval('#isle-ratings-count', (el) => el.textContent), '1');
+    assert.deepEqual(await admin.$eval('#isle-ratings .rating-episode[data-episode="1"] .rating-figure', (el) => [...el.children].map((c) => c.textContent)), ['4.0', '1 rating']);
+    assert.equal(await admin.$eval('#isle-ratings .rating-episode[data-episode="1"] .meter', (el) => el.getAttribute('aria-label')), 'Average 4.0 of 5 stars');
+    assert.match(await admin.$eval('#isle-ratings .rating-episode[data-episode="1"] .island-about', (el) => el.textContent), /5★ 0 · 4★ 1 · 3★ 0 · 2★ 0 · 1★ 0/);
+    assert.match(await admin.$eval('#isle-ratings .rating-episode[data-episode="2"]', (el) => el.textContent), /No ratings yet/);
+    assert.match(await admin.$eval('#isle-ratings .rating-row', (el) => el.textContent), /^★★★★☆Sunny Otter \(otter\)🌟 Episode 1: The Star of Adventure Isle · /);
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await context.close();
+    await page.browserContext().close();
+    await keeper.stop();
+    await games.shutdown();
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
@@ -8110,7 +8313,7 @@ test('a new game of the isle starts from stage 1, from the title or the isle, wh
   try {
     await clickButton(page, '⚔️ Adventure');
     await clickButton(page, 'Adventure Isle');
-    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 8);
+    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 9);
     const rows = await page.$$eval('#modal .isle-game', (els) => els.map((el) => el.textContent));
     assert.match(rows[0], /Stage 3 of 12: Frostpeak Pass/);
     assert.match(rows[1], /Start a new game/);
@@ -8124,6 +8327,8 @@ test('a new game of the isle starts from stage 1, from the title or the isle, wh
     assert.match(rows[6], /Start Episode 6Needs the 🛏️ Cloud Pillow: pop Baron Bluster at the end of Episode 5🔒/);
     // (Nor the seventh's Bedtime Storybook.)
     assert.match(rows[7], /Start Episode 7Needs the 📕 Bedtime Storybook: calm the Night Mare at the end of Episode 6🔒/);
+    // (Nor the eighth's Explorer’s Spyglass.)
+    assert.match(rows[8], /Start Episode 8Needs the 🔭 Explorer’s Spyglass: pop Count Inkblot at the end of Episode 7🔒/);
     await clickButton(page, 'Start a new game', '#modal');
     await until(page, (code) => window.kidsWorld.session?.started && window.kidsWorld.game?.code !== code && window.kidsWorld.game?.adventure?.stage === 1, first.code);
     await inGame(page);
@@ -8148,7 +8353,7 @@ test('a new game of the isle starts from stage 1, from the title or the isle, wh
     await clickButton(page, 'Leave island', '#modal');
     await until(page, () => !document.getElementById('title').hidden);
     await clickButton(page, 'Adventure Isle');
-    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 10);
+    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 11);
     assert.deepEqual(pageErrors, []);
   } finally {
     await page.browserContext().close();
@@ -8178,7 +8383,7 @@ test('the isle’s second episode starts from the title in a game of its own, wi
     assert.equal(await page.$eval('#modal .ticket-note', (el) => el.textContent), '🎫 You hold the Rainbow Ticket: Episode 2 is open to you.');
     // (Not the third episode's yet, nor any later one's: each takes the one
     // before it, told to its end.)
-    assert.deepEqual(await page.$$eval('#modal .isle-game.locked', (els) => els.map((el) => el.dataset.episode)), ['3', '4', '5', '6', '7']);
+    assert.deepEqual(await page.$$eval('#modal .isle-game.locked', (els) => els.map((el) => el.dataset.episode)), ['3', '4', '5', '6', '7', '8']);
     await page.click('#modal .isle-game.new[data-episode="2"]');
     await until(page, (first) => window.kidsWorld.session?.started && window.kidsWorld.game?.adventure?.stage === first, firstStage(2));
     await inGame(page);
@@ -8367,6 +8572,65 @@ test('the isle’s fifth episode is a big cartoon island under the clouds, told 
     await until(page, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('It’s a trap!')));
     assert.equal(ambush.state, 'on');
     assert.ok(room.adventure.battles.fog.isSeen(ambush.x, ambush.z), 'found, for everyone');
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await page.browserContext().close();
+    await games.shutdown();
+  }
+});
+
+// The eighth episode, the Lost Kingdom: its islands drawn by a renderer of
+// their own (render/vista/: three.js's WebGPU renderer, on a canvas over the
+// game's), real stone, water and light, no block drawn as one — and still
+// played as any island of camps is, its story telling of the Heartstones,
+// its guards real animals.
+test('the isle’s eighth episode, the Lost Kingdom, is drawn by its own WebGPU renderer and played as an island of camps', { skip }, async () => {
+  const games = createGameServer({ log: () => {}, publicAdventure: true });
+  await new Promise((done) => games.listen(0, '127.0.0.1', done));
+  const isle = games.publicAdventure;
+  const { code } = isle.newRun('Happy Panda', Date.now(), 8);
+  const run = isle.runs.find((r) => r.entry?.code === code);
+  const room = run.entry.room;
+  // (Someone who has seen the seventh episode's ending: they hold the
+  // Explorer’s Spyglass; and this game's intro, which plays at its start.)
+  const films = ['intro', 'ending', 'intro2', 'ending2', 'intro3', 'ending3', 'intro4', 'ending4', 'intro5', 'ending5', 'intro6', 'ending6', 'intro7', 'ending7', 'intro8', `intro8@${run.id}.1`];
+  const page = await openPlayer(`http://127.0.0.1:${games.address().port}/`, { name: 'Brave Fox', seenFilms: films });
+  try {
+    await clickButton(page, '⚔️ Adventure');
+    await clickButton(page, 'Adventure Isle');
+    await until(page, (c) => document.querySelector(`#modal .isle-game[data-code="${c}"]`), code);
+    await page.click(`#modal .isle-game[data-code="${code}"]`);
+    await inGame(page);
+    await page.evaluate(() => window.kidsWorld.ui.closeModal());
+    // Its own renderer, once it has started: its canvas shown over the game's,
+    // the island drawn by it, the blocks' terrain with nothing of its own.
+    await until(page, () => window.kidsWorld.renderer.vistaReady || window.kidsWorld.renderer.vistaFailed, null, 60000);
+    const seen = await page.evaluate(() => {
+      const r = window.kidsWorld.renderer;
+      return {
+        ready: r.vistaReady,
+        theme: window.kidsWorld.game.world.theme,
+        shown: Boolean(document.querySelector('.vista-canvas.on')),
+        drawn: r.vista.world.group.children.length,
+        blocks: r.terrain.group.children.filter((c) => c.name?.startsWith('chunk') && c.children.some((m) => m.geometry?.getAttribute('uvl'))).length,
+      };
+    });
+    assert.deepEqual([seen.ready, seen.theme, seen.shown, seen.blocks], [true, 'lostverdant', true, 0]);
+    assert.ok(seen.drawn > 5, 'ground, sea, sky, plants and ruins');
+    // A picture of it, buttons and all left out.
+    const shot = await page.evaluate(() => window.kidsWorld.renderer.photo());
+    assert.ok(shot.startsWith('data:image/png') && shot.length > 20000, `a picture (${shot.length})`);
+    // The island card and the story: its camps, and the Heartstones to win back.
+    await page.click('#island-badge');
+    await until(page, () => document.querySelectorAll('#modal .adventure-list .camp').length >= 4);
+    const card = await page.$eval('#modal', (el) => el.textContent);
+    for (const text of ['The Verdant Ruins', 'Heartstones0 of 5', 'Mossy Steps', 'Temple of Leaves']) assert.ok(card.includes(text), `${text} in ${card}`);
+    await page.evaluate(() => window.kidsWorld.ui.closeModal());
+    // Its guards are real animals, drawn as the Wild Isle's are.
+    const c = room.adventure.camps[0];
+    const boar = room.monsters.add(room.world, c.x + 0.5, c.y, c.z + 0.5, { camp: c.id, kind: 'boar' });
+    await until(page, (id) => window.kidsWorld.game.monsters.get(id)?.model, boar.id);
+    assert.equal(await page.evaluate((id) => window.kidsWorld.game.monsters.get(id).model.constructor.name, boar.id), 'RealAnimal');
     assert.deepEqual(pageErrors, []);
   } finally {
     await page.browserContext().close();
@@ -8715,9 +8979,9 @@ test('the isle’s second episode is shut to whoever holds no ticket to it, and 
     assert.equal(await page.evaluate(() => window.kidsWorld.isle.data.stats.toldstar), 0);
     await clickButton(page, '⚔️ Adventure');
     await clickButton(page, 'Adventure Isle');
-    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 9);
+    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 10);
     const rows = await page.$$eval('#modal .isle-game', (els) => els.map((el) => [el.classList.contains('locked'), el.textContent]));
-    assert.deepEqual(rows.map((r) => r[0]), [false, true, false, true, true, true, true, true, true], 'the first episode open, every later one shut');
+    assert.deepEqual(rows.map((r) => r[0]), [false, true, false, true, true, true, true, true, true, true], 'the first episode open, every later one shut');
     assert.match(rows[1][1], /Episode 2 · Stage 1 of 7: Tulip FieldsNeeds the 🎫 Rainbow Ticket🔒/);
     assert.match(rows[3][1], /Start Episode 2Needs the 🎫 Rainbow Ticket: pop King Grumble at the end of Episode 1🔒/);
     assert.equal(await page.$('#modal .ticket-note'), null);
@@ -8743,7 +9007,7 @@ test('the isle’s second episode is shut to whoever holds no ticket to it, and 
     // the second is shut too, and there is no ticket in the isle's backpack.
     await noToasts();
     await clickButton(page, 'Adventure Isle');
-    await until(page, () => !document.getElementById('modal').hidden && document.querySelectorAll('#modal .isle-game').length === 9);
+    await until(page, () => !document.getElementById('modal').hidden && document.querySelectorAll('#modal .isle-game').length === 10);
     await page.click(`#modal .isle-game[data-code="${isle.room.code}"]`);
     await inGame(page);
     await page.evaluate(() => window.kidsWorld.ui.backpackDialog());
@@ -8813,25 +9077,33 @@ test('a stage of the isle won shows everyone’s results and pays each by what t
     room.broadcast({ t: 'won', by: pids, hero: me, x: c.x, y: c.y, z: c.z, board });
     const mine = board.find((r) => r.id === me);
     assert.deepEqual([mine.place, mine.score, mine.gems], [1, 6 * 2 + 9 * 3 + 25 + 5, 2]);
-    await until(page, () => document.querySelector('#modal .ranking.results'));
+    // Over the whole screen: the stage's trophy, and under it everyone's results.
+    await until(page, () => document.querySelector('.soul-show.board .ranking.results'));
+    await heldShow(page);
     const shown = await page.evaluate(() => ({
-      title: document.querySelector('#modal h2').textContent,
-      you: document.querySelector('#modal .results-you').textContent,
-      rows: [...document.querySelectorAll('#modal .ranking.results .rank-row')].map((el) => el.textContent),
-      first: document.querySelector('#modal .rank-row').classList.contains('you'),
+      label: document.querySelector('.soul-show').getAttribute('aria-label'),
+      title: document.querySelector('.soul-show h2').textContent,
+      you: document.querySelector('.soul-show .results-you .results-cheer').textContent,
+      got: document.querySelector('.soul-show .prize-pills').getAttribute('aria-label'),
+      rows: [...document.querySelectorAll('.soul-show .ranking.results .rank-row')].map((el) => el.textContent),
+      first: document.querySelector('.soul-show .rank-row').classList.contains('you'),
     }));
+    assert.equal(shown.label, 'Shipwreck Shore won! Everyone’s results');
     assert.match(shown.title, /🏆 Shipwreck Shore won!/);
-    assert.match(shown.you, new RegExp(`You helped the most! You got 🪙 ${mine.coins} coins and 💎 2 diamonds`));
+    assert.equal(shown.you, '🏅 You helped the most!');
+    assert.equal(shown.got, `You got ${mine.coins} coins and 2 diamonds`);
     assert.equal(shown.rows.length, 2);
-    assert.match(shown.rows[0], /🥇Brave Fox \(you\)👾 6👑 9🚩 25s🤝 1⭐ 69🪙 \d+ 💎 2/);
-    assert.match(shown.rows[1], /🥈Sunny Otter👾 2⭐ 4🪙 6 💎 1/);
+    assert.match(shown.rows[0], /^🥇.+Brave Fox \(you\)👾 6👑 9🚩 25s🤝 1⭐ 69🪙 \d+ 💎 2$/u);
+    assert.match(shown.rows[1], /^🥈.+Sunny Otter👾 2⭐ 4🪙 6 💎 1$/u);
     assert.ok(shown.first, 'you, picked out');
+    // What you got, counted in.
+    await until(page, (n) => document.querySelector('.soul-show .pill.coins b')?.textContent === `+${n}` && document.querySelector('.soul-show .pill.gems b')?.textContent === '+2', mine.coins);
     const after = await page.evaluate(() => ({ coins: window.kidsWorld.isle.data.coins, diamonds: window.kidsWorld.isle.data.basket.diamond }));
     assert.deepEqual(after, { coins: before.coins + mine.coins, diamonds: before.diamonds + 2 }, 'paid your own share');
     // The golden key quiz waits for it, and comes up once it is closed.
     await delay(2000);
-    assert.ok(await page.evaluate(() => !!document.querySelector('#modal .ranking.results')), 'not over the results');
-    await clickButton(page, 'Done', '#modal');
+    assert.ok(await page.evaluate(() => !!document.querySelector('.soul-show .ranking.results') && document.getElementById('modal').hidden), 'not over the results');
+    await clickButton(page, 'Done', '.soul-show');
     await until(page, () => !document.getElementById('modal').hidden && document.querySelector('#modal h2')?.textContent.includes('golden key quiz'));
     assert.deepEqual(pageErrors, []);
   } finally {
@@ -9613,9 +9885,13 @@ test('treasure chest keys on Adventure Isle come only from a quiz after a camp i
   await until(page, () => window.kidsWorld.game.quiz?.keyQuiz && document.querySelector('#modal .quiz-answer'));
   await answer(true);
   await clickButton(page, 'How you did', '#modal');
-  await until(page, () => document.querySelector('#modal .quiz-result')?.textContent.includes('golden key'));
+  // A golden key: shown over the whole screen, the quiz's window gone.
+  await until(page, () => document.querySelector('.soul-show.prize') && document.getElementById('modal').hidden);
+  await heldShow(page);
+  assert.match(await page.$eval('.soul-show', (el) => el.textContent), /Right! You earned a golden key!👑 Golden KeyYou have 👑 1 golden key now/);
   assert.deepEqual(await page.evaluate(() => [window.kidsWorld.isle.data.keys, window.kidsWorld.isle.data.gkeys]), [0, 1]);
-  await clickButton(page, 'Done', '#modal');
+  await clickButton(page, 'Hooray!', '.soul-show');
+  await until(page, () => !document.querySelector('.soul-show') && window.kidsWorld.input.enabled);
   const before = await page.evaluate(() => ({ coins: window.kidsWorld.isle.data.coins, diamonds: window.kidsWorld.isle.data.basket.diamond }));
   await standBy(gc);
   await until(page, () => !document.getElementById('ride').hidden && document.getElementById('ride').textContent.includes('👑 Open'));
@@ -9934,18 +10210,29 @@ test('two soul weapons are combined into one and taken apart again, and a duel s
     await until(page, () => [...document.querySelectorAll('#modal .shop-card.gear')].filter((c) => c.textContent.includes('Never wears out')).length === 3);
     await clickButton(page, '⚒️ Soul Forge', '#modal');
     await until(page, () => document.querySelectorAll('#modal .forge-weapon').length === 3);
+    // Once its 3D stage is in, the forge draws the cards again with their
+    // pictures, moving them: a click meant for one can land on another.
+    await until(page, () => document.querySelectorAll('#modal .forge-weapon img').length === 3);
     await pick('nod');
     await pick('star');
     await until(page, () => document.querySelector('#modal .forge-fusion')?.textContent.includes('Lullaby + Starfall = Moonstar'));
     await clickButton(page, '⇄', '#modal');
     await until(page, () => document.querySelector('#modal .forge-fusion')?.textContent.includes('Starfall + Lullaby = Moonstar'));
+    // (The sticker it earns is told of over the show, once the weapon has
+    // been seen: noted as it comes, as a toast is gone after a few seconds,
+    // sooner than a busy page may be looked at again.)
+    await page.evaluate(() => {
+      window.stickerToasts = [];
+      new MutationObserver((changes) => {
+        for (const c of changes) for (const el of c.addedNodes) if (el.classList?.contains('sticker')) window.stickerToasts.push({ text: el.textContent, told: Boolean(window.kidsWorld.ui.soulScreen?.told) });
+      }).observe(document.getElementById('toasts'), { childList: true });
+    });
     await clickButton(page, '💫 Combine them!', '#modal');
-    // (The sticker it earns is told of over the show, once the weapon has been seen.)
     const stickers = () => page.$$eval('#toasts .sticker', (list) => list.map((el) => el.textContent));
     await until(page, () => Boolean(window.kidsWorld.ui.soulScreen));
     assert.deepEqual(await stickers(), []);
     await forward('Moonstar');
-    assert.ok((await stickers()).some((t) => t.includes('New sticker: Two Souls in One!')));
+    await until(page, () => window.stickerToasts.some((t) => t.told && t.text.includes('New sticker: Two Souls in One!')));
     assert.ok(await page.evaluate(() => Number(getComputedStyle(document.getElementById('toasts')).zIndex) > Number(getComputedStyle(document.querySelector('.soul-show')).zIndex)));
     assert.ok(await page.$eval('.soul-show', (el) => el.textContent.includes('13 and 13 → 16')));
     assert.deepEqual((await held()).held, ['star+nod', 'bells']);
@@ -9979,6 +10266,91 @@ test('two soul weapons are combined into one and taken apart again, and a duel s
     await clickButton(page, '🚪 Give up this try', '#modal');
     await until(page, () => !window.kidsWorld.session && !document.getElementById('title').hidden);
     assert.deepEqual((await held()).made, ['toon'], 'it waits at the forge');
+  } finally {
+    await page.browserContext().close();
+    await games.shutdown();
+  }
+});
+
+// Parts of soul weapons traded with a friend on the isle (shared/trades.js,
+// ui-trade.js): asked from the Soul Forge, what the friend puts in and which of
+// yours they lack shown as it comes, ✅ Trade! on both sides, and the parts changed
+// hands; then asked by the friend, a card, turned down and taken up, and the friend
+// stopping.
+test('parts of soul weapons are traded with a friend on the isle: both say ✅ Trade!, and they change hands', { skip }, async () => {
+  const games = createGameServer({ log: () => {}, publicAdventure: true });
+  await new Promise((done) => games.listen(0, '127.0.0.1', done));
+  const { room } = games.publicAdventure;
+  const heard = [];
+  const friend = { send: (text) => heard.push(JSON.parse(text)), close() {} };
+  room.attach(friend);
+  room.receive(friend, { t: 'join', protocol: PROTOCOL, name: 'Happy Panda', look: { animal: 'panda' }, tickets: [], trade: true });
+  const panda = heard.find((m) => m.t === 'welcome').you;
+  const said = (fn) => [...heard].reverse().find((m) => m.t === 'trade' && fn(m));
+  const tell = (msg) => room.receive(friend, { t: 'trade', ...msg });
+  const page = await openPlayer(`http://127.0.0.1:${games.address().port}/`, { name: 'Keen Owl' });
+  const star = () => page.evaluate(() => window.kidsWorld.isle.data.gear.souls.parts.star);
+  try {
+    await clickButton(page, '⚔️ Adventure');
+    await clickButton(page, 'Adventure Isle');
+    await inGame(page);
+    await until(page, () => window.kidsWorld.game?.profile === window.kidsWorld.isle && window.kidsWorld.game.players.size === 2);
+    for (const p of room.players.values()) p.safeUntil = Infinity;
+    // Three Comet Pommels, two of them to spare, and the only Midnight Grip.
+    await page.evaluate(() => {
+      window.kidsWorld.isle.data.gear.souls.parts = { star: [3, 1, 0, 0, 0, 0, 0, 0] };
+      window.kidsWorld.ui.backpackDialog();
+    });
+    await clickButton(page, '⚒️ Soul Forge', '#modal');
+    await clickButton(page, '🤝 Trade parts', '#modal');
+    await clickButton(page, 'Happy Panda', '#modal .trade-friends');
+    await until(page, () => document.querySelector('#modal .trade-side.theirs')?.textContent.includes('Waiting for Happy Panda to come'));
+    const asked = said((m) => m.s).s;
+    assert.deepEqual([asked.b, asked.here], [panda, false]);
+    for (let n = 0; n < 50 && !said((m) => m.s?.wants[0].length); n++) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(said((m) => m.s?.wants[0].length).s.wants[0].some(([k, i]) => k === 'star' && i === 2), 'what you lack, for the friend to see');
+    // The friend comes, puts in a Dawn Wing, which you lack, and lacks a Comet Pommel.
+    tell({ op: 'join', id: asked.id });
+    tell({ op: 'give', id: asked.id, give: [['star', 2, 1]], wants: [['star', 0], ['star', 5]] });
+    await until(page, () => document.querySelector('#modal .trade-side.theirs .trade-part[data-part="star:2"]')?.textContent.includes('New for you'));
+    await until(page, () => document.querySelector('#modal .trade-spares .trade-part[data-part="star:0"]')?.textContent.includes('Happy Panda needs it'));
+    assert.equal(await page.$('#modal .trade-spares .trade-part[data-part="star:1"]'), null, 'the only Midnight Grip is not to spare');
+    // In goes a Comet Pommel, and ✅.
+    await page.click('#modal .trade-spares .trade-part[data-part="star:0"]');
+    await until(page, () => document.querySelector('#modal .trade-side.mine .trade-part[data-part="star:0"]'));
+    await clickButton(page, '✅ Trade!', '#modal');
+    await until(page, () => document.querySelector('#modal .trade-side.mine')?.textContent.includes('You said Trade'));
+    const s = said((m) => m.s?.ok[0]).s;
+    assert.deepEqual(s.give, [[['star', 0, 1]], [['star', 2, 1]]]);
+    assert.deepEqual(await star(), [3, 1, 0, 0, 0, 0, 0, 0], 'nothing till both say so');
+    tell({ op: 'ok', id: s.id, v: s.v, on: true });
+    await until(page, () => document.querySelector('#modal h2')?.textContent.includes('Traded with Happy Panda'));
+    assert.match(await page.$eval('#modal', (el) => el.textContent), /You got.*Dawn Wing.*New!.*You gave.*Comet Pommel/);
+    assert.deepEqual(await star(), [2, 1, 1, 0, 0, 0, 0, 0]);
+    assert.deepEqual(said((m) => m.done).done.give, s.give, 'the friend hears it done too');
+    assert.deepEqual(await page.evaluate(() => [window.kidsWorld.isle.data.stats.trades, Boolean(window.kidsWorld.isle.data.stickers.swapsies)]), [1, true]);
+    await clickButton(page, '👍 OK', '#modal');
+    await until(page, () => document.getElementById('modal').hidden);
+
+    // Asked by the friend: a card. Not now — and they hear so.
+    const me = await page.evaluate(() => window.kidsWorld.game.pid);
+    tell({ op: 'ask', to: me });
+    await until(page, () => document.querySelector('#invitations .trade-ask')?.textContent.includes('Happy Panda wants to 🤝 trade parts'));
+    await clickButton(page, 'Not now', '#invitations .trade-ask');
+    await until(page, () => !document.querySelector('#invitations .trade-ask'));
+    for (let n = 0; n < 50 && !said((m) => m.end); n++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(said((m) => m.end).end.by, me);
+    assert.ok(await page.evaluate(() => document.getElementById('modal').hidden), 'no window for it');
+    // Asked again, and taken up: the window. The friend stops, and you are told.
+    room.players.get(panda).tradeAskAt = -Infinity;
+    tell({ op: 'ask', to: me });
+    await until(page, () => document.querySelector('#invitations .trade-ask'));
+    await clickButton(page, 'Let’s trade', '#invitations .trade-ask');
+    await until(page, () => document.querySelector('#modal .trade-side.theirs')?.textContent.includes('Happy Panda is choosing'));
+    tell({ op: 'close', id: said((m) => m.s?.here).s.id });
+    await until(page, () => document.getElementById('modal').hidden && [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Happy Panda stopped trading')));
+    assert.equal(await page.evaluate(() => window.kidsWorld.game.trade), null);
+    assert.deepEqual(pageErrors, []);
   } finally {
     await page.browserContext().close();
     await games.shutdown();

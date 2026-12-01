@@ -261,6 +261,60 @@ export class Zai {
     return this.read(words);
   }
 
+  // The model's next move as tool calls, called natively (CTB's workers,
+  // ctb-agent.js) rather than written out in JSON mode, where a bad day at
+  // Z.ai once turned most answers into keys like "thoughtkseniya". messages
+  // in the API's own shape: answers with their tool_calls and their thinking
+  // (reasoning_content) given back as they came, so the model keeps its plan
+  // (thinking kept, clear_thinking off), and each result as a tool message
+  // naming the call it answers. tools: function definitions. Resolves to
+  // { content, reasoning, calls: [{ id, name, args }] }, calls [] when it
+  // answered in words alone; a call whose arguments are not a JSON object
+  // has args null and its words as bad, to be refused rather than guessed
+  // at. trace and opts as for chat; trace.raw is the answer as it came.
+  async act(messages, tools, trace = null, opts = {}) {
+    if (!this.key) throw new Error('Z.ai has no API key (ZAI_API_KEY)');
+    const url = await this.pick();
+    if (!url) throw this.busy ?? new Error('Z.ai is not answering (or the API key is no good)');
+    const options = { ...ZAI_OPTIONS, ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}), ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) };
+    if (trace) {
+      trace.sentAt = Date.now();
+      trace.model = this.model;
+      trace.options = options;
+    }
+    const res = await this.fetch(`${url}/chat/completions`, {
+      method: 'POST',
+      headers: this.headers(),
+      body: JSON.stringify({ model: this.model, messages, tools, tool_choice: 'auto', stream: false, temperature: options.temperature, max_tokens: options.max_tokens, thinking: { type: 'enabled', clear_thinking: false } }),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS),
+    });
+    if (!res.ok) throw await this.trouble(res);
+    const body = await res.json();
+    const message = body.choices?.[0]?.message ?? {};
+    const called = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+    if (trace) {
+      trace.raw = JSON.stringify({ content: message.content ?? '', tool_calls: called });
+      trace.reasoning = message.reasoning_content ?? '';
+      trace.finish = body.choices?.[0]?.finish_reason ?? '';
+      trace.zai = { promptTokens: body.usage?.prompt_tokens ?? null, tokens: body.usage?.completion_tokens ?? null, cachedTokens: body.usage?.prompt_tokens_details?.cached_tokens ?? null, reasoningTokens: body.usage?.completion_tokens_details?.reasoning_tokens ?? null };
+      spent(trace, this, body.usage?.prompt_tokens, body.usage?.completion_tokens);
+    }
+    if (!body.choices?.length) throw new Error('Z.ai said nothing it could read');
+    const calls = called.map((c, k) => {
+      const given = c.function?.arguments;
+      // A JSON string, as OpenAI sends it, or (as Z.ai's reference says) an object.
+      let args = given && typeof given === 'object' ? given : null;
+      if (typeof given === 'string') {
+        try {
+          args = given.trim() ? JSON.parse(given) : {};
+        } catch {}
+      }
+      const whole = args && typeof args === 'object' && !Array.isArray(args);
+      return { id: String(c.id || `call_${k}`), name: String(c.function?.name ?? ''), args: whole ? args : null, ...(whole ? {} : { bad: typeof given === 'string' ? given : JSON.stringify(given ?? null) }) };
+    });
+    return { content: typeof message.content === 'string' ? message.content : '', reasoning: typeof message.reasoning_content === 'string' ? message.reasoning_content : '', calls };
+  }
+
   // What a picture (a data: URL) shows, in words, as a vision model
   // (ZAI_VISION_MODEL) answers what is asked of it: '' when it says nothing.
   // trace as for chat, its usage under that model.

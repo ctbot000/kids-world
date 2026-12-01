@@ -1,37 +1,23 @@
 // A CTB worker's hands (ctb.js): one task done on a copy of this project,
 // a git worktree of its own, by a language model — one of Z.ai's GLM models
-// (llm.js), with no local standby — that looks around, edits
-// and runs tests one step at a time. Each step is one JSON answer naming a
-// tool (JSON mode, as the AI friend answers, so even a model with no tool
-// calling of its own can work): list, read, search, write, edit, test, diff,
-// and done or give_up at the end. Every path stays inside the worktree, and
-// the only command it can run is node's test runner on a test file there.
+// (llm.js), with no local standby — that looks around, edits and runs tests
+// a step at a time. It calls its tools natively (llm.act): each answer, a
+// step, is its thinking and one tool call or several, and its thinking goes
+// back to it with the results, so it keeps its plan from one step to the
+// next. The tools: list, read, search, write, edit, test, diff, and done or
+// give_up at the end. Every path stays inside the worktree, the only command
+// it can run is node's test runner on a test file there (the end-to-end
+// tests a name at a time), and a JavaScript or JSON file it writes or edits
+// is checked for syntax errors at once.
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const TOOLS = ['list', 'read', 'search', 'write', 'edit', 'test', 'diff', 'done', 'give_up'];
 
-// The shape of every step.
-export const STEP_SCHEMA = {
-  type: 'object',
-  properties: {
-    thought: { type: 'string' },
-    tool: { type: 'string', enum: TOOLS },
-    path: { type: 'string' },
-    from: { type: 'integer' },
-    to: { type: 'integer' },
-    query: { type: 'string' },
-    content: { type: 'string' },
-    old: { type: 'string' },
-    new: { type: 'string' },
-    title: { type: 'string' },
-    summary: { type: 'string' },
-  },
-  required: ['thought', 'tool'],
-};
-
-// Steps for one task. A change across a few big files took a worker more
+// Steps for one task, a step being one answer from the model, however many
+// tools it calls in it. A change across a few big files took a worker more
 // than 60 just to read its way round them.
 export const MAX_STEPS = 100;
 // With nothing changed yet, the share of the steps after which a worker is
@@ -42,8 +28,7 @@ const NUDGE_AT = 0.4;
 const LOOK_UNTIL = 0.6;
 const LOOKING = new Set(['list', 'read', 'search']);
 // What a worker out of steps is asked for, for the next try to carry on from.
-const HANDOFF = 'You are out of steps. What you have changed is kept, and the next try carries on from it, starting with only the task and what you write now. Write that note: what is done (files and what each change does), what is left to do, and anything to check or fix first (a test not yet run, an edit that may be wrong). Plain, short lines, at most 15. Answer as JSON: {"summary": the note}.';
-export const HANDOFF_SCHEMA = { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] };
+const HANDOFF = 'You are out of steps. What you have changed is kept, and the next try carries on from it, starting with only the task and what you write now. Write that note: what is done (files and what each change does), what is left to do, and anything to check or fix first (a test not yet run, an edit that may be wrong). Plain, short lines, at most 15, as your answer in words: call no tool.';
 const HANDOFF_MAX = 3000;
 // The model's failures in a row (an empty answer now and then) a task survives.
 const FAILURES = 5;
@@ -54,38 +39,90 @@ const FAILURES = 5;
 const BUSY_WAITS = [5, 15, 30, 60, 120, 240].map((s) => s * 1000);
 // The longest wait the model may ask for itself (Retry-After).
 const WAIT_MAX = 10 * 60 * 1000;
-// How much of a tool's result the model sees, and how much of the older ones.
-const RESULT_MAX = 12000;
+// How much of a read the model sees (up to READ_LINES lines, as many as fit
+// in READ_MAX characters: the big files run to 9,000 lines of about 50
+// characters), of any other result, and of the older ones.
+const READ_LINES = 600;
+const READ_MAX = 40000;
+const RESULT_MAX = 16000;
 const OLD_RESULT_MAX = 400;
-// The newest results kept whole, up to this many characters in all (about
-// 45,000 tokens); older ones are cut short, to keep the prompt a manageable
-// size. Keeping only the newest ten whole, a worker on a change across a few
-// big files forgot what it had read, read it again, and ran out of steps
-// without one edit.
-const KEEP_CHARS = 160000;
-const READ_LINES = 300;
-const SEARCH_HITS = 80;
+// The newest results kept whole, up to KEEP_CHARS in all (about 90,000
+// tokens of GLM's million). Past it the oldest are cut short until the rest
+// is down to KEEP_TO of that, all at once, so the start of the prompt, which
+// Z.ai keeps cached at a lower price, stays the same for many steps instead
+// of changing at every one. Keeping only the newest ten whole, a worker on a
+// change across a few big files forgot what it had read, read it again, and
+// ran out of steps without one edit.
+const KEEP_CHARS = 320000;
+const KEEP_TO = 0.6;
+// The model's thinking given back with its answers, the newest first, up to
+// this many characters; older thinking is left out, whole, in the same way
+// (what is given back must be as it came).
+const THINK_CHARS = 80000;
+const SEARCH_HITS = 100;
 const TEST_MS = 6 * 60000;
+// The end-to-end tests: real Chrome pages playing the game, far too many to
+// run at once, so a name at a time, given longer. On a Mac they run kept
+// awake (caffeinate), as with the display asleep their pages draw nothing.
+const E2E = 'test/e2e.test.js';
+const E2E_MS = 12 * 60000;
+const CAFFEINATE = '/usr/bin/caffeinate';
 const SKIP = new Set(['.git', 'node_modules']);
-// The model's answers: long enough for a file, given time to write it.
-export const LLM_OPTS = { maxTokens: 16000, timeoutMs: 5 * 60000, temperature: 0.2 };
+// The model's answers: long enough for its thinking and a whole file, given
+// time to write them.
+export const LLM_OPTS = { maxTokens: 32000, timeoutMs: 8 * 60000, temperature: 0.2 };
 
-// The project's rules for whoever works on it, as the system prompt says them.
-export function systemPrompt({ name, company = 'CTB', project = 'kids-world', layout = '' }) {
+// A tool as the model is told of it. Each asks for a thought first, which
+// shows on the worker's computer on the island and stays in the
+// conversation as what each step was for.
+const tool = (name, description, properties = {}, required = []) => ({
+  type: 'function',
+  function: {
+    name,
+    description,
+    parameters: {
+      type: 'object',
+      properties: { thought: { type: 'string', description: 'Why this step, in one short sentence (it shows on your computer on the CTB island).' }, ...properties },
+      required: ['thought', ...required],
+    },
+  },
+});
+const str = (description) => ({ type: 'string', description });
+
+export const TOOL_DEFS = [
+  tool('list', 'The files and folders in a folder of the project.', { path: str('The folder; "" for the top.') }),
+  tool('read', `A file's lines, numbered: up to ${READ_LINES} at a time, fewer when they are long (about ${READ_MAX / 1000},000 characters). What you read stays above: read each part once and go back to it there.`, { path: str('The file.'), from: { type: 'integer', description: 'The first line, counting from 1.' }, to: { type: 'integer', description: 'The last line.' } }, ['path']),
+  tool('search', `Lines containing a text, in a file or a folder or everywhere (up to ${SEARCH_HITS} shown).`, { query: str('What to find: the text exactly as written, or with regex a Perl regular expression.'), path: str('A file or folder to look in; leave it out for everywhere.'), regex: { type: 'boolean', description: 'query is a Perl regular expression, such as "stepBombs\\s*\\(".' }, ignore_case: { type: 'boolean', description: 'Capital and small letters alike.' } }, ['query']),
+  tool('write', 'A new file, or a whole file replaced; prefer edit for an existing file. A JavaScript or JSON file is checked as it is written, and you are told of a syntax error.', { path: str('The file.'), content: str('All of it.') }, ['path', 'content']),
+  tool('edit', 'Replace the text old, which must appear exactly once in the file (copy it exactly, with its indentation), with new. A JavaScript or JSON file is checked after the edit, and you are told of a syntax error.', { path: str('The file.'), old: str('The text there now.'), new: str('The text to put there instead.') }, ['path', 'old', 'new']),
+  tool('test', `Run one test file in test/ with node --test, such as test/school.test.js: run the tests for what you changed. ${E2E} plays the game in real Chrome pages and is far too long to run whole: give name to run only the tests whose titles contain it, and touch to play them as on a touch screen.`, { path: str('The test file.'), name: str(`Part of the titles of the tests to run (for ${E2E}, needed).`), touch: { type: 'boolean', description: `For ${E2E}: as on a touch screen, with no mouse.` } }, ['path']),
+  tool('diff', 'What you have changed so far.'),
+  tool('done', 'Finished: the change is whole and the tests you ran pass. All the unit tests are run then, and any that fail come back to you.', { title: str('The pull request title: short, imperative.'), summary: str('What you changed and how you tested it, in Markdown.') }, ['title', 'summary']),
+  tool('give_up', 'The task cannot be done at all (unclear, or impossible). Not for running short of steps: when they run out, what you have changed is kept, and the next try carries on from it.', { summary: str('Why it cannot be done.') }, ['summary']),
+];
+
+// Today's date in Korea, where the game's news is dated.
+export const today = (now = Date.now()) => new Date(now + 9 * 3600000).toISOString().slice(0, 10);
+
+// The project's rules for whoever works on it, as the system prompt says
+// them, with what reviews of the workers' earlier pull requests found
+// missing most often (the merge-pr skill fixed those before merging).
+export function systemPrompt({ name, company = 'CTB', project = 'kids-world', layout = '', date = today() }) {
   return [
     `You are ${name}, a software engineer at ${company}, a company that builds ${project}: a 3D block-building island game for kids, played together in the browser, with pets and animals to ride and adventures with monsters to bop (three.js, plain ES modules, no build step; a Node server in server/; tests with node:test in test/).`,
-    'You are given one task, a GitHub issue. Do it by changing the code in your working copy, then finish. You work one step at a time: every answer is one JSON object naming one tool and its arguments, with a short thought first.',
-    'Tools:',
-    '- list {path}: the files and folders in a folder ("" for the top).',
-    `- read {path, from, to}: a file's lines, numbered (at most ${READ_LINES} at a time; from and to are 1-based line numbers).`,
-    '- search {query, path}: lines containing the text query (exact, case-sensitive), in path or everywhere.',
-    '- write {path, content}: a new file, or a whole file replaced. Prefer edit for existing files.',
-    '- edit {path, old, new}: replace the text old, which must appear exactly once in the file (copy it exactly, with its indentation), with new.',
-    '- test {path}: run one test file with node --test, such as test/school.test.js. Run the tests for what you changed, and add or update tests for new behaviour.',
-    '- diff {}: what you have changed so far.',
-    '- done {title, summary}: finished. title is the pull request title (short, imperative); summary says what you changed and how you tested it, in Markdown.',
-    '- give_up {summary}: the task cannot be done at all (unclear, or impossible); say why. Not for running short of steps: when they run out, what you have changed is kept, and the next try carries on from it.',
-    'What you read stays above, so read each part of a file once and go back to it there. Rules: read the code around a change before making it, and match its style, naming and comment density (comments in plain words saying what and why). Keep the change focused on the task. Never edit package-lock.json, public/vendor/ or public/keeper.json. A file you add only to try something out (a scratch test) is no part of the change: when you are done with it, write it empty, and it is left out; any file named with scratch or debug in test/ is left out too. If the change is visible to players, update README.md where it describes that part of the game. Do not finish before the tests you ran pass.',
+    'You are given one task, a GitHub issue. Do it by changing the code in your working copy with your tools, then call done. Each answer of yours is a step: call one tool in it, or several at once when they do not depend on each other (reading a few files, say). Look before you change: read the code around a change, and find how the game already does something like it, to do it the same way.',
+    'Rules: match the style, naming and comment density of the code around a change (comments in plain words saying what and why). Keep the change focused on the task, and leave alone what it does not ask to change. Never edit package-lock.json, public/vendor/ or public/keeper.json. A file you add only to try something out (a scratch test) is no part of the change: when you are done with it, write it empty, and it is left out; any file named with scratch or debug in test/ is left out too. Do not finish before the tests you ran pass.',
+    'What reviews of earlier pull requests found missing most often, so check each one:',
+    '- A player must get to it in play. Follow the path from the key or button (ui.js, main.js) through game.js and the message to room.js and the sims, and look for guards that already rule the case out (riding, say). A unit test that sets a state up by hand, or calls a room method directly, proves that method, not that a player gets there: test the way play goes, at its pace (a player’s moves reach the room about every 100 ms, out of step with its ticks).',
+    '- Every way to play: a button for touch screens as well as a key, and it fits on a phone.',
+    '- Friends: what one player does, the others on the island see, sent through the room and drawn on their pages. New fields go at the end of what is packed (pack and unpack), and older saves and messages still read.',
+    '- Adventure Isle, the shared story island (game.shared), has rules of its own: a change meant for islands must not reach it unless the task says so.',
+    '- What a player keeps (stats, profile) is merged across their devices by the keeper: anything new that is kept must merge without losing what either device had.',
+    '- Never catch an error and carry on as if nothing happened: a swallowed error once hid a window that never drew its pictures.',
+    '- Search a new name before using it: a field named like a method of the same object (avatar.swing, the weapon swing) breaks that method.',
+    '- In a single-quoted string, write an apostrophe as ’ (King’s), as the code does: a straight one ends the string, and a syntax error in a page script stops the whole game.',
+    `- Anything a player sees or does gets an end-to-end test in ${E2E} that plays it in a real page: put it beside a test of something like it, start it the way that one does, and run it with test and its name, with touch too when it has a button.`,
+    `- README.md: under "What you can do", what a player can do now, and under "Tests", what the tests cover. Anything players will notice also gets a What’s new entry at the top of NEWS in public/js/news.js: a new id, today’s date (${date}), an icon, a title and a few lines for kids.`,
     layout ? `The project's layout, from its README:\n${layout}` : '',
   ]
     .filter(Boolean)
@@ -135,17 +172,23 @@ export function testEnv(env = process.env) {
 const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, max)}\n… (${text.length - max} more characters cut)`);
 // The end of a long output, where test failures and totals are.
 const tail = (text, max) => (text.length <= max ? text : `… (${text.length - max} characters cut)\n${text.slice(-max)}`);
+// A test's name as a pattern matching just that text.
+const literally = (text) => text.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+// A read's first line, which says what it holds (and how far a read cut
+// short by its size got).
+const READ_HEAD = /^.* \(lines (\d+)-(\d+) of (\d+)[^)\n]*\)\n/;
 
 // One task, worked through: run() resolves to { ok, title, summary, steps }
 // (ok false with why on giving up, running out of steps, or the model
-// failing). onStep is told of each step, for the island and the admin page;
-// onCall of each answer from the model ({ step, ms, trace, error }) and
-// onResult of each result it is given (n, step, the words), for the run log
+// failing). onStep is told of each tool call ({ thought, tool, its
+// arguments, id }, and the step), for the island and the admin page; onCall
+// of each answer from the model ({ step, ms, trace, error }) and onResult of
+// each result it is given (n, the call, the words), for the run log
 // (ctb-runs.js). Work kept from an earlier try: base, the commit the changes
 // are counted from (main as it was), changed, the files changed since, and
 // earlier, what that try said of it.
 export class Agent {
-  constructor({ llm, root, name, task, layout = '', maxSteps = MAX_STEPS, onStep = () => {}, onUsage = () => {}, onCall = () => {}, onResult = () => {}, node = process.execPath, stopped = () => false, pause = null, base = 'HEAD', changed = [], earlier = '' }) {
+  constructor({ llm, root, name, task, layout = '', maxSteps = MAX_STEPS, onStep = () => {}, onUsage = () => {}, onCall = () => {}, onResult = () => {}, node = process.execPath, stopped = () => false, pause = null, base = 'HEAD', changed = [], earlier = '', date = today() }) {
     this.llm = llm;
     this.root = root;
     this.name = name;
@@ -165,8 +208,12 @@ export class Agent {
       (async (ms) => {
         for (const end = Date.now() + ms; !this.stopped() && Date.now() < end; ) await new Promise((done) => setTimeout(done, Math.min(1000, end - Date.now())));
       });
+    // The conversation: the system prompt and the task, then each answer
+    // ({ role: 'assistant', content, reasoning, calls }) followed by a
+    // result for each of its calls ({ role: 'tool', id, content }), and now
+    // and then a word from outside (the unit tests failing) as a user turn.
     this.messages = [
-      { role: 'system', content: systemPrompt({ name, layout }) },
+      { role: 'system', content: systemPrompt({ name, layout, date }) },
       { role: 'user', content: `Your task, GitHub issue #${task.number}: ${task.title}\n\n${task.body || '(no description)'}${changed.length ? `\n\nAn earlier try at this did not finish, and its work is already in your working copy (diff shows it): ${changed.join(', ')}. Carry on from it rather than starting over.${earlier ? ` What that try said when it stopped:\n\n${earlier}` : ''}` : ''}` },
     ];
     this.steps = 0;
@@ -175,14 +222,29 @@ export class Agent {
     this.reads = [];
   }
 
-  // The model's next step, the tokens it took counted.
+  // The conversation as the model is sent it, in the API's own shape: the
+  // answers with their tool calls (and their thinking while it is kept),
+  // and each result naming the call it answers.
+  sent() {
+    return this.messages.map((m) => {
+      if (m.role === 'tool') return { role: 'tool', tool_call_id: m.id, content: m.content };
+      if (m.role !== 'assistant') return { role: m.role, content: m.content };
+      return {
+        role: 'assistant',
+        content: m.content ?? '',
+        ...(m.reasoning ? { reasoning_content: m.reasoning } : {}),
+        ...(m.calls?.length ? { tool_calls: m.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.bad ?? JSON.stringify(c.args ?? {}) } })) } : {}),
+      };
+    });
+  }
+
+  // The model's next answer, the tokens it took counted.
   async next() {
     const trace = {};
     const t0 = Date.now();
     let error = null;
     try {
-      const messages = this.messages.map(({ role, content }) => ({ role, content }));
-      return await this.llm.chat(messages, STEP_SCHEMA, trace, LLM_OPTS);
+      return await this.llm.act(this.sent(), TOOL_DEFS, trace, LLM_OPTS);
     } catch (e) {
       error = e;
       throw e;
@@ -194,20 +256,45 @@ export class Agent {
 
   // Carries on where a run a restart stopped left off: its steps and their
   // results (its run log's step events, ctb-runs.js), back in the
-  // conversation, as if it had never stopped. How many steps that was.
+  // conversation, as if it had never stopped, the calls of one answer
+  // together (their thinking is not kept there, so it is left out). A log
+  // from before the tools were called natively has one call a step, and an
+  // answer that was no step at all comes back as words. How many steps
+  // that was.
   resume(steps) {
+    let answer = null;
+    let at = null;
     for (const e of steps) {
-      if (e.step?.tool !== 'gate') {
-        this.messages.push({ role: 'assistant', content: JSON.stringify(e.step ?? null) });
-        this.steps++;
+      const step = e.step && typeof e.step === 'object' ? e.step : {};
+      if (step.tool === 'gate') {
+        this.messages.push({ role: 'user', content: e.result, result: true });
+        answer = null;
+        continue;
       }
-      this.messages.push({ role: 'user', content: e.result, result: true });
+      if (!TOOLS.includes(step.tool)) {
+        this.messages.push({ role: 'assistant', content: typeof step.said === 'string' ? step.said : JSON.stringify(e.step ?? null), reasoning: '', calls: [] });
+        this.steps++;
+        this.messages.push({ role: 'user', content: e.result, result: true });
+        answer = null;
+        continue;
+      }
+      if (!answer || e.n !== at) {
+        answer = { role: 'assistant', content: '', reasoning: '', calls: [] };
+        this.messages.push(answer);
+        this.steps++;
+        at = e.n;
+      }
+      const { tool: name, id, ...args } = step;
+      const call = { id: typeof id === 'string' && id ? id : `call_${this.steps}_${answer.calls.length}`, name, args };
+      answer.calls.push(call);
+      this.messages.push({ role: 'tool', id: call.id, content: e.result, result: true });
     }
     this.shorten();
     return this.steps;
   }
 
-  // A result for the model, also told to onResult.
+  // A word for the model from outside its tools (the unit tests failing,
+  // or an answer that called none), as a user turn, also told to onResult.
   tell(step, content, extra = {}) {
     const message = { role: 'user', content, result: true, ...extra };
     this.messages.push(message);
@@ -215,14 +302,36 @@ export class Agent {
     return message;
   }
 
-  // Older results cut short, so the prompt stays a manageable size.
+  // A tool call's result, also told to onResult.
+  answer(call, step, content) {
+    const message = { role: 'tool', id: call.id, content, result: true };
+    this.messages.push(message);
+    this.onResult(this.steps, step, content);
+    return message;
+  }
+
+  // Older results cut short, and older thinking left out, so the prompt
+  // stays a manageable size: each in one go once over its limit, down to
+  // KEEP_TO of it.
   shorten() {
-    let kept = 0;
-    for (const m of this.messages.filter((m) => m.role === 'user' && m.result).reverse()) {
-      kept += m.content.length;
-      if (kept > KEEP_CHARS && m.content.length > OLD_RESULT_MAX && !m.cut) {
+    const results = this.messages.filter((m) => m.result && !m.cut);
+    let kept = results.reduce((sum, m) => sum + m.content.length, 0);
+    if (kept > KEEP_CHARS) {
+      for (const m of results) {
+        if (kept <= KEEP_CHARS * KEEP_TO) break;
+        if (m.content.length <= OLD_RESULT_MAX) continue;
+        kept -= m.content.length;
         m.content = `${m.content.slice(0, OLD_RESULT_MAX)}\n… (older result cut short; read it again if you need it)`;
         m.cut = true;
+      }
+    }
+    const thoughts = this.messages.filter((m) => m.role === 'assistant' && m.reasoning);
+    let thinking = thoughts.reduce((sum, m) => sum + m.reasoning.length, 0);
+    if (thinking > THINK_CHARS) {
+      for (const m of thoughts) {
+        if (thinking <= THINK_CHARS * KEEP_TO) break;
+        thinking -= m.reasoning.length;
+        m.reasoning = '';
       }
     }
   }
@@ -257,9 +366,9 @@ export class Agent {
     let waits = 0;
     while (this.steps < this.maxSteps) {
       if (this.stopped()) return { ok: false, why: 'stopped', steps: this.steps };
-      let step;
+      let answer;
       try {
-        step = await this.next();
+        answer = await this.next();
       } catch (error) {
         if (error.busy && waits < BUSY_WAITS.length) {
           await this.pause(Math.min(Math.max(BUSY_WAITS[waits++], error.waitMs ?? 0), WAIT_MAX));
@@ -271,40 +380,70 @@ export class Agent {
       failures = 0;
       waits = 0;
       this.steps++;
-      if (!step || typeof step !== 'object' || !TOOLS.includes(step.tool)) {
-        this.messages.push({ role: 'assistant', content: JSON.stringify(step ?? null) });
-        this.tell(step, `That is not a step: answer with one JSON object whose tool is one of ${TOOLS.join(', ')}.`);
+      const said = String(answer?.content ?? '').trim();
+      const calls = Array.isArray(answer?.calls) ? answer.calls : [];
+      this.messages.push({ role: 'assistant', content: answer?.content ?? '', reasoning: answer?.reasoning ?? '', calls });
+      if (!calls.length) {
+        this.tell({ thought: said.slice(0, 400), said: said.slice(0, 4000) }, `That is no step: take the next one by calling a tool${this.changed.size ? ', or done if the change is whole and its tests pass' : ''}.${this.footer()}`);
+        this.shorten();
         continue;
       }
-      this.messages.push({ role: 'assistant', content: JSON.stringify(step) });
-      this.onStep(step, this.steps);
-      if (step.tool === 'done') {
-        if (!this.changed.size) {
-          this.tell(step, 'You have changed nothing yet. Make the change first, or give_up if it cannot be done.');
+      let finished = null;
+      for (const [k, call] of calls.entries()) {
+        const { thought = '', ...args } = call.args ?? {};
+        const step = { ...args, thought: String(thought).trim() || said.slice(0, 400) || String(answer?.reasoning ?? '').trim().split('\n')[0].slice(0, 200), tool: call.name, id: call.id };
+        // The step's count, and a push when it is time, after the last
+        // result of an answer.
+        const give = (content) => this.answer(call, step, k === calls.length - 1 ? `${content}${this.footer()}` : content);
+        if (finished) {
+          give('Not done: you finished with an earlier call in this answer.');
           continue;
         }
-        return { ok: true, title: String(step.title || this.task.title).slice(0, 120), summary: String(step.summary || ''), steps: this.steps, changed: [...this.changed] };
+        if (call.bad !== undefined) {
+          give(`Error: the arguments were not one JSON object, so nothing was done. Call ${call.name} again with them as one.`);
+          continue;
+        }
+        if (!TOOLS.includes(call.name)) {
+          give(`Error: there is no tool ${call.name}. The tools are ${TOOLS.join(', ')}.`);
+          continue;
+        }
+        this.onStep(step, this.steps);
+        if (call.name === 'done') {
+          if (!this.changed.size) {
+            give('You have changed nothing yet. Make the change first, or give_up if it cannot be done.');
+            continue;
+          }
+          finished = { ok: true, title: String(step.title || this.task.title).slice(0, 120), summary: String(step.summary || ''), steps: this.steps, changed: [...this.changed] };
+          give('Finished: all the unit tests are run now.');
+          continue;
+        }
+        if (call.name === 'give_up') {
+          finished = { ok: false, why: String(step.summary || 'gave up'), steps: this.steps };
+          give('Given up.');
+          continue;
+        }
+        let result;
+        const seen = step.tool === 'read' ? this.seenAt(step.path, step.from, step.to) : 0;
+        const enough = LOOKING.has(step.tool) && !this.changed.size && this.steps > this.maxSteps * LOOK_UNTIL;
+        this.cutRead = false;
+        try {
+          if (enough) result = 'No more looking around until you have changed something: you have read enough. Make the change now with edit or write, a small first version if need be, from what is above; or give_up and say why.';
+          else if (seen) result = `You read these lines at step ${seen}, and they are still above, whole and unchanged: use them there instead of reading them again.`;
+          else result = await this.use(step);
+        } catch (error) {
+          result = `Error: ${error.message}`;
+        }
+        const message = give(`Result of ${step.tool}:\n${cut(result, step.tool === 'read' ? READ_MAX + 1000 : RESULT_MAX)}`);
+        if (['write', 'edit'].includes(step.tool)) {
+          const rel = this.span(step.path).path;
+          this.reads = this.reads.filter((r) => r.path !== rel);
+        }
+        // Lines read up to the file's end cover any read further down it too.
+        const lines = !seen && !enough && step.tool === 'read' && !this.cutRead && READ_HEAD.exec(result);
+        if (lines) this.reads.push({ ...this.span(step.path), start: Number(lines[1]), end: lines[2] === lines[3] ? Infinity : Number(lines[2]), step: this.steps, message });
       }
-      if (step.tool === 'give_up') return { ok: false, why: String(step.summary || 'gave up'), steps: this.steps };
-      let result;
-      const seen = step.tool === 'read' ? this.seenAt(step.path, step.from, step.to) : 0;
-      const enough = LOOKING.has(step.tool) && !this.changed.size && this.steps > this.maxSteps * LOOK_UNTIL;
-      try {
-        if (enough) result = 'No more looking around until you have changed something: you have read enough. Make the change now with edit or write, a small first version if need be, from what is above; or give_up and say why.';
-        else if (seen) result = `You read these lines at step ${seen}, and they are still above, whole and unchanged: use them there instead of reading them again.`;
-        else result = await this.use(step);
-      } catch (error) {
-        result = `Error: ${error.message}`;
-      }
-      const message = this.tell(step, `Result of ${step.tool}:\n${cut(result, RESULT_MAX)}${this.footer()}`);
-      if (['write', 'edit'].includes(step.tool)) {
-        const rel = this.span(step.path).path;
-        this.reads = this.reads.filter((r) => r.path !== rel);
-      }
-      // Lines read up to the file's end cover any read further down it too.
-      const lines = !seen && !enough && step.tool === 'read' && /^.* \(lines (\d+)-(\d+) of (\d+)\)\n/.exec(result);
-      if (lines && result.length <= RESULT_MAX) this.reads.push({ ...this.span(step.path), start: Number(lines[1]), end: lines[2] === lines[3] ? Infinity : Number(lines[2]), step: this.steps, message });
       this.shorten();
+      if (finished) return finished;
     }
     return { ok: false, why: `ran out of steps (${this.maxSteps})`, outOfSteps: true, steps: this.steps };
   }
@@ -316,9 +455,10 @@ export class Agent {
     const t0 = Date.now();
     let error = null;
     try {
-      const messages = [...this.messages.map(({ role, content }) => ({ role, content })), { role: 'user', content: HANDOFF }];
-      const answer = await this.llm.chat(messages, HANDOFF_SCHEMA, trace, LLM_OPTS);
-      return String(answer?.summary ?? '').trim().slice(0, HANDOFF_MAX);
+      const answer = await this.llm.act([...this.sent(), { role: 'user', content: HANDOFF }], TOOL_DEFS, trace, LLM_OPTS);
+      // Words, as asked; or, calling a tool all the same, what it summed up there.
+      const note = String(answer?.content ?? '').trim() || String(answer?.calls?.find((c) => typeof c.args?.summary === 'string')?.args.summary ?? '').trim();
+      return note.slice(0, HANDOFF_MAX);
     } catch (e) {
       error = e;
       return '';
@@ -336,13 +476,13 @@ export class Agent {
       case 'read':
         return this.read(step.path, step.from, step.to);
       case 'search':
-        return this.search(step.query, step.path);
+        return this.search(step.query, step.path, { regex: step.regex === true, ignoreCase: step.ignore_case === true });
       case 'write':
         return this.write(step.path, step.content);
       case 'edit':
         return this.edit(step.path, step.old, step.new);
       case 'test':
-        return this.test(step.path);
+        return this.test(step.path, { name: step.name, touch: step.touch === true });
       case 'diff':
         return this.diff();
     }
@@ -362,21 +502,66 @@ export class Agent {
     return names.sort().join('\n') || '(empty)';
   }
 
+  // Lines from..to, as many as fit in READ_MAX characters: the first line
+  // says which, and where to read on from when they did not all fit. A
+  // single line longer than all of that is cut, and the read marked so
+  // (cutRead), as it is not all in view.
   async read(path, from, to) {
     const lines = (await readFile(await this.file(path), 'utf8')).split('\n');
     const start = Math.max(1, Number.isInteger(from) ? from : 1);
-    const end = Math.min(lines.length, Number.isInteger(to) && to >= start ? to : start + READ_LINES - 1, start + READ_LINES - 1);
-    const out = lines.slice(start - 1, end).map((line, k) => `${start + k}\t${line}`);
-    return `${path} (lines ${start}-${end} of ${lines.length})\n${out.join('\n')}`;
+    if (start > lines.length) return `Error: ${path} has ${lines.length} lines.`;
+    const last = Math.min(lines.length, Number.isInteger(to) && to >= start ? to : start + READ_LINES - 1, start + READ_LINES - 1);
+    const out = [];
+    let size = 0;
+    let end = start - 1;
+    for (let n = start; n <= last; n++) {
+      let line = `${n}\t${lines[n - 1]}`;
+      if (size + line.length + 1 > READ_MAX) {
+        if (out.length) break;
+        line = `${line.slice(0, READ_MAX)} … (${line.length - READ_MAX} more characters of this line cut)`;
+        this.cutRead = true;
+      }
+      out.push(line);
+      size += line.length + 1;
+      end = n;
+    }
+    const more = end < last ? `; the rest did not fit, so read on from line ${end + 1}` : '';
+    return `${path} (lines ${start}-${end} of ${lines.length}${more})\n${out.join('\n')}`;
   }
 
-  async search(query, path = '') {
+  async search(query, path = '', { regex = false, ignoreCase = false } = {}) {
     if (!query) return 'Error: search needs a query.';
     const where = path ? await this.file(path) : this.root;
-    const { out } = await run('git', ['grep', '-n', '-I', '-F', '--untracked', '-e', query, '--', relative(this.root, where) || '.'], { cwd: this.root });
+    const { code, out } = await run('git', ['grep', '-n', '-I', regex ? '-P' : '-F', ...(ignoreCase ? ['-i'] : []), '--untracked', '-e', query, '--', relative(this.root, where) || '.'], { cwd: this.root });
+    // git grep says 1 for no matches, more for a mistake (a bad pattern, say).
+    if (code > 1) return `Error: ${out.trim().split('\n').slice(0, 3).join(' ')}`;
     const hits = out.split('\n').filter(Boolean);
-    if (!hits.length) return 'No matches.';
+    // A pattern sent as plain text (a worker searched toast\( twice so).
+    if (!hits.length) return `No matches.${!regex && query.includes('\\') ? ' The query has a backslash and was looked for exactly as written: give regex true to search with it as a pattern.' : ''}`;
     return `${hits.slice(0, SEARCH_HITS).map((l) => cut(l, 300)).join('\n')}${hits.length > SEARCH_HITS ? `\n… and ${hits.length - SEARCH_HITS} more matches` : ''}`;
+  }
+
+  // What is wrong with a JavaScript or JSON file just written: '' when
+  // nothing is (or it is another kind of file), or a line to add to the
+  // result, so a syntax error is fixed before it stops a page loading.
+  async checked(full) {
+    if (/\.m?js$/.test(full)) {
+      const { code, out } = await run(this.node, ['--check', full], { cwd: this.root, timeout: 30000 });
+      if (code !== 0) {
+        // Node's words without its stack, and the file named as the model knows it.
+        let said = out.replace(/\n\s*at [\s\S]*$/, '');
+        const roots = [...new Set([await realpath(this.root).catch(() => this.root), this.root])].sort((x, y) => y.length - x.length);
+        for (const root of roots) said = said.split(root + sep).join('');
+        return `\nIt has a syntax error now, which keeps it from loading at all; fix it:\n${cut(said.trim(), 2000)}`;
+      }
+    } else if (full.endsWith('.json')) {
+      try {
+        JSON.parse(await readFile(full, 'utf8'));
+      } catch (error) {
+        return `\nIt is not JSON a program can read now; fix it: ${error.message}`;
+      }
+    }
+    return '';
   }
 
   async write(path, content) {
@@ -388,7 +573,7 @@ export class Agent {
     if (old?.isSymbolicLink()) return 'Error: that is a symbolic link.';
     await writeFile(full, content);
     this.changed.add(relative(this.root, full));
-    return `Wrote ${path} (${content.split('\n').length} lines).`;
+    return `Wrote ${path} (${content.split('\n').length} lines).${content.trim() ? await this.checked(full) : ''}`;
   }
 
   async edit(path, old, now) {
@@ -402,15 +587,27 @@ export class Agent {
     await writeFile(full, text.slice(0, at) + now + text.slice(at + old.length));
     this.changed.add(relative(this.root, full));
     const line = text.slice(0, at).split('\n').length;
-    return `Edited ${path} at line ${line}.`;
+    return `Edited ${path} at line ${line}.${await this.checked(full)}`;
   }
 
-  async test(path) {
+  // One test file, or with name only the tests whose titles contain it (run
+  // in this process, so a name that matches nothing says so). The
+  // end-to-end tests only so, touch running them as on a touch screen.
+  async test(path, { name = '', touch = false } = {}) {
     const full = await this.file(path);
-    const rel = relative(this.root, full);
-    if (!/^test\/[\w.-]+\.test\.js$/.test(rel.split(sep).join('/'))) return 'Error: test runs one file in test/, named *.test.js.';
-    const { code, out, killed } = await run(this.node, ['--test', '--test-force-exit', '--test-timeout=180000', rel], { cwd: this.root, timeout: TEST_MS, env: testEnv() });
-    return `${killed ? 'Timed out. ' : ''}${code === 0 ? 'PASSED' : 'FAILED'} (exit ${code})\n${tail(out, RESULT_MAX - 200)}`;
+    const rel = relative(this.root, full).split(sep).join('/');
+    if (!/^test\/[\w.-]+\.test\.js$/.test(rel)) return 'Error: test runs one file in test/, named *.test.js.';
+    const named = typeof name === 'string' ? name.trim() : '';
+    const e2e = rel === E2E;
+    if (e2e && !named) return `Error: ${E2E} is far too long to run whole: give name, part of the titles of the tests to run.`;
+    const args = ['--test', '--test-force-exit', '--test-timeout=180000', ...(named ? ['--test-isolation=none', `--test-name-pattern=${literally(named)}`] : []), rel];
+    // The end-to-end pages drawn on the GPU (not CI's software rendering), kept awake.
+    const { CI, ...env } = { ...testEnv(), ...(e2e && touch ? { E2E_NO_MOUSE: '1' } : {}) };
+    const awake = e2e && process.platform === 'darwin' && existsSync(CAFFEINATE);
+    const { code, out, killed } = await run(awake ? CAFFEINATE : this.node, awake ? ['-d', '-u', '-i', this.node, ...args] : args, { cwd: this.root, timeout: e2e ? E2E_MS : TEST_MS, env: e2e ? env : { ...env, CI } });
+    // How the runner counts them: ℹ in its spec report, # in TAP.
+    const none = named && /^(ℹ|#) tests 0$/m.test(out);
+    return `${killed ? 'Timed out. ' : ''}${none ? `No test has “${named}” in its title, so none ran. ` : ''}${code === 0 && !none ? 'PASSED' : 'FAILED'} (exit ${code})\n${tail(out, RESULT_MAX - 200)}`;
   }
 
   async diff() {

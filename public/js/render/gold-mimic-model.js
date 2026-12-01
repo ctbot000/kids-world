@@ -9,28 +9,39 @@
 // before it spits it. Shut again, it is a golden chest once more, but now and
 // then it lifts its lid a crack and peeks.
 //
+// The Wooden Mimic, a fake wooden chest found out, is the same out of a wooden
+// treasure chest's own model, its iron bands and brass and all, on dark
+// wooden feet, with fewer coins in its throat (and none to spit).
+//
 // On its feet at y = 0 and facing +z, as every beast's (beast-kit.js).
 import { at, baked, Beast, crossEye, ease, group, moving } from './beast-kit.js';
 import { chestMaterials, chestPieces } from './chest-model.js';
 import { capsule, cone, cylinder, mesh, sphere, toon, torus, toyMaterial } from './toon.js';
 
-// The chest's own materials, made once for every Golden Mimic (a blow's
-// white flash swaps a mesh's material, never changes these).
+// The chests' own materials, made once for every Mimic of a fake chest (a
+// blow's white flash swaps a mesh's material, never changes these).
 let materials = null;
 // How much bigger it grows up on its feet, and how high they lift it.
 const GROW = 0.3;
 const LEGS = 0.16;
+// Each kind: its chest's, the colour of its legs, and the coins heaped in
+// its throat.
+const LOOKS = {
+  goldmimic: { gold: true, leg: '#e3b23b', coins: [[-0.2, -0.1], [-0.08, -0.14], [0.05, -0.1], [0.18, -0.13], [-0.13, -0.03], [0.12, -0.04]] },
+  woodmimic: { gold: false, leg: '#6e4524', coins: [[-0.12, -0.11], [0.02, -0.14], [0.15, -0.1]] },
+};
 
-export class GoldMimicModel extends Beast {
-  // Mouth open: shut, it would be only a golden chest.
+class ChestMimicModel extends Beast {
+  // Mouth open: shut, it would be only a chest.
   figurePose() {
     this.update(1, 'giggle', 0, false);
   }
 
-  constructor() {
+  constructor(kind) {
     super({ height: 1.05, center: 0.5, pick: 0.6, radius: 0.5, glow: '#ffef7a', white: '#fff7d6' });
+    const look = LOOKS[kind];
     materials ??= chestMaterials(toyMaterial);
-    const { box, lid, lock, size } = chestPieces(materials, true);
+    const { box, lid, lock, size } = chestPieces(materials, look.gold);
     const { w: W, d: D, h: H } = size;
     this.size = size;
     const b = this.body;
@@ -47,17 +58,17 @@ export class GoldMimicModel extends Beast {
     const rim = [];
     for (let i = -4; i <= 4; i++) rim.push([cone(0.03, 0.09, 6), at(i * 0.075, H + 0.035, D / 2 - 0.04)]);
     for (const x of [-1, 1]) for (let i = -2; i <= 1; i++) rim.push([cone(0.026, 0.075, 6), at(x * (W / 2 - 0.04), H + 0.028, i * 0.09 + 0.06)]);
-    this.top.add(baked('goldmimic-teeth', tooth, rim));
+    this.top.add(baked(`${kind}-teeth`, tooth, rim));
     // And under the lid's rim, in the lid's own frame (a chest's: its hinge
     // at the origin, its front edge 2R towards -z), pointing down.
     const R = size.r;
     const top = [];
     for (let i = -4; i <= 4; i++) top.push([cone(0.03, 0.09, 6), at(i * 0.075, -0.03, -2 * R + 0.04, 1, 1, 1, Math.PI, 0, 0)]);
     for (const x of [-1, 1]) for (let i = 0; i < 3; i++) top.push([cone(0.026, 0.075, 6), at(x * (W / 2 - 0.04), -0.025, -0.12 - i * 0.11, 1, 1, 1, Math.PI, 0, 0)]);
-    lid.add(baked('goldmimic-lid-teeth', tooth, top));
+    lid.add(baked(`${kind}-lid-teeth`, tooth, top));
     // Gold coins heaped at the back of its throat, glinting.
     const coin = toon('#ffcc33', { emissive: 0.45 });
-    this.top.add(baked('goldmimic-coins', coin, [[-0.2, -0.1], [-0.08, -0.14], [0.05, -0.1], [0.18, -0.13], [-0.13, -0.03], [0.12, -0.04]].map(([x, z], i) => [cylinder(0.05, 0.05, 0.016, 12), at(x, H - 0.07 + (i % 3) * 0.01, z, 1, 1, 1, 0.25 * (i % 2 ? 1 : -1), 0, 0.2 * (i - 2))])));
+    this.top.add(baked(`${kind}-coins`, coin, look.coins.map(([x, z], i) => [cylinder(0.05, 0.05, 0.016, 12), at(x, H - 0.07 + (i % 3) * 0.01, z, 1, 1, 1, 0.25 * (i % 2 ? 1 : -1), 0, 0.2 * (i - 2))])));
     // Two eyes in the dark inside, at the back, over the coins.
     for (const side of [-1, 1]) crossEye(this, this.top, side, side * 0.14, H + 0.07, -0.08, { w: 0.075, slope: 0.5 });
     // A long tongue, lolling out over the front of the rim.
@@ -70,9 +81,9 @@ export class GoldMimicModel extends Beast {
     this.spit.add(mesh(torus(0.105, 0.012), toon('#e0a21c', { emissive: 0.3 }), 0, 0, 0));
     this.spit.visible = false;
     this.mouth = group(this.top, 0, H + 0.1, 0.12);
-    // Four golden legs, tucked away under it while it is a chest, each with a
+    // Four legs, tucked away under it while it is a chest, each with a
     // clawed foot.
-    const leg = toon('#e3b23b');
+    const leg = toon(look.leg);
     const claw = toon('#fff4d6');
     this.feet = [];
     for (const [x, z] of [[-0.27, 0.16], [0.27, 0.16], [-0.27, -0.16], [0.27, -0.16]]) {
@@ -126,5 +137,17 @@ export class GoldMimicModel extends Beast {
     // No round shadow under a chest.
     this.shadowScale = this.shadowBase * (0.02 + 0.98 * this.lift) * grow;
     this.mood(state, night);
+  }
+}
+
+export class GoldMimicModel extends ChestMimicModel {
+  constructor() {
+    super('goldmimic');
+  }
+}
+
+export class WoodMimicModel extends ChestMimicModel {
+  constructor() {
+    super('woodmimic');
   }
 }

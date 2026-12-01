@@ -24,14 +24,15 @@
 // its task board (GitHub issues) with a form for a new task, the workers'
 // proposals to approve or turn down, and their pull requests; and Adventure
 // Isle's games (server/adventure.js), each to start over from stage 1 or remove,
-// and a new one to start; and how long the tests took before each push to
+// and a new one to start, and how players liked each episode of its story
+// (shared/ratings.js); and how long the tests took before each push to
 // main, and each test file in them (test-runs.js). Only for this computer: requests from other
 // machines, or under any other host name (a DNS rebinding page), are
 // refused, and changes need a header no other site's page can send.
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import send from 'send';
-import { MAX_RUNS } from './adventure.js';
+import { RUNS_EACH } from './adventure.js';
 import { isLoopbackIp, isPublicIp, KeepError } from './keeper.js';
 import { TestRuns } from './test-runs.js';
 
@@ -189,7 +190,7 @@ async function ctbApiFor(ctb, req, res, rest) {
 // the games as they are now.
 async function isleApiFor(isle, req, res, rest) {
   if (!isle) return json(res, 404, { error: 'Adventure Isle is not kept here.' });
-  const games = () => ({ games: isle.adminList(), max: MAX_RUNS });
+  const games = () => ({ games: isle.adminList(), each: RUNS_EACH });
   if (rest === '') {
     if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
     return json(res, 200, games());
@@ -268,6 +269,12 @@ export function adminHandler({ store, keeper = null, friend = null, ctb = null, 
         reports: await store.reports(),
         visitors: await Promise.all((await store.visitors()).map(async (v) => ({ ...v, place: await place(v.ip4 && isPublicIp(v.ip4) ? v.ip4 : v.ip) }))),
       });
+      return true;
+    }
+    if (pathname === '/admin/api/ratings') {
+      // GET every player's stars for the isle's episodes, the latest first.
+      if (req.method !== 'GET') res.writeHead(405, { Allow: 'GET' }).end();
+      else json(res, 200, { ratings: await store.ratings() });
       return true;
     }
     if (pathname === '/admin/api/visitors') {

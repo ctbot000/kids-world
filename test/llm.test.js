@@ -3,7 +3,8 @@
 // can chat on with one tiny question (a GLM Coding Plan key works only on
 // its own, while both list models for any good key), asks with the answer's
 // shape in words (Z.ai has no schema parameter to send along), and reads the
-// JSON out of what comes back even when words come around it. The fallback
+// JSON out of what comes back even when words come around it; for CTB's
+// workers it calls tools natively instead, their thinking kept. The fallback
 // answers with the local model when the first cannot, and says it can
 // answer — problem() — when either one is there.
 import assert from 'node:assert/strict';
@@ -199,4 +200,74 @@ test('the Z.ai client tells a busy Z.ai (try again later) from one that will not
   await assert.rejects(() => both.chat([{ role: 'user', content: 'hi' }], SCHEMA), (e) => e.busy === true && /overloaded/.test(e.message));
   const nowhere = new Zai({ urls: ['https://z.test/v4'], key: 'a key', fetch: async () => new Response('', { status: 401 }) });
   await assert.rejects(() => nowhere.chat([{ role: 'user', content: 'hi' }], SCHEMA), (e) => !e.busy && /not answering/.test(e.message));
+});
+
+test('the Z.ai client calls tools natively, its thinking kept, and reads each call it makes', async () => {
+  const sent = [];
+  const replies = [
+    {
+      choices: [
+        {
+          message: {
+            content: '',
+            reasoning_content: 'Read all three.',
+            tool_calls: [
+              { id: 'c1', type: 'function', function: { name: 'read', arguments: '{"path":"a.js"}' } },
+              // An object, as Z.ai's reference says it may send them.
+              { id: 'c2', type: 'function', function: { name: 'read', arguments: { path: 'b.js' } } },
+              // Cut short: refused, not guessed at.
+              { id: 'c3', type: 'function', function: { name: 'read', arguments: '{"path": "c.js"' } },
+              { id: 'c4', type: 'function', function: { name: 'diff', arguments: '' } },
+              { id: 'c5', type: 'function', function: { name: 'read', arguments: '["a.js"]' } },
+            ],
+          },
+          finish_reason: 'tool_calls',
+        },
+      ],
+      usage: { prompt_tokens: 900, completion_tokens: 40, prompt_tokens_details: { cached_tokens: 640 }, completion_tokens_details: { reasoning_tokens: 12 } },
+    },
+    { choices: [{ message: { content: 'All done here.', reasoning_content: '' }, finish_reason: 'stop' }], usage: {} },
+    { choices: [] },
+  ];
+  const fetch = async (url, init = {}) => {
+    const body = init.body && JSON.parse(init.body);
+    if (body?.max_tokens === 1) return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }));
+    sent.push(body);
+    return new Response(JSON.stringify(replies.shift()));
+  };
+  const llm = new Zai({ urls: ['https://z.test/v4'], model: 'glm-5.3', key: 'a key', fetch });
+  const tools = [{ type: 'function', function: { name: 'read', description: 'A file.', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } } }];
+  const messages = [
+    { role: 'user', content: 'Go.' },
+    { role: 'assistant', content: '', reasoning_content: 'First a look.', tool_calls: [{ id: 'c0', type: 'function', function: { name: 'read', arguments: '{"path":"x.js"}' } }] },
+    { role: 'tool', tool_call_id: 'c0', content: 'x' },
+  ];
+  const trace = {};
+  const answer = await llm.act(messages, tools, trace, { maxTokens: 32000, temperature: 0.2 });
+  assert.deepEqual(answer, {
+    content: '',
+    reasoning: 'Read all three.',
+    calls: [
+      { id: 'c1', name: 'read', args: { path: 'a.js' } },
+      { id: 'c2', name: 'read', args: { path: 'b.js' } },
+      { id: 'c3', name: 'read', args: null, bad: '{"path": "c.js"' },
+      { id: 'c4', name: 'diff', args: {} },
+      { id: 'c5', name: 'read', args: null, bad: '["a.js"]' },
+    ],
+  });
+  const asked = sent[0];
+  assert.deepEqual(asked.messages, messages, 'the conversation as given, earlier thinking and all');
+  assert.deepEqual(asked.tools, tools);
+  assert.equal(asked.tool_choice, 'auto');
+  assert.deepEqual(asked.thinking, { type: 'enabled', clear_thinking: false }, 'its thinking kept from step to step');
+  assert.equal(asked.response_format, undefined, 'no JSON mode');
+  assert.deepEqual([asked.model, asked.max_tokens, asked.temperature], ['glm-5.3', 32000, 0.2]);
+  assert.equal(trace.finish, 'tool_calls');
+  assert.equal(trace.reasoning, 'Read all three.');
+  assert.deepEqual(JSON.parse(trace.raw).tool_calls.map((c) => c.id), ['c1', 'c2', 'c3', 'c4', 'c5'], 'the answer as it came, for the run log');
+  assert.deepEqual(trace.zai, { promptTokens: 900, tokens: 40, cachedTokens: 640, reasoningTokens: 12 });
+  assert.deepEqual(trace.usage, [{ name: 'Z.ai', model: 'glm-5.3', promptTokens: 900, tokens: 40 }]);
+  // Words with no tool called, and an answer with nothing in it.
+  assert.deepEqual(await llm.act(messages, tools), { content: 'All done here.', reasoning: '', calls: [] });
+  await assert.rejects(llm.act(messages, tools), /said nothing it could read/);
 });

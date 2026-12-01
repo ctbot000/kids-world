@@ -13,7 +13,8 @@ import { mergeProfiles } from './shared/keeper.js';
 import { progressOf } from './shared/levels.js';
 import { CLOTHES, cleanCoins, cleanGear, cleanTames, cleanKeys, cleanPotions, COINS_MAX, KEYS_MAX, fixPrice, ISLAND_PRICE, isBroken, lookWithGear, nextLevel, POTION, sale, SEED_PACK, seedPrice, usesLeft, WEAPONS, weaponOf, wornWeapon } from './shared/shop.js';
 import { buying, companiesHeld, marketsHeld, oldSharesPaid, selling, splitting } from './shared/stocks.js';
-import { canForge, drawPart, forge, fuse, MELT_COINS, meltPart, partsFound, pickedSoul, SOUL_KEY, soulsIn, soulWeapon, split, takePart, winSoul } from './shared/souls.js';
+import { canForge, drawPart, forge, fuse, MELT_COINS, meltPart, partsFound, pickedSoul, SOUL_KEY, soulsIn, soulWeapon, split, takePart, tradeParts, winSoul } from './shared/souls.js';
+import { cleanGive } from './shared/trades.js';
 import { STAT_KEYS, STICKERS } from './shared/stickers.js';
 import { cleanLook, isValidName, randomLook, randomName } from './shared/words.js';
 import { load, save } from './storage.js';
@@ -373,6 +374,17 @@ export class Profile extends EventTarget {
     this.count('parts');
   }
 
+  // A trade with a friend on the isle done (trades.js): the parts you gave out of
+  // yours (only ever those to spare), those you got into them. Counted once
+  // anything changed hands. Returns { gave, got, fresh }, as souls.js tradeParts.
+  tradeParts(give, get) {
+    const done = tradeParts(this.data.gear.souls, cleanGive(give), cleanGive(get));
+    if (!done.gave.length && !done.got.length) return done;
+    this.shopped();
+    this.count('trades');
+    return done;
+  }
+
   // A part you have to spare melted down into coins: whether it was.
   meltPart(key, i) {
     if (!meltPart(this.data.gear.souls, key, i)) return false;
@@ -482,9 +494,9 @@ export class Profile extends EventTarget {
     return WEAPONS[level - 1];
   }
 
-  // The next of your weapons round: for the button by the bop button (and
-  // its key, N), flipping through them as it is pressed. With one put away
-  // in the backpack, it is that one back into your hand.
+  // The next of your weapons round: for N, flipping through them as it is
+  // pressed. With one put away in the backpack, it is that one back into
+  // your hand.
   // Broken ones are skipped, and your soul weapons come after the rest.
   nextWeapon() {
     const g = this.data.gear;

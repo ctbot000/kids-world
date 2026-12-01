@@ -45,7 +45,7 @@
 // hunts and, at the very end, Baron Bluster himself (isle-battles.js). Each
 // battle won lights a lamp on its Sky Lantern by where everyone arrives, and
 // every one won wins the stage.
-import { BEASTS, GOLD_MIMIC, isBeast } from './beasts.js';
+import { BEASTS, GOLD_MIMIC, isBeast, isFakeMimic, mimicOf, WOOD_MIMIC } from './beasts.js';
 import * as B from './blocks.js';
 import { standHeight } from './critters.js';
 import { BOSSES, breathMove, isBoss, planOf } from './bosses.js';
@@ -653,31 +653,35 @@ export class AdventureSim {
   }
 
   // The treasure chests, now and then: the cells that changed, [x, y, z,
-  // id] each. monsters: the island's (MonsterSim), for whether a Golden
-  // Mimic is about already.
+  // id] each. monsters: the island's (MonsterSim), for whether a Golden or
+  // Wooden Mimic is about already.
   stepChests(world, now, monsters = null) {
-    const lurking = Boolean(monsters?.list.some((m) => m.kind === GOLD_MIMIC));
+    const about = (kind) => Boolean(monsters?.list.some((m) => m.kind === kind));
+    const lurking = { gold: about(GOLD_MIMIC), wood: about(WOOD_MIMIC) };
     return this.chests.step(world, now, { stage: this.level, camps: this.camps, fakes: this.fakesHere, lurking });
   }
 
-  // Whether a fake golden chest lies among the island's chests (treasure.js)
-  // while it is not yet free: wherever monsters are about, but the Wild Isle,
-  // where every creature is a real one.
+  // Whether fake chests, golden and wooden, lie among the island's chests
+  // (treasure.js) while it is not yet free: wherever monsters are about, but
+  // the Wild Isle, where every creature is a real one (but the Lost Kingdom,
+  // whose old treasure has its own mimics: an adventure's).
   get fakesHere() {
-    return !this.won && !this.quests && !this.dream && !this.tale && !this.story.episode.real;
+    return !this.won && !this.quests && !this.dream && !this.tale && (!this.story.episode.real || Boolean(this.story.episode.vista));
   }
 
-  // A fake golden chest (treasure.js) found out by person (one of the
-  // people, as the monsters see them): no chest any more, but a Golden Mimic
-  // where it stood, facing the way it did, after them at once. As young on
-  // the first stages and as much tougher with friends as a champion is.
+  // A fake chest (treasure.js) found out by person (one of the people, as
+  // the monsters see them): no chest any more, but a Golden Mimic (of a
+  // golden one) or a Wooden Mimic where it stood, facing the way it did,
+  // after them at once. As young on the first stages and as much tougher
+  // with friends as a champion is.
   // Returns { monster, cells } (cells: the chest gone, an edit) for the room
   // to show everyone, or null while there is no room for one more monster.
   springFake(world, chest, person, monsters, players = 1) {
     if (monsters.roaming >= MAX_MONSTERS) return null;
     const { cells, yaw } = this.chests.unmask(world, chest);
-    const m = monsters.add(world, chest.x + 0.5, chest.y, chest.z + 0.5, { kind: GOLD_MIMIC });
-    m.hearts = m.max = grownHearts(GOLD_MIMIC, this.level, players);
+    const kind = mimicOf(chest.gold);
+    const m = monsters.add(world, chest.x + 0.5, chest.y, chest.z + 0.5, { kind });
+    m.hearts = m.max = grownHearts(kind, this.level, players);
     Object.assign(m, { yaw, target: person.id, state: 'chase', gapScale: stageGap(this.level) });
     return { monster: m, cells };
   }
@@ -1381,8 +1385,8 @@ export class AdventureSim {
     if (this.tale) this.tale.restore(this.tale.all.map((n) => n.id));
     this.king = noKing();
     const gone = [];
-    // (A Golden Mimic, of no camp, goes with them.)
-    for (const m of [...monsters.list]) if (m.camp || m.kind === GOLD_MIMIC) gone.push(monsters.remove(m.id));
+    // (A Golden or Wooden Mimic, of no camp, goes with them.)
+    for (const m of [...monsters.list]) if (m.camp || isFakeMimic(m.kind)) gone.push(monsters.remove(m.id));
     return gone;
   }
 

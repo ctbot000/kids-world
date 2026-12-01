@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from '../public/vendor/three.module.js';
 import { AdventureSim, MONSTER_BOOK, monsterStats, toughGuards } from '../public/js/shared/adventure.js';
-import { BEASTS, beastsOfTier, isBeast, isMimic, SCATTER, weakTo } from '../public/js/shared/beasts.js';
+import { BEASTS, beastsOfTier, isBeast, isFakeMimic, isMimic, mimicOf, SCATTER, weakTo } from '../public/js/shared/beasts.js';
 import * as B from '../public/js/shared/blocks.js';
 import { LEAK, waveOf, WAVES } from '../public/js/shared/defense.js';
 import { MONSTER_FIGURES } from '../public/js/shared/gashapon.js';
@@ -85,7 +85,7 @@ test('the beasts go on the end of the kinds and states, each tougher than most, 
   assert.deepEqual(MONSTER_KINDS.slice(22, 22 + KINDS_NEW.length), KINDS_NEW, 'new kinds go on the end: the wire sends the index');
   assert.equal(MONSTER_KINDS.indexOf('moltok'), 21, 'the old ones where they were');
   assert.deepEqual(MONSTER_STATES.slice(13, 16), ['heap', 'howl', 'blink'], 'where they were (newer states after them)');
-  assert.deepEqual(Object.keys(BEASTS).sort(), [...KINDS_NEW, 'boar', 'goldmimic'].sort(), 'and the Wild Isle’s own boar, and the Golden Mimic out of a fake golden chest');
+  assert.deepEqual(Object.keys(BEASTS).sort(), [...KINDS_NEW, 'boar', 'goldmimic', 'woodmimic'].sort(), 'and the Wild Isle’s own boar, and the Golden and Wooden Mimics out of fake chests');
   for (const kind of KINDS_NEW) {
     const k = kindOf(kind);
     assert.equal(k, BEASTS[kind], 'monsters.js takes it in');
@@ -337,26 +337,33 @@ test('a Mimic sits shut and still until someone comes near, and then it bites; l
   assert.ok(BEASTS.mimic.coins >= BEASTS.rex.coins, 'and it pays');
 });
 
-test('a Golden Mimic goes on the end of the kinds, is in the collection, and never comes out by itself, only out of a fake golden chest', () => {
+test('a Golden Mimic and a Wooden Mimic go on the end of the kinds, are in the collection, and never come out by themselves, only out of fake chests', () => {
   assert.equal(MONSTER_KINDS.indexOf('goldmimic'), MONSTER_KINDS.indexOf('bluster') + 1, 'new kinds go on the end: the wire sends the index');
-  const k = kindOf('goldmimic');
-  assert.equal(k, BEASTS.goldmimic, 'monsters.js takes it in');
-  assert.ok(isBeast('goldmimic') && isMimic('goldmimic') && isMimic('mimic') && !isMimic('rex'));
-  assert.ok(k.shut && k.fake, 'shut up as a chest, and only ever a fake one');
-  assert.ok(k.cross.run < MOVE.run && k.move.run < MOVE.run, 'never as quick as you run');
-  assert.ok(k.hearts > BEASTS.mimic.hearts && k.coins > BEASTS.mimic.coins, 'tougher than a Mimic, and it pays more');
-  assert.equal(bodyOf('goldmimic'), k.body);
-  for (const mv of k.moves) assert.ok(mv.windup >= 500 && mv.from >= 0 && mv.from <= 2, `its ${mv.move} shows before it comes`);
-  assert.ok(![...beastsOfTier(1), ...beastsOfTier(2)].includes('goldmimic'));
+  assert.equal(MONSTER_KINDS.indexOf('woodmimic'), MONSTER_KINDS.indexOf('goldmimic') + 1);
+  assert.ok(isMimic('mimic') && !isMimic('rex') && !isFakeMimic('mimic'), 'a camp’s Mimic is no fake chest’s');
+  assert.deepEqual([mimicOf(true), mimicOf(false)], ['goldmimic', 'woodmimic']);
   const sim = new MonsterSim(3);
-  for (let i = 0; i < 4000; i++) assert.notEqual(sim.pickKind(i % 2 === 0, ['sunny', 'volcano', 'desert'][i % 3]), 'goldmimic', 'never out by itself');
-  const book = MONSTER_BOOK.find((b) => b.kind === 'goldmimic');
-  assert.ok(book?.name === 'Golden Mimic' && book.icon === k.icon);
-  assert.equal(monsterStats('goldmimic').hp, k.hearts);
-  assert.ok(STAT_KEYS.includes('seengoldmimic') && STAT_KEYS.includes('popgoldmimic'));
+  for (const [kind, name] of [['goldmimic', 'Golden Mimic'], ['woodmimic', 'Wooden Mimic']]) {
+    const k = kindOf(kind);
+    assert.equal(k, BEASTS[kind], 'monsters.js takes it in');
+    assert.ok(isBeast(kind) && isMimic(kind) && isFakeMimic(kind));
+    assert.ok(k.shut && k.fake, 'shut up as a chest, and only ever a fake one');
+    assert.ok(k.cross.run < MOVE.run && k.move.run < MOVE.run, 'never as quick as you run');
+    assert.equal(bodyOf(kind), k.body);
+    for (const mv of k.moves) assert.ok(mv.windup >= 500 && mv.from >= 0 && mv.from <= 2, `its ${mv.move} shows before it comes`);
+    assert.ok(![...beastsOfTier(1), ...beastsOfTier(2)].includes(kind));
+    for (let i = 0; i < 4000; i++) assert.notEqual(sim.pickKind(i % 2 === 0, ['sunny', 'volcano', 'desert'][i % 3]), kind, 'never out by itself');
+    const book = MONSTER_BOOK.find((b) => b.kind === kind);
+    assert.ok(book?.name === name && book.icon === k.icon);
+    assert.equal(monsterStats(kind).hp, k.hearts);
+    assert.ok(STAT_KEYS.includes(`seen${kind}`) && STAT_KEYS.includes(`pop${kind}`));
+  }
+  const [gold, wood] = [BEASTS.goldmimic, BEASTS.woodmimic];
+  assert.ok(gold.hearts > BEASTS.mimic.hearts && gold.coins > BEASTS.mimic.coins, 'a Golden Mimic tougher than a Mimic, and it pays more');
+  assert.ok(wood.hearts < gold.hearts && wood.coins < gold.coins && wood.moves.length < gold.moves.length, 'a Wooden Mimic a smaller fight, for less');
 });
 
-test('a Golden Mimic’s model, shut, is the golden chest it was to the hair, facing the way it did; awake, it opens up, grows and stands on its feet', () => {
+test('a Golden or Wooden Mimic’s model, shut, is the chest it was to the hair, facing the way it did; awake, it opens up, grows and stands on its feet', () => {
   const run = (m, state, secs = 1) => {
     for (let t = 0; t < secs; t += 0.05) m.update(0.05, state, 0, false);
   };
@@ -364,18 +371,26 @@ test('a Golden Mimic’s model, shut, is the golden chest it was to the hair, fa
     for (const k of ['min', 'max']) for (const c of ['x', 'y', 'z']) assert.ok(Math.abs(a[k][c] - b[k][c]) < 1e-6, `${what}: ${k}.${c} ${a[k][c]} against ${b[k][c]}`);
   };
   const materials = chestMaterials();
-  // As render/terrain.js stands a golden chest's block in its cell, and as a
-  // page stands the monster there (game.js updateMonsters), each way round.
-  for (let front = 0; front < 4; front++) {
-    const chest = chestModel(materials, 'gold-chest');
-    chest.position.set(20.5, 11, 30.5);
-    chest.rotation.y = FACING[front];
-    const m = makeBeast('goldmimic', 'sunny');
-    m.group.position.set(20.5, 11, 30.5);
-    m.group.rotation.y = FRONT_YAW[front];
-    run(m, 'idle', 0.5);
-    near(shownBox(m.group), shownBox(chest), `facing ${front}`);
+  // As render/terrain.js stands a chest's block in its cell, and as a page
+  // stands the monster there (game.js updateMonsters), each way round.
+  for (const [kind, model] of [['goldmimic', 'gold-chest'], ['woodmimic', 'treasure-chest']]) {
+    for (let front = 0; front < 4; front++) {
+      const chest = chestModel(materials, model);
+      chest.position.set(20.5, 11, 30.5);
+      chest.rotation.y = FACING[front];
+      const m = makeBeast(kind, 'sunny');
+      m.group.position.set(20.5, 11, 30.5);
+      m.group.rotation.y = FRONT_YAW[front];
+      // (Its clock starts anywhere, and now and then, shut, it peeks: not yet.)
+      m.time = 0;
+      run(m, 'idle', 0.5);
+      near(shownBox(m.group), shownBox(chest), `${kind} facing ${front}`);
+    }
   }
+  const wood = makeBeast('woodmimic', 'sunny');
+  wood.time = 0;
+  run(wood, 'chase');
+  assert.ok(wood.lid.rotation.x > 0.3 && wood.feet[0].visible && !wood.lock.visible, 'a Wooden Mimic up on its feet too');
   const m = makeBeast('goldmimic', 'sunny');
   m.time = 0;
   run(m, 'idle', 0.5);

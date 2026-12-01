@@ -1,5 +1,6 @@
 // The sounds of soul weapons (shared/souls.js): each soul's own as its weapon is
-// swung, a part coming out of a golden chest, the Soul Forge, and their souls.
+// swung, a part coming out of a golden chest, the Soul Forge, parts traded with a
+// friend, and their souls.
 // Made as they are heard (sound.js tone and noise).
 const NOTE = (n) => 440 * 2 ** ((n - 69) / 12);
 const r = () => 0.96 + Math.random() * 0.08;
@@ -49,6 +50,15 @@ const SWINGS = {
     s.noise(0.3, { at: 0.05, type: 'highpass', freq: 2400, sweep: 600, gain: 0.08 * g });
     for (let i = 0; i < 4; i++) s.noise(0.05, { at: 0.24 + i * 0.05, type: 'bandpass', freq: 1500 + i * 220, q: 1.2, gain: 0.12 * g });
     for (const [i, n] of [79, 83, 86].entries()) s.tone(NOTE(n) * r(), { at: 0.06 + i * 0.06, decay: 0.3, gain: 0.04 * g, type: 'triangle' });
+  },
+  // A lance driven home, and a dragon's breath of dawn-fire roaring out of it,
+  // with a bright chord as the sun comes up.
+  kingdom: (s, g) => {
+    s.noise(0.12, { type: 'bandpass', freq: 1800, sweep: -900, q: 1.6, gain: 0.22 * g });
+    s.noise(0.5, { at: 0.06, type: 'lowpass', freq: 1400, sweep: 2200, gain: 0.2 * g, attack: 0.05 });
+    s.noise(0.35, { at: 0.12, type: 'highpass', freq: 3000, sweep: 1200, gain: 0.07 * g });
+    for (const [i, n] of [74, 79, 83].entries()) s.tone(NOTE(n) * r(), { at: 0.1 + i * 0.05, decay: 0.45, gain: 0.045 * g, type: 'triangle' });
+    s.tone(110, { decay: 0.35, gain: 0.14 * g, slide: 70 });
   },
 };
 
@@ -183,6 +193,15 @@ export const SOUL_SOUNDS = {
     s.noise(0.5, { type: 'bandpass', freq: 3000, sweep: 400, q: 1.2, gain: 0.26 });
     [79, 74, 71, 67].forEach((n, i) => s.tone(NOTE(n), { at: i * 0.08, decay: 0.4, gain: 0.1, type: 'triangle' }));
   },
+  // Parts changing hands with a friend (trades.js): two little runs passing each
+  // other, one going up and one coming down, and a bright chord where they meet.
+  'soul-trade': (s) => {
+    [72, 76, 79, 84].forEach((n, i) => s.tone(NOTE(n), { at: i * 0.08, decay: 0.34, gain: 0.07, type: 'triangle' }));
+    [91, 88, 84, 79].forEach((n, i) => s.tone(NOTE(n), { at: 0.04 + i * 0.08, decay: 0.3, gain: 0.045, type: 'triangle' }));
+    s.noise(0.6, { at: 0.28, type: 'highpass', freq: 5600, gain: 0.05 });
+    choir(s, [60, 67, 72, 76], 0.32, 1.5, 0.035);
+    [96, 100, 103].forEach((n, i) => s.tone(NOTE(n), { at: 0.4 + i * 0.07, decay: 0.5, gain: 0.025 }));
+  },
   // Melted down.
   'soul-melt': (s) => {
     s.noise(0.7, { type: 'highpass', freq: 3500, sweep: 7500, gain: 0.12 });
@@ -213,6 +232,7 @@ const DUELS = {
   toon: { root: 60, tempo: 166 },
   nod: { root: 54, tempo: 138 },
   book: { root: 55, tempo: 150 },
+  kingdom: { root: 56, tempo: 156 },
 };
 const CHORDS = [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]];
 const TUNES = [
@@ -243,4 +263,4 @@ export function duelBeat(s, beat, at, { soul, rage = 0 }) {
 
 // What a blow of a soul weapon's sounds like, as one of the toy weapons' does
 // (sound.js whack), by the soul its form is of.
-export const SOUL_WHACKS = { star: 'galaxyblade', rainbow: 'rainbowray', wild: 'lavablade', bells: 'hammer', toon: 'punchglove', nod: 'galaxyblade', book: 'galaxyblade' };
+export const SOUL_WHACKS = { star: 'galaxyblade', rainbow: 'rainbowray', wild: 'lavablade', bells: 'hammer', toon: 'punchglove', nod: 'galaxyblade', book: 'galaxyblade', kingdom: 'thunderspear' };

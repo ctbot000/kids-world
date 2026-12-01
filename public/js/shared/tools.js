@@ -87,6 +87,18 @@ function settle(o, touched) {
   return gone;
 }
 
+// Water beside a cell, or over it, for it to flow in from (`m` the world or
+// an Overlay on it).
+function wetBeside(m, x, y, z) {
+  return m.get(x + 1, y, z) === B.WATER || m.get(x - 1, y, z) === B.WATER || m.get(x, y, z + 1) === B.WATER || m.get(x, y, z - 1) === B.WATER || m.get(x, y + 1, z) === B.WATER;
+}
+
+// What a cell holds with what was in it gone: the sea flowing in, as into a
+// hole dug (flood), or else air.
+export function emptied(world, x, y, z) {
+  return y <= world.sea && wetBeside(world, x, y, z) ? B.WATER : B.AIR;
+}
+
 // Holes dug at or below the sea next to water fill with water.
 function flood(o, holes) {
   const sea = o.world.sea;
@@ -95,8 +107,7 @@ function flood(o, holes) {
     let changed = false;
     for (const [x, y, z] of low) {
       if (o.get(x, y, z) !== B.AIR) continue;
-      const wet =
-        o.get(x + 1, y, z) === B.WATER || o.get(x - 1, y, z) === B.WATER || o.get(x, y, z + 1) === B.WATER || o.get(x, y, z - 1) === B.WATER || o.get(x, y + 1, z) === B.WATER;
+      const wet = wetBeside(o, x, y, z);
       if (wet) {
         o.set(x, y, z, B.WATER);
         changed = true;
@@ -251,6 +262,20 @@ export function pickEdit(world, hit, size = 1) {
   flood(o, holes);
   for (const id of settle(o, holes)) if (B.block(id).collect) collected.push(id);
   return { cells: o.cells(), collected };
+}
+
+// Whether an edit only picks up a treasure where it lies (fruit, a seashell,
+// a star piece, a pearl, a jewel, a vegetable, a fish: an item that goes in
+// your basket), just as pickEdit makes of a tap at it, the water flowing in
+// where it was and all. Finding what lies about is no building: anyone may,
+// even where only the island's owner builds (room.js edit, game.js edit).
+export function findsTreasure(world, kind, cells) {
+  if (kind !== 'pick' || cells.length < 4) return false;
+  const [x, y, z] = cells;
+  const id = world.get(x, y, z);
+  if (B.KIND[id] !== B.K_ITEM || !B.block(id).collect) return false;
+  const picked = pickEdit(world, { x, y, z }, 1).cells;
+  return picked.length === cells.length && picked.every((v, i) => v === cells[i]);
 }
 
 // The digger's drill (riding.js) taking out cells [[x, y, z], ...]: as

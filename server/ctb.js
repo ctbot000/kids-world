@@ -478,7 +478,7 @@ export class Company extends EventEmitter {
       search: `searching for “${String(step.query ?? '').slice(0, 40)}”`,
       write: `writing ${step.path}`,
       edit: `editing ${step.path}`,
-      test: `running ${step.path}`,
+      test: `running ${step.path}${step.name ? ` (“${String(step.name).slice(0, 40)}”)` : ''}`,
       diff: 'looking over the changes',
       done: 'finishing up',
       give_up: 'giving up',

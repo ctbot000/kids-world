@@ -45,7 +45,12 @@
         <div id="islands" class="open-now"></div>
       </section>
       <section id="isle-section" role="tabpanel" aria-labelledby="tab-isle" hidden>
-        <div id="isle" class="open-now"></div>
+        <nav class="tabs subtabs" role="tablist" aria-label="Adventure Isle parts">
+          <button type="button" role="tab" id="tab-isle-games" aria-controls="isle">🎮 Games</button>
+          <button type="button" role="tab" id="tab-isle-ratings" aria-controls="isle-ratings">⭐ Ratings <span id="isle-ratings-count" class="badge"></span></button>
+        </nav>
+        <div id="isle" class="open-now" role="tabpanel" aria-labelledby="tab-isle-games" hidden></div>
+        <div id="isle-ratings" class="ratings" role="tabpanel" aria-labelledby="tab-isle-ratings" hidden></div>
       </section>
       <section id="tv-section" role="tabpanel" aria-labelledby="tab-tv" hidden>
         <div id="tv" class="tv card"></div>

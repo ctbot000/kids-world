@@ -19,6 +19,12 @@ export const FOES = {
   shooter: { w: 1.0, h: 1.0, stomp: true, bop: true, move: 'shoot', shoot: { every: 2.8, speed: 4.5, r: 0.3, life: 6, wind: 0.45 } },
   dropper: { w: 0.95, h: 0.8, stomp: true, bop: true, move: 'drop', drop: { wait: 1.3, down: 0.45, low: 1.1, up: 1.4 } },
   roller: { w: 1.1, h: 1.1, speed: 3.6, stomp: false, bop: false, move: 'roll' },
+  // A Golden Mimic, a fake golden chest found out (mimic.js): never put in a
+  // story, only ever out of a chest, hopping its ledge quicker and higher than
+  // a hopper, and it takes three hits.
+  goldmimic: { w: 1.2, h: 1.05, speed: 2.8, stomp: true, bop: true, move: 'hop', hop: { every: 1.25, secs: 0.6, high: 1.8 } },
+  // A Wooden Mimic, a fake wooden chest found out: slower about it, and lower.
+  woodmimic: { w: 1.2, h: 1.05, speed: 2.4, stomp: true, bop: true, move: 'hop', hop: { every: 1.5, secs: 0.6, high: 1.6 } },
 };
 
 export const FOE_KINDS = Object.keys(FOES);
@@ -38,7 +44,9 @@ function patrol(x0, x1, v, t, phase = 0) {
 }
 
 // Where foe f is at time t (seconds on the story's clock) and what it is
-// doing: { x (its middle), y (its foot), face (1 right, -1 left), up (how far
+// doing (f.start: how far along its ledge one going back and forth starts, as
+// a share of the way there and back: 0 at its left end): { x (its middle), y
+// (its foot), face (1 right, -1 left), up (how far
 // out of the ground, for one that pops up: 0 hidden to 1), step (where it is
 // in its walk, for its feet), spin (a roller's turn), wind (about to spit,
 // 0 to 1) }.
@@ -49,7 +57,7 @@ export function foeAt(f, t) {
   switch (spec.move) {
     case 'walk':
     case 'roll': {
-      const p = patrol(f.x0 ?? f.x, f.x1 ?? f.x, (f.speed ?? spec.speed) * (f.fast ?? 1), t, phase);
+      const p = patrol(f.x0 ?? f.x, f.x1 ?? f.x, (f.speed ?? spec.speed) * (f.fast ?? 1), t, phase + (f.start ?? 0));
       out.x = p.x;
       out.face = p.face;
       out.step = t * (f.speed ?? spec.speed) * 2.2;
@@ -63,7 +71,7 @@ export function foeAt(f, t) {
       const s = mod(t / e + phase, 1) * e;
       // Only hopping does it get anywhere.
       const along = k * secs + Math.min(s, secs);
-      const p = patrol(f.x0 ?? f.x, f.x1 ?? f.x, spec.speed, along, 0);
+      const p = patrol(f.x0 ?? f.x, f.x1 ?? f.x, spec.speed, along, f.start ?? 0);
       out.x = p.x;
       out.face = p.face;
       const u = s < secs ? s / secs : -1;

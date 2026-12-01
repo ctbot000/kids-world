@@ -18,7 +18,7 @@ import { chapterOf, firstStage, STAGES, stagesOf, ticketNeeded } from '../public
 import { CRITTER_INFO } from '../public/js/shared/critters.js';
 import { cleanListing, sortListings } from '../public/js/shared/listing.js';
 import { EDIT_KINDS, PROTOCOL } from '../public/js/shared/room.js';
-import { MAX_RUNS, NEW_RUN_MS, PUBLIC_ISLAND_NAME, PublicAdventure, RUN_IDLE_MS } from '../server/adventure.js';
+import { NEW_RUN_MS, PUBLIC_ISLAND_NAME, PublicAdventure, RUN_IDLE_MS, RUNS_EACH } from '../server/adventure.js';
 import { isValidCode } from '../public/js/shared/codes.js';
 import { adminHandler } from '../server/admin.js';
 import { createGameServer } from '../server/server.js';
@@ -271,7 +271,7 @@ test('nothing starts the stages over but the last stage won: then a new journey 
   assert.equal(one.room.adventure.story.last, true, 'of the last episode');
   assert.equal(one.room.adventure.describe().final, true, 'and the pages are told so');
   const last = one.room;
-  const b = join(last, 'Brave Fox', { tickets: [2, 3, 4, 5, 6, 7] });
+  const b = join(last, 'Brave Fox', { tickets: [2, 3, 4, 5, 6, 7, 8] });
   last.adventure.win(last.monsters);
   one.tick(time.now());
   assert.deepEqual([one.stage, one.journey], [1, 2], 'a new journey');
@@ -417,20 +417,109 @@ test('anyone can start a new game from stage 1, kept apart from the others, each
   one.stop();
   const again = make();
   assert.deepEqual(again.runs.map((r) => [r.id, r.stage, r.by]), [[1, 3, ''], [2, 2, 'Brave Fox']]);
-  // As many games as there may be: no more, until one nobody has played for
-  // days makes room for a new one.
-  while (again.runs.length < MAX_RUNS) {
-    time.advance(NEW_RUN_MS + 1);
-    assert.ok(again.newRun('Quick Owl').code);
-  }
-  time.advance(NEW_RUN_MS + 1);
-  assert.match(again.newRun('Late Llama').error, /games on Adventure Isle already/);
-  time.advance(RUN_IDLE_MS);
-  const late = again.newRun('Late Llama');
-  assert.ok(late.code);
-  assert.equal(again.runs.length, MAX_RUNS);
-  assert.ok(!again.runs.some((r) => r.id === 1), 'the one played longest ago made room');
   again.stop();
+});
+
+// Logins as their pages say who they are (main.js islandWho).
+const FOX = 'f0'.repeat(32);
+const OWL = '0b'.repeat(32);
+
+test('each player may have only so many games of their own going at once, counted by their login, kept over a restart', (t) => {
+  const dir = mkdtempSync(joinPath(tmpdir(), 'kw-isle-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = joinPath(dir, 'adventure-isle.json');
+  const time = clock();
+  const rooms = new Map();
+  const make = () => new PublicAdventure({ rooms, now: time.now, log: () => {}, file }).start();
+  // (A moment apart, so each is a game of its own: newRun NEW_RUN_MS.)
+  const start = (isle, name, who = '') => {
+    time.advance(NEW_RUN_MS + 1);
+    return isle.newRun(name, time.now(), 1, who);
+  };
+  const one = make();
+  // From the isle and from the title alike, their page says who they are.
+  time.advance(NEW_RUN_MS + 1);
+  const a = join(one.room, 'Brave Fox', { who: FOX });
+  one.room.receive(a, { t: 'isle', op: 'new' });
+  assert.ok(a.last('isle-run').code);
+  time.advance(NEW_RUN_MS + 1);
+  const c = conn();
+  one.room.attach(c);
+  one.room.receive(c, { t: 'join', protocol: PROTOCOL, name: 'Brave Fox', look: { animal: 'cat' }, who: FOX, isle: 'new' });
+  assert.ok(c.last('isle-run').code);
+  assert.deepEqual(one.runs.map((r) => [r.by, r.who]), [['', ''], ['Brave Fox', FOX], ['Brave Fox', FOX]]);
+  while (one.runsOf(FOX, 'Brave Fox').length < RUNS_EACH) assert.ok(start(one, 'Brave Fox', FOX).code);
+  // No more of their own, whatever name they go by now.
+  assert.deepEqual(start(one, 'Brave Fox', FOX), { error: `You have ${RUNS_EACH} games of Adventure Isle going already — carry on with one of them!` });
+  assert.ok(start(one, 'Bold Fox', FOX).error);
+  c.inbox.length = 0;
+  time.advance(NEW_RUN_MS + 1);
+  one.room.receive(c, { t: 'join', protocol: PROTOCOL, name: 'Brave Fox', look: { animal: 'cat' }, who: FOX, isle: 'new' });
+  assert.match(c.last('isle-run').error, /You have 5 games/);
+  // But anyone else can, of the same name too, and so can the admin page,
+  // whose games are nobody's; and however many there are in all.
+  assert.ok(start(one, 'Brave Fox', OWL).code);
+  assert.ok(start(one, '').code);
+  // A guest (only ever in tests: nobody plays without a login) goes by name.
+  while (one.runsOf('', 'Shy Mole').length < RUNS_EACH) assert.ok(start(one, 'Shy Mole').code);
+  assert.ok(start(one, 'Shy Mole').error);
+  assert.ok(start(one, 'Happy Panda').code);
+  assert.equal(one.runs.length, 1 + RUNS_EACH + 2 + RUNS_EACH + 1);
+  // Whose each is stays on the server: the list of open islands never shows it.
+  assert.ok(!JSON.stringify(one.currentRooms().map((room) => room.listing())).includes(FOX));
+  // And it is kept over a restart.
+  one.stop();
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).runs.filter((r) => r.who === FOX).length, RUNS_EACH);
+  const again = make();
+  assert.equal(again.runs.length, 1 + RUNS_EACH + 2 + RUNS_EACH + 1, 'every game back');
+  assert.equal(again.runsOf(FOX, 'Brave Fox').length, RUNS_EACH);
+  assert.ok(start(again, 'Brave Fox', FOX).error);
+  assert.ok(start(again, 'Brave Fox', OWL).code);
+  again.stop();
+});
+
+test('a player’s next game takes the place of one of theirs nobody has played for days, never anyone else’s', (t) => {
+  const dir = mkdtempSync(joinPath(tmpdir(), 'kw-isle-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = joinPath(dir, 'adventure-isle.json');
+  const time = clock();
+  const rooms = new Map();
+  const start = (isle, name, who = '') => {
+    time.advance(NEW_RUN_MS + 1);
+    return isle.newRun(name, time.now(), 1, who);
+  };
+  // Games from before each player had a limit: seven of one player's, kept
+  // under their name only, and one of someone else's, played longest ago.
+  const at = time.now();
+  const old = (id, by) => ({ id, journey: 1, stage: 1, by, startedAt: at - 9 + id, playedAt: at - 9 + id });
+  writeFileSync(file, JSON.stringify({ runs: [old(1, ''), old(2, 'Late Llama'), ...[3, 4, 5, 6, 7, 8, 9].map((id) => old(id, 'Brave Fox'))], next: 10 }));
+  const one = new PublicAdventure({ rooms, now: time.now, log: () => {}, file }).start();
+  // Logged in now, theirs count as theirs: none can make room while played lately.
+  assert.equal(one.runsOf(FOX, 'Brave Fox').length, 7);
+  assert.match(start(one, 'Brave Fox', FOX).error, /You have 7 games/);
+  // Days later, one of them being played still, their next takes the place
+  // of as many as it takes to bring them back to the limit, those played
+  // longest ago, but never the one being played, the first or anyone else's.
+  time.advance(RUN_IDLE_MS);
+  const kid = join(one.runById(3).entry.room, 'Sunny Otter');
+  one.tick(time.now());
+  const next = start(one, 'Brave Fox', FOX);
+  assert.ok(next.code);
+  assert.deepEqual(one.runs.map((r) => r.id), [1, 2, 3, 7, 8, 9, 10]);
+  assert.equal(one.runsOf(FOX, 'Brave Fox').length, RUNS_EACH);
+  // At the limit, each next one takes the place of one more of theirs, the
+  // one played longest ago...
+  assert.ok(start(one, 'Brave Fox', FOX).code);
+  assert.deepEqual(one.runs.map((r) => r.id), [1, 2, 3, 8, 9, 10, 11]);
+  assert.ok(start(one, 'Brave Fox', FOX).code);
+  assert.ok(start(one, 'Brave Fox', FOX).code);
+  assert.deepEqual(one.runs.map((r) => r.id), [1, 2, 3, 10, 11, 12, 13]);
+  // ...until none of theirs has waited days: then no more, though the first
+  // game and someone else's have.
+  assert.match(start(one, 'Brave Fox', FOX).error, /You have 5 games/);
+  assert.deepEqual(one.runs.map((r) => r.id), [1, 2, 3, 10, 11, 12, 13]);
+  assert.equal(kid.last('error'), undefined, 'nothing happened to the one being played');
+  one.stop();
 });
 
 test('the admin can start a game over from stage 1 or remove it, whoever is on it sent on', (t) => {
@@ -491,7 +580,7 @@ test('the admin page lists the isle’s games and starts one over, removes one o
     const listed = await api('');
     assert.equal(listed.status, 200);
     assert.deepEqual(listed.body.games.map((g) => [g.id, g.stage]), [[1, 1]]);
-    assert.equal(listed.body.max, MAX_RUNS);
+    assert.equal(listed.body.each, RUNS_EACH);
     // Changes need the admin header.
     assert.equal((await api('/games', 'POST', {})).status, 403);
     const made = await api('/games', 'POST');

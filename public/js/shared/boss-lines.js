@@ -65,6 +65,13 @@ export const BOSS_LINES = {
   paperdragon: { name: 'The Paper Dragon', icon: '🐉', color: '#ff9a6b', before: 'Roar! Feel my paper fire!', after: 'Oh… I’m only a kite now.' },
   nibbles: { name: 'King Nibbles', icon: '🐭', color: '#c9c2df', before: 'Squeak! This moon is mine, all mine!', after: 'Squeak… sorry about the cheese.' },
   inkblot: { name: 'Count Inkblot', icon: '🎩', color: '#b98ae6', before: 'Happy endings? Not in my book! Ha!', again: 'Ha! Now for a flood of ink!', after: 'Splosh! The end… of me.' },
+
+  // Episode 8: Gloomwing and the great beasts guarding the Lost Kingdom's Heartstones.
+  shadowpaw: { name: 'Shadowpaw', icon: '🐆', color: '#c9a2ff', before: 'Shhh… the shadows are mine.', after: 'Purrr… the sun feels nice.' },
+  coralclaw: { name: 'Coralclaw', icon: '🦀', color: '#ff8f7a', before: 'Snip! This shrine is mine, little ones!', after: 'Snip… oh, the water is so clear again.' },
+  embermane: { name: 'Embermane', icon: '🦁', color: '#ffae4a', before: 'Roar! Feel the fire of my mane!', after: 'Roar… I mean, purr. Take it.' },
+  frostantler: { name: 'Frostantler', icon: '🦌', color: '#bfe8ff', before: 'Turn back! The peaks are mine!', after: 'The ice is melting… thank you.' },
+  gloomwing: { name: 'Gloomwing', icon: '🐉', color: '#a88cff', before: 'Sunshine? Not while I have wings!', again: 'Ha! Now the gloom grows thicker!', after: 'Aah… aah… ACHOO!' },
 };
 
 // The moments a boss says something.

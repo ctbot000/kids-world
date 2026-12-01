@@ -307,6 +307,20 @@ export const SOUL_SWINGS = {
       { at: 1, w: 0, wL: 0 },
     ],
   },
+  // Dawnbringer: drawn back level in both hands, the point aimed past the
+  // shoulder, then driven straight out with a step and the whole body behind
+  // it, and held there as the dawn-fire leaves its point.
+  lance: {
+    secs: 0.52,
+    strike: 0.42,
+    keys: [
+      { at: 0, w: 0, wL: 0 },
+      { at: 0.28, w: 1, wL: 1, fwd: -2.0, raise: 0.3, elbow: 1.7, wrist: 2.0, fwdL: -1.6, raiseL: -0.2, elbowL: 1.4, twist: 0.6, lean: -0.14, nod: -0.06 },
+      { at: 0.42, w: 1, wL: 1, fwd: -1.55, raise: 0.02, elbow: 0.05, wrist: 1.55, fwdL: -1.35, raiseL: -0.3, elbowL: 0.4, twist: -0.5, lean: 0.26, step: 0.5, dip: -0.06, nod: 0.1 },
+      { at: 0.66, w: 1, wL: 1, fwd: -1.5, raise: 0.02, elbow: 0.08, wrist: 1.5, fwdL: -1.3, raiseL: -0.3, elbowL: 0.45, twist: -0.46, lean: 0.22, step: 0.5, dip: -0.05, nod: 0.08 },
+      { at: 1, w: 0, wL: 0 },
+    ],
+  },
 };
 // The swing of whatever is in hand, by its key in a look (none: a fist).
 export const swingOf = (kind) => SWINGS[kind] ?? SOUL_SWINGS[soulWeapon(kind)?.form] ?? SWINGS.punch;

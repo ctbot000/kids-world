@@ -15,6 +15,7 @@ import { chestPatch, crest, defineBreed, DOUBLE, earsOf, legsBelow, saddle, SHOR
 import { DogRig } from './dog-model.js';
 import { blobShadow } from './toon.js';
 import { smooth as ss } from './dog-sculpt.js';
+import { coralGrowth, CRAB_PALETTES, KINGDOM_ANIMALS, kingdomParts, moveParts } from './kingdom-animals.js';
 
 // ---------------------------------------------------------------- breeds
 
@@ -283,6 +284,12 @@ function addParts(rig, kind) {
   frame.rotation.x = h.pitch;
   rig.bones[5].add(frame);
   const geos = [];
+  // (The Lost Kingdom's beasts: kingdom-animals.js.)
+  const kingdom = kingdomParts(rig, kind, frame, h);
+  if (kingdom) {
+    rig.kingdomMoves = kingdom.moving;
+    return kingdom.geos;
+  }
   const add = (geo, mat) => {
     geos.push(geo);
     const mesh = new THREE.Mesh(geo, mat);
@@ -343,13 +350,14 @@ function addParts(rig, kind) {
 // that scuttle; red-brown and mottled on top, pale underneath, wet and shiny.
 // giant: a coconut crab's colours, purple and orange.
 class CrabRig {
-  constructor(size, giant) {
+  // palette: other colours than a crab's own ({ top, mid, leg, claw }).
+  constructor(size, giant, palette = null) {
     this.group = new THREE.Group();
     this.size = size;
-    const top = giant ? 0x5a2c46 : 0x8e3a22;
+    const top = palette?.top ?? (giant ? 0x5a2c46 : 0x8e3a22);
     const shellMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, metalness: 0.05, vertexColors: true });
-    const legMat = new THREE.MeshStandardMaterial({ color: giant ? 0xb85a2a : 0xa84a28, roughness: 0.42 });
-    const clawMat = new THREE.MeshStandardMaterial({ color: giant ? 0x9a3a2e : 0xb0482a, roughness: 0.36 });
+    const legMat = new THREE.MeshStandardMaterial({ color: palette?.leg ?? (giant ? 0xb85a2a : 0xa84a28), roughness: 0.42 });
+    const clawMat = new THREE.MeshStandardMaterial({ color: palette?.claw ?? (giant ? 0x9a3a2e : 0xb0482a), roughness: 0.36 });
     const tipMat = new THREE.MeshStandardMaterial({ color: 0x1e1412, roughness: 0.3 });
     const eyeMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.12 });
     this.materials = [shellMat, legMat, clawMat, tipMat, eyeMat];
@@ -363,7 +371,7 @@ class CrabRig {
     const p = shell.getAttribute('position');
     const col = [];
     const c0 = new THREE.Color(top);
-    const c1 = new THREE.Color(giant ? 0x8a4a3a : 0xc0602e);
+    const c1 = new THREE.Color(palette?.mid ?? (giant ? 0x8a4a3a : 0xc0602e));
     const pale = new THREE.Color(0xe8d2b4);
     const tmp = new THREE.Color();
     for (let i = 0; i < p.count; i++) {
@@ -485,7 +493,7 @@ class CrabRig {
 // Each animal by the kind of monster it is: its breed (or a crab), its coat
 // on each corner of the Wild Isle, its size, and its boss parts.
 const ANIMALS = {
-  wolf: { breed: 'wild-wolf', coat: (theme) => (theme === 'wildpeak' ? 'white' : theme === 'wildfen' ? 'fog' : 'grey'), size: 0.78 },
+  wolf: { breed: 'wild-wolf', coat: (theme) => (theme === 'wildpeak' || theme === 'lostpeaks' ? 'white' : theme === 'wildfen' || theme === 'lostcitadel' ? 'fog' : 'grey'), size: 0.78 },
   fox: { breed: 'wild-fox', coat: () => 'red', size: 0.42 },
   boar: { breed: 'wild-boar', coat: () => 'brown', size: 0.72, extra: 'boar' },
   snapper: { crab: 0.42 },
@@ -494,10 +502,12 @@ const ANIMALS = {
   gnasher: { breed: 'wild-beaver', coat: () => 'brown', size: 1.0, extra: 'gnasher', boss: { bubble: 2.3, y: 1.0, reach: 6.5 } },
   curlhorn: { breed: 'wild-ram', coat: () => 'cream', size: 1.3, extra: 'curlhorn', boss: { bubble: 2.4, y: 1.3, reach: 5.5 } },
   murk: { breed: 'wild-wolf', coat: () => 'fog', size: 1.85, extra: 'murk', boss: { bubble: 2.8, y: 1.5, reach: 6.5 } },
+  // The Lost Kingdom's (the eighth episode): kingdom-animals.js.
+  ...KINGDOM_ANIMALS,
 };
 // Which kinds are drawn so: the Wild Isle's own everywhere (they have no
 // toy of their own), and on the Wild Isle the wolves and crabs too.
-const WILD_ONLY = new Set(['fox', 'boar', 'ironclaw', 'bramblepaw', 'gnasher', 'curlhorn', 'murk']);
+const WILD_ONLY = new Set(['fox', 'boar', 'ironclaw', 'bramblepaw', 'gnasher', 'curlhorn', 'murk', ...Object.keys(KINGDOM_ANIMALS)]);
 export const isRealAnimal = (kind, real = false) => WILD_ONLY.has(kind) || (real && Object.hasOwn(ANIMALS, kind));
 
 // How the animal stands for what the monster is doing.
@@ -520,8 +530,8 @@ export class RealAnimal {
     this.body = new THREE.Group();
     this.group.add(this.body);
     if (def.crab) {
-      this.rig = new CrabRig(def.crab, def.giant);
-      this.geos = [];
+      this.rig = new CrabRig(def.crab, def.giant, CRAB_PALETTES[def.palette]);
+      this.geos = def.extra === 'coralclaw' ? coralGrowth(this.rig.root) : [];
     } else {
       this.rig = new DogRig(def.breed, def.coat(theme), def.size);
       this.rig.collar.visible = false;
@@ -567,6 +577,7 @@ export class RealAnimal {
     this.body.rotation.set(0, 0, 0);
     this.body.position.set(0, 0, 0);
     this.rig.play(dt, poseOf(state, this.hs), this.hs);
+    moveParts(this.rig.kingdomMoves, this.time, state);
     // Squashed flat a moment when bopped.
     this.squash = Math.max(0, this.squash - dt * 2.2);
     if (this.squash) this.body.scale.set(1 + this.squash * 0.25, 1 - this.squash * 0.35, 1 + this.squash * 0.25);

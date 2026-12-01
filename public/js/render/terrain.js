@@ -553,22 +553,25 @@ export class Terrain {
 
   // gl: the renderer, for an island drawn as the real thing (render/real.js:
   // the Wild Isle), at picture quality `quality`; every other island is
-  // blocks.
-  setWorld(world, gl = null, quality = 'low') {
+  // blocks. vista: an island of the Lost Kingdom, drawn by its own renderer
+  // (vista/), with only its furniture left to draw here; asReal: one drawn
+  // as the Wild Isle is instead (when that renderer cannot start).
+  setWorld(world, gl = null, quality = 'low', { vista = false, asReal = false } = {}) {
     this.clear();
     this.party = new Party();
     this.dishFood = new Map();
     this.world = world;
     this.light = new LightMap(world);
     this.light.computeAll();
-    if (gl && isReal(world.theme)) {
+    if (gl && (isReal(world.theme) || asReal)) {
       this.real = new RealWorld(gl, world, this.light, quality);
       this.group.add(this.real.group);
     } else if (gl && isCartoon(world.theme)) {
       // Toon Isle, drawn as a cartoon (cartoon.js).
       this.cartoon = new CartoonWorld(gl, world, this.light, quality);
       this.group.add(this.cartoon.group);
-    } else this.buildSea();
+    } else if (vista) this.vista = true;
+    else this.buildSea();
     for (let cx = 0; cx < world.chunksX; cx++) for (let cz = 0; cz < world.chunksZ; cz++) this.dirty.add(`${cx},${cz}`);
   }
 
@@ -580,6 +583,7 @@ export class Terrain {
     this.real = null;
     this.cartoon?.dispose();
     this.cartoon = null;
+    this.vista = false;
     if (this.sea) {
       this.group.remove(this.sea);
       this.sea.geometry.dispose();
@@ -671,6 +675,8 @@ export class Terrain {
     if (!this.world || cells.length === 0) return;
     this.real?.cellsChanged(cells);
     this.cartoon?.cellsChanged(cells);
+    // (The Lost Kingdom's island: renderer.js passes them on to vista/.)
+    this.onCells?.(cells);
     let x0 = Infinity;
     let z0 = Infinity;
     let x1 = -Infinity;
@@ -737,7 +743,7 @@ export class Terrain {
     // Drawn as the real thing (real.js): only the furniture drawn as real
     // models is left to draw here (a treasure chest).
     // (And as a cartoon, cartoon.js: the same.)
-    const data = this.real || this.cartoon ? realOnly(this.world, cx, cz) : meshChunk(this.world, this.light, this.atlas, cx, cz, this.dishFood);
+    const data = this.real || this.cartoon || this.vista ? realOnly(this.world, cx, cz) : meshChunk(this.world, this.light, this.atlas, cx, cz, this.dishFood);
     const group = new THREE.Group();
     group.name = `chunk ${key}`;
     const chunk = { key, cx, cz, group, studs: null, movers: [], feet: data.trees.map((c) => c.join()) };
@@ -834,7 +840,7 @@ export class Terrain {
     }
     if (kind === 'monster-gashapon') {
       // (Real paint and plastic, not a toy's, on an island drawn as the real thing.)
-      if (this.real) {
+      if (this.real || this.vista) {
         this.realGashaMaterials ??= gashaponMaterials(realFinish, 'monster');
         return gashaponModel(this.realGashaMaterials, 'monster');
       }
@@ -855,7 +861,7 @@ export class Terrain {
     }
     if (kind === 'treasure-chest' || kind === 'treasure-chest-open' || kind === 'gold-chest' || kind === 'gold-chest-open') {
       // (Of real wood and iron on an island drawn as the real thing.)
-      if (this.real) {
+      if (this.real || this.vista) {
         this.realChestMaterials ??= chestMaterials(realFinish);
         return chestModel(this.realChestMaterials, kind, cell);
       }

@@ -3,13 +3,18 @@
 // Its nightmares, each on a body of its own and over when its last wave of
 // frights (foes.js) is popped; then its boss (bosses.js), on a little world of
 // its own; the frights that roam about the rest; and its forty winks, to find.
-// Everyone in it is in it together.
+// Everyone in it is in it together. And its treasure chests (chests.js), a
+// golden one and a wooden one among them fakes till the dream is over: whoever
+// comes up to one wakes a Golden or a Wooden Mimic (mimic.js).
 import { Rng } from '../rng.js';
 import { dist3, dot, flatUnit, turn } from './shape.js';
 import { DreamChests } from './chests.js';
 import { Frights, mightOf } from './foes.js';
 import './bosses.js';
 import './soul-foes.js';
+import { MIMIC_LONELY_MS, MIMIC_NEAR, NOD_FAKE_NEAR, NOD_MIMIC, NOD_WOOD_MIMIC, nodMimicOf } from './mimic.js';
+// (The eighth soul weapon's soul, after every other fright: soul-foes-dawn.js.)
+import './soul-foes-dawn.js';
 import { nodWorld } from './worlds/index.js';
 
 // Somebody on its body this long sets a nightmare off; nobody there this long,
@@ -35,8 +40,10 @@ const REACH = 6;
 const LATE_MS = 6000;
 
 export class Dream {
-  // key: which dream (worlds/); story: its chapter; level: how hard.
-  constructor({ key, story, level = 14, done = [] }, seed = 1) {
+  // key: which dream (worlds/); story: its chapter; level: how hard; fakes:
+  // whether a fake golden chest lies among its chests till it is over (not on
+  // a weapon's soul's world: duel.js).
+  constructor({ key, story, level = 14, done = [], fakes = true }, seed = 1) {
     this.key = key;
     this.story = story;
     this.level = level;
@@ -51,13 +58,13 @@ export class Dream {
     this.boss = { id: this.list.length + 1, boss: true, spec: b, body: body(b.body), at: b.at, done: false, state: 'idle', since: 0, quiet: 0, fright: 0, by: new Set() };
     this.roams = this.world.roam.map((r, i) => ({ spec: r, body: body(r.body), camp: `roam${i}`, backAt: 0, out: false }));
     this.winks = new Set();
-    this.chests = new DreamChests(this.world.chests, (seed ^ 0x3c6ef372) >>> 0);
     // Where each person was safe last, and which body they are on.
     this.safe = new Map();
     this.on = new Map();
     this.burstAt = new Map();
     this.now = 0;
     this.restore(done);
+    this.chests = new DreamChests(this.world.chests, (seed ^ 0x3c6ef372) >>> 0, { fakes: fakes && !this.won });
   }
 
   get all() {
@@ -115,12 +122,56 @@ export class Dream {
       this.stepBoss(dt, now, people, out);
     }
     this.stepRoams(now, people);
-    if (this.chests.step(now)) out.fx.push({ k: 'chests', c: this.chests.pack() });
+    this.stepMimics(now, people, out);
+    const about = (kind) => this.frights.of('mimic').some((f) => f.kind === kind);
+    if (this.chests.step(now, { lurking: { gold: about(NOD_MIMIC), wood: about(NOD_WOOD_MIMIC) } })) out.fx.push({ k: 'chests', c: this.chests.pack() });
     this.frights.step(dt, now, people);
     out.acts = this.frights.take('acts');
     out.fx.push(...this.frights.take('fx'));
     out.gone = this.frights.take('gone');
     return out;
+  }
+
+  // A fake chest somebody came up to: a Golden or Wooden Mimic, after the
+  // nearest of them; and one with nobody near it for long, off in a puff of
+  // smoke. With the dream over, any chest still a fake goes too, and so does
+  // any Mimic out of one.
+  stepMimics(now, people, out) {
+    if (this.won) {
+      const spots = this.chests.dropFakes();
+      for (const s of spots) out.fx.push({ k: 'fakegone', p: [s.x, s.y, s.z].map((v) => +v.toFixed(2)) });
+      if (spots.length) out.fx.push({ k: 'chests', c: this.chests.pack() });
+      this.frights.clear('mimic');
+      return;
+    }
+    for (const { chest, person } of this.chests.fakesWoken(people, NOD_FAKE_NEAR)) this.springFake(chest, person, now, out);
+    for (const f of this.frights.of('mimic')) {
+      f.lonely = people.some((p) => dist3(p, f) < MIMIC_NEAR) ? now : (f.lonely ?? now);
+      if (now - f.lonely > MIMIC_LONELY_MS) this.frights.vanish(f);
+    }
+  }
+
+  // A fake chest found out by person: a chest no more, but a Golden Mimic (of
+  // a golden one) or a Wooden Mimic where it stood, facing as it did, after
+  // them. What it is, for everyone (the Mimic is in the frights the room sends
+  // with it).
+  springFake(chest, person, now, out) {
+    const spot = this.chests.unmask(chest);
+    const body = this.space.byKey.get(spot.body) ?? this.space.bodyAt(spot.x, spot.y, spot.z) ?? this.space.bodies[0];
+    const f = this.frights.add(nodMimicOf(chest.gold), { body, x: spot.x, y: spot.y, z: spot.z, dir: spot.dir }, { camp: 'mimic', target: person.id });
+    f.lonely = now;
+    out.fx.push({ k: 'mimic', f: f.id, i: chest.i, pid: person.id });
+    out.fx.push({ k: 'chests', c: this.chests.pack() });
+    return f;
+  }
+
+  // Someone trying a key in the chest at spot i: if it is a fake one, it wakes
+  // (springFake) and that is all (out: as step's); whether it was.
+  tryFake(i, person, now, out) {
+    const chest = this.won ? null : this.chests.fakeAt(i);
+    if (!chest || dist3(this.chests.spots[i], person) > NOD_FAKE_NEAR + 1) return false;
+    this.springFake(chest, person, now, out);
+    return true;
   }
 
   // Whether a body is one to be wary of: a nightmare not over on it, or the boss's.

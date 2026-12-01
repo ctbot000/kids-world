@@ -13,6 +13,8 @@ import { advanceTime } from '../shared/env.js';
 import { bossAt, bossSpec, unpackBoss } from '../shared/book/bosses.js';
 import { foeAt, foeBox, FOES, shotsOf, stompable } from '../shared/book/foes.js';
 import { HERO, MOVE, makeHero, overlaps, stepHero } from '../shared/book/hero.js';
+import { BOOK_MIMIC, BOOK_WOOD_MIMIC, MIMIC_HIT_MS, mimicAt, mimicBox, readMimic } from '../shared/book/mimic.js';
+import { popKey, seenKey } from '../shared/stickers.js';
 import { soulWeapon } from '../shared/souls.js';
 import { TILE } from '../shared/book/level.js';
 import { bookLevel } from '../shared/book/stories/index.js';
@@ -52,6 +54,8 @@ export class BookGame {
     this.broken = new Set((info.broken ?? []).filter(Number.isInteger));
     this.got = new Set((info.stars ?? []).filter(Number.isInteger));
     this.popping = new Map();
+    // Golden and Wooden Mimics out of fake chests (shared/book/mimic.js), by id.
+    this.mimics = new Map((Array.isArray(info.mimics) ? info.mimics : []).map(readMimic).filter(Boolean).map((m) => [m.id, m]));
     this.boss = unpackBoss(info.boss);
     this.bossState = info.bs ?? 'idle';
     this.off = null;
@@ -149,7 +153,7 @@ export class BookGame {
 
   // What the picture needs to know of it all (render/book/view.js).
   state(t = this.clock()) {
-    return { t, fast: this.fast, gone: this.gone, popping: this.popping, broken: this.broken, got: this.got, lit: this.lit, boss: this.boss, bossState: this.bossState, cam: this.cam, talk: this.boss ? talkLevel(this.g, this.boss.kind) : 0 };
+    return { t, fast: this.fast, gone: this.gone, popping: this.popping, broken: this.broken, got: this.got, lit: this.lit, mimics: this.mimics, boss: this.boss, bossState: this.bossState, cam: this.cam, talk: this.boss ? talkLevel(this.g, this.boss.kind) : 0 };
   }
 
   // What the keys (or the thumb) say: left and right, jump, down, run.
@@ -257,6 +261,18 @@ export class BookGame {
       }
       this.hurt('foe', { away: Math.sign(h.x - box.x) || -h.face });
     }
+    // A Golden or Wooden Mimic: landed on, a hit; run into, it bites.
+    for (const m of this.mimics.values()) {
+      const pose = mimicAt(m, t, this.fast);
+      const box = mimicBox(m, pose);
+      if (!overlaps(me, box, 0.08)) continue;
+      const top = box.y + box.h;
+      if (falling && before.y >= top - 0.4 && h.y <= top + 0.3) {
+        this.hitMimic(m, t, 'stomp');
+        continue;
+      }
+      this.hurt('foe', { away: Math.sign(h.x - box.x) || -h.face });
+    }
     if (this.boss && this.bossState === 'on' && this.level.arena) {
       const p = bossAt(this.boss, t, this.level.arena);
       for (const s of p.shots) {
@@ -289,6 +305,26 @@ export class BookGame {
     g.renderer.jolt(0, 0, { kick: 0.006, roll: 0.003, zoom: 0.006 });
     this.view?.popFoe(f, pose, 'stomp');
     g.profile.count('pops');
+  }
+
+  // A Golden or Wooden Mimic landed on (bouncing you up, as off any foe) or bopped: the
+  // island says how many hearts it has left, or that it popped.
+  hitMimic(m, t, how) {
+    const g = this.g;
+    const h = this.h;
+    if (how === 'stomp') {
+      h.vy = h.held ? MOVE.stompHeld : MOVE.stomp;
+      h.ground = false;
+      h.cut = true;
+    }
+    const now = performance.now();
+    if (now - (m.hitAt ?? -Infinity) < MIMIC_HIT_MS) return;
+    m.hitAt = now;
+    g.sendMove(true);
+    g.send({ t: 'book', op: 'mimic', id: m.id, how, at: Math.round(t) });
+    g.sound.play(how === 'bop' ? 'whack' : 'stomp', how === 'bop' ? { kind: 'punch', on: 'metal' } : undefined);
+    g.renderer.jolt(0, 0, { kick: 0.008, roll: 0.004, zoom: 0.008 });
+    this.view?.hitMimic(m.id, how);
   }
 
   stompBoss(t, spot) {
@@ -359,6 +395,7 @@ export class BookGame {
       g.sound.play('whack', { kind: 'punch' });
       g.profile.count('pops', ids.length);
     }
+    for (const m of this.mimics.values()) if (overlaps(reach, mimicBox(m, mimicAt(m, t, this.fast)))) this.hitMimic(m, t, 'bop');
     for (const c of this.level.crates) {
       if (this.broken.has(c.i) || !overlaps(reach, { x: c.x + 0.5, y: c.y, w: 1, h: 1 })) continue;
       this.broken.add(c.i);
@@ -427,6 +464,35 @@ export class BookGame {
     const spot = this.level.chests[best];
     // (Its x and z as a cell's corner, as the button has an island's chest.)
     g.chestTarget = c ? { book: best, x: spot.x - 0.5, y: spot.y, z: -0.5, open: false, gold: c.gold } : null;
+  }
+
+  // A Golden or Wooden Mimic popped: flat, then a puff, and out of it a shower
+  // of gold; what was in it is yours, if you helped (the island gave any
+  // heart's HP).
+  mimicPopped(msg) {
+    const g = this.g;
+    const kind = msg.kind === BOOK_WOOD_MIMIC || this.mimics.get(msg.id)?.kind === BOOK_WOOD_MIMIC ? BOOK_WOOD_MIMIC : BOOK_MIMIC;
+    this.mimics.delete(msg.id);
+    if (!Number.isFinite(msg.x) || !Number.isFinite(msg.y)) return;
+    this.view?.popMimic(msg.id, msg.x, msg.y);
+    const near = Math.abs(msg.x - this.h.x) < 30;
+    if (near) {
+      g.sound.play('pop', { big: true });
+      g.treasureBurst(msg.x, msg.y, 0, true);
+    }
+    const mine = Array.isArray(msg.to) && msg.to.includes(g.pid);
+    if (!mine) return;
+    for (const d of Array.isArray(msg.got) ? msg.got.slice(0, 40) : []) {
+      if (!d || typeof d.k !== 'string' || !(d.n > 0)) continue;
+      if (d.k !== 'heart') g.lootGot(d.k, d.n);
+      g.lootShown(d.k, d.n, msg.pid);
+    }
+    if (msg.pid === g.pid) {
+      g.profile.count('pops');
+      g.profile.count('beasts');
+      g.profile.count(seenKey(kind), 1, { max: true });
+      g.profile.count(popKey(kind));
+    }
   }
 
   // Somebody opened one: its lid flies up, its treasure bursts out and flies to
@@ -638,6 +704,44 @@ export class BookGame {
       case 'chest':
         this.chestOpened(msg);
         break;
+      // A fake chest found out (shared/book/mimic.js): a Golden or Wooden Mimic
+      // where it stood, and the chest's window, if it was up for it, gone.
+      case 'mimic': {
+        const m = readMimic(msg.m);
+        if (!m) break;
+        this.mimics.set(m.id, m);
+        if (g.chestAt?.book === msg.i) {
+          g.chestAt = null;
+          g.chestTarget = null;
+          g.emit('chest-gone');
+        }
+        this.view?.springMimic(m);
+        if (Math.abs(m.x - this.h.x) > 30) break;
+        g.sound.play('gotcha');
+        if (msg.pid === g.pid) g.renderer.shake(0.25);
+        if (m.kind === BOOK_WOOD_MIMIC) this.tellOnce('woodmimic', '🧰', 'A Wooden Mimic! That treasure chest was a fake! Land on it or bop it twice — and your key is still yours.');
+        else this.tellOnce('mimic', '👑', 'A Golden Mimic! That golden chest was a fake! Land on it or bop it three times — and your golden key is still yours.');
+        if (this.g.shared) g.profile.count(seenKey(m.kind), 1, { max: true });
+        break;
+      }
+      case 'mhit': {
+        const m = this.mimics.get(msg.id);
+        if (!m) break;
+        m.hearts = msg.hearts;
+        if (msg.pid !== g.pid) {
+          this.view?.hitMimic(m.id, msg.how);
+          if (Math.abs(m.x - this.h.x) < 20) g.sound.play(msg.how === 'bop' ? 'whack' : 'stomp');
+        } else this.tellOnce('mimichit', '💥', `Got it! ${m.hearts} more ${m.hearts === 1 ? 'hit' : 'hits'} to pop it.`);
+        break;
+      }
+      case 'mpop':
+        this.mimicPopped(msg);
+        break;
+      case 'mgone': {
+        if (Number.isInteger(msg.id)) this.mimics.delete(msg.id);
+        if (Number.isFinite(msg.x) && Number.isFinite(msg.y)) this.view?.mimicGone(msg.id, msg.x, msg.y);
+        break;
+      }
       case 'bosscomes':
         if (this.level.inArena(this.h.x, this.h.y)) g.emit('toast', { icon: bossSpec(this.level.boss.kind).icon, text: `Here comes ${bossSpec(this.level.boss.kind).name}!` });
         g.sound.play('rumble');

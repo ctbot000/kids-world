@@ -13,7 +13,7 @@ import { frightOf } from './foes.js';
 import { nodTheme, nodWorld } from './worlds/index.js';
 
 // How hard each is, as a chapter of the isle's story has a level (foes.js haste).
-export const DUEL_LEVEL = { star: 15, rainbow: 15, wild: 16, bells: 16, toon: 17, nod: 18, book: 19 };
+export const DUEL_LEVEL = { star: 15, rainbow: 15, wild: 16, bells: 16, toon: 17, nod: 18, book: 19, kingdom: 20 };
 
 // What is told of it, as a chapter's story is (isle-story.js).
 export function duelStory(key) {
@@ -59,7 +59,7 @@ export class SoulDuel {
     this.rng = new Rng(seed);
     this.won = false;
     this.lost = false;
-    this.dream = new Dream({ key: `soul${key}`, story: this.story, level: this.story.level }, (seed ^ 0x2545f491) >>> 0);
+    this.dream = new Dream({ key: `soul${key}`, story: this.story, level: this.story.level, fakes: false }, (seed ^ 0x2545f491) >>> 0);
   }
 
   get active() {

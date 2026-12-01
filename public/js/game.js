@@ -49,7 +49,7 @@ import { CRIT_TIMES } from './shared/crits.js';
 import { NOD_BOSSES } from './shared/nod/bosses.js';
 import { duelStory } from './shared/nod/duel.js';
 import { isNodKey } from './shared/nod/worlds/index.js';
-import { BEASTS, GOLD_MIMIC, isBeast, isMimic } from './shared/beasts.js';
+import { BEASTS, GOLD_MIMIC, isBeast, isMimic, WOOD_MIMIC } from './shared/beasts.js';
 import { isBoss, planOf } from './shared/bosses.js';
 import { BUILD_REACH, DEFENSE_STATES, MAX_LEVEL, TOWER_COST, towerTop } from './shared/defense.js';
 import { XP_FOR } from './shared/levels.js';
@@ -71,7 +71,7 @@ import { facingFromYaw, STAMPS } from './shared/stamps.js';
 import { cleanRace, COUNT_MS, lapStep, lapTime, ordinal, raceTrack } from './shared/race.js';
 import { doorOpen, escapeHouse, puzzleNear, roomAt } from './shared/escape.js';
 import { underTent } from './shared/tents.js';
-import { applyCells, buildEdit, doorEdit, drillEdit, harvestEdit, hillEdit, mowEdit, paintEdit, paintVanEdit, pickEdit, REACH, stampEdit, waterEdit } from './shared/tools.js';
+import { applyCells, buildEdit, doorEdit, drillEdit, emptied, findsTreasure, harvestEdit, hillEdit, mowEdit, paintEdit, paintVanEdit, pickEdit, REACH, stampEdit, waterEdit } from './shared/tools.js';
 import { makeQuiz, quizCoins, QUIZ_LEVELS, quizProgress, WIN_OFFER_MS } from './shared/quiz.js';
 import { partWaits, placeOf, soulOf, soulOfEpisode, soulWeapon, woodOf, woodPartRoll } from './shared/souls.js';
 import { chestNear, chestTreasure, isGoldChest } from './shared/treasure.js';
@@ -305,7 +305,7 @@ const FLING_SPIN = 2.6;
 // higher than the last, and from the third on says how many.
 const CHAIN_MS = 1500;
 // What a blow sounds on, for those not made of jelly (sound.js whack).
-const HIT_ON = { knight: 'metal', golem: 'stone', moltok: 'stone', rattle: 'stone', stinger: 'metal', mimic: 'metal', goldmimic: 'metal', oak: 'stone' };
+const HIT_ON = { knight: 'metal', golem: 'stone', moltok: 'stone', rattle: 'stone', stinger: 'metal', mimic: 'metal', goldmimic: 'metal', woodmimic: 'metal', oak: 'stone' };
 // How much more than HIT_MS apart bops are sent.
 const BOP_SPACING = 120;
 // How high round a kid's middle a hula hoop goes, above their feet (a
@@ -336,6 +336,7 @@ const TOUGH_TOLD = {
   hawk: { icon: '🦅', text: 'A Thunderhawk! It calls lightning down on the red rings, so run out of them. It is out of reach up there: bop it when it swoops down at you.' },
   mimic: { icon: '🎁', text: 'A Mimic! That was no treasure chest! Bop it or jump on it: it is full of coins.' },
   goldmimic: { icon: '👑', text: 'A Golden Mimic! That golden chest was a fake! Bop it or jump on it, and run out of the red rings where it spits its fool’s gold. It is stuffed with treasure — and your golden key is still yours.' },
+  woodmimic: { icon: '🧰', text: 'A Wooden Mimic! That treasure chest was a fake! Bop it or jump on it, and get out of the way when it crouches to leap. There is treasure in it — and your key is still yours.' },
   oak: { icon: '🌳', text: 'A Grumble Oak! Very slow, but its roots burst up out of the ground on the red rings. It hates fire: a Lava Blade or a dragon’s breath does twice the harm.' },
   wizard: { icon: '🧙', text: 'A Grumble Wizard! Run out of the red rings where his stars fall. Bop him and he blinks away, so keep after him — or bop him from afar.' },
   hydra: { icon: '🐍', text: 'A Swamp Hydra, with three heads! When they reach forward together, get out of the way of their venom. Nobody can jump that high: bop it!' },
@@ -372,6 +373,12 @@ const TOUGH_TOLD = {
   // Toon Isle's (the fifth episode).
   nest: { icon: '🥚', text: 'A Storm Nest! It hatches the Storm Gang every few seconds. Bop it till it bursts — it never comes after you, but its hatchlings do!' },
   bluster: { icon: '🎩', text: 'Baron Bluster! Up on his cloud nobody can reach him: stand on all three lightning rods at once to zap him down, then bop him. Run out of the red rings where his lightning strikes!' },
+  // The Lost Kingdom's (the eighth episode).
+  shadowpaw: { icon: '🐆', text: 'Shadowpaw! Run out of the red ring when he crouches to pounce, step aside when he charges — and when he melts into the shadows, look about for where he comes out!' },
+  coralclaw: { icon: '🦀', text: 'Coralclaw! Step aside when she scuttles at you, jump when her claw comes down, and run out of the red rings where her coral lands!' },
+  embermane: { icon: '🦁', text: 'Embermane! Get out of the way when he rears back to breathe fire, run out of the red rings where his lava lands — and out of the ring when he crouches to pounce!' },
+  frostantler: { icon: '🦌', text: 'Frostantler! Step aside when he lowers his antlers, jump when he rears up to stamp, and run out of the red rings where his ice lands!' },
+  gloomwing: { icon: '🐉', text: 'Gloomwing! Keep out of the way of his fire, run out of the red rings where his gloom lands, jump when he stamps — and when he vanishes, look about for where he comes out!' },
 };
 // What each thing a boss throws looks like coming down (see bossFx), and
 // the sound of it.
@@ -384,7 +391,7 @@ const STEAM_COLORS = ['#ffffff', '#eef2f6', '#d8e0e8', '#f6f9fc', '#c8d2dc'];
 // about (see shared/volcano.js).
 const LAVA_COLORS = ['#ff7a26', '#ffb13d', '#ff5a1f', '#ffd23f', '#e8481c'];
 // What each beast says as it comes at you.
-const BEAST_SOUND = { rattle: 'rattle', stinger: 'hiss', wolf: 'growl', hawk: 'caw', mimic: 'chomp', goldmimic: 'chomp', oak: 'bellow', wizard: 'chant', hydra: 'hiss', cyclops: 'bellow', rex: 'roar' };
+const BEAST_SOUND = { rattle: 'rattle', stinger: 'hiss', wolf: 'growl', hawk: 'caw', mimic: 'chomp', goldmimic: 'chomp', woodmimic: 'chomp', oak: 'bellow', wizard: 'chant', hydra: 'hiss', cyclops: 'bellow', rex: 'roar' };
 // How long after the isle's last stage is won its ending film starts (ui.js).
 const ENDING_AFTER_MS = 3500;
 // A stage won: everyone's results come up this long after (once the news
@@ -514,6 +521,9 @@ export class Game extends EventTarget {
     // free, and one for a golden key for each stage you helped win, waiting
     // in turn ({ gold, at, told, quiz }), until each is taken.
     this.keyOffers = [];
+    // A trade of soul weapon parts with a friend on the isle (trades.js) that you
+    // are in or are asked to, as the island last told it, or null (tradeNews).
+    this.trade = null;
     // A stage won: everyone's results (islandWon), for the window (ui.js).
     this.stageResults = null;
     // The shared isle's next stage once this one is conquered (setNextStage).
@@ -672,7 +682,7 @@ export class Game extends EventTarget {
 
   joinMessage() {
     const p = this.profile;
-    return { t: 'join', protocol: PROTOCOL, name: p.name, look: p.shownLook, token: this.token, ...(this.who ? { who: this.who } : {}), ...(this.friendWho ? { friendWho: this.friendWho } : {}), ...(this.typedPasscode ? { passcode: this.typedPasscode } : {}), ...(this.invitePass ? { pass: this.invitePass } : {}) };
+    return { t: 'join', protocol: PROTOCOL, name: p.name, look: p.shownLook, token: this.token, trade: true, ...(this.who ? { who: this.who } : {}), ...(this.friendWho ? { friendWho: this.friendWho } : {}), ...(this.typedPasscode ? { passcode: this.typedPasscode } : {}), ...(this.invitePass ? { pass: this.invitePass } : {}) };
   }
 
   // The monster figures you have in My collection (shared/gashapon.js), as
@@ -947,6 +957,10 @@ export class Game extends EventTarget {
       // What someone here has come by of soul weapons (souls.js).
       case 'soul':
         this.soulNews(msg);
+        break;
+      // A trade of their parts with a friend (trades.js).
+      case 'trade':
+        this.tradeNews(msg);
         break;
       // A weapon's soul beaten, in a duel with it (shared/nod/duel.js).
       case 'duel':
@@ -2478,8 +2492,8 @@ export class Game extends EventTarget {
     return true;
   }
 
-  // The next of your toy weapons into your hand (N, or the button by the
-  // bop button): whichever of those you own you like, kept for every island.
+  // The next of your toy weapons into your hand (N): whichever of those you
+  // own you like, kept for every island.
   // Says whether it changed (with one weapon or none, there is nothing to
   // change, and the shop is where weapons come from).
   cycleWeapon() {
@@ -3860,6 +3874,9 @@ export class Game extends EventTarget {
         const before = ticketsHeld(this.profile.data.stats);
         this.profile.count(toldKey(adv.story.episode.n));
         this.ticketWon = ticketsHeld(this.profile.data.stats).find((n) => !before.includes(n)) ?? 0;
+        // And how you liked it is asked, first of all once its ending has
+        // played (ui.js rateDialog).
+        this.rateEpisode = { episode: adv.story.episode.n, journey: adv.journey ?? 1 };
       }
       // Everyone who freed the island gets a quiz for a golden key: it comes
       // up by itself once the fireworks have had their moment
@@ -4063,7 +4080,9 @@ export class Game extends EventTarget {
     if (!this.near(x + 0.5, y, z + 0.5, 40)) return;
     const fx = this.renderer.effects;
     this.sound.play('gotcha');
-    fx.sparkles(x + 0.5, y + 0.7, z + 0.5, 50, ['#ffd84d', '#ffcc33', '#fff3a0', '#ffffff']);
+    // (Out of a wooden one, fewer glints, and splinters.)
+    const gold = this.monsters.get(msg.id)?.kind !== WOOD_MIMIC;
+    fx.sparkles(x + 0.5, y + 0.7, z + 0.5, gold ? 50 : 30, gold ? ['#ffd84d', '#ffcc33', '#fff3a0', '#ffffff'] : ['#ffd84d', '#c98a4a', '#8a5a2b', '#ffffff']);
     fx.dust(x + 0.5, y, z + 0.5);
     if (msg.by === this.pid) this.renderer.shake(0.25);
   }
@@ -4146,6 +4165,55 @@ export class Game extends EventTarget {
     if (msg.op === 'forged' && soulOf(msg.w)) this.emit('toast', { icon: '⚒️', text: `${name} put ${soulOf(msg.w).name}, ${soulOf(msg.w).title}, together!` });
     else if (msg.op === 'won' && soulOf(msg.w)) this.emit('toast', { icon: soulOf(msg.w).icon, text: `${name} beat ${soulOf(msg.w).soul.name}: ${soulOf(msg.w).name} is theirs!` });
     else if (msg.op === 'fused' && soulWeapon(msg.key)) this.emit('toast', { icon: '💫', text: `${name} combined two soul weapons into ${soulWeapon(msg.key).name}!` });
+    else if (msg.op === 'traded' && msg.with !== this.pid) this.emit('toast', { icon: '🤝', text: `${name} and ${this.players.get(msg.with)?.name ?? 'a friend'} traded parts of soul weapons!` });
+  }
+
+  // ------------------------------------------------ trading parts
+
+  // A trade of soul weapon parts with a friend here (trades.js), as the island tells
+  // it: the one you are in or are asked to (s), or null. Done, the parts you gave go
+  // out of yours and those you got come in, at once ('trade-done'); over without a
+  // trade, 'trade-end' says why (by: who stopped it, gone: who left, late: the one
+  // asked never came).
+  tradeNews(msg) {
+    const s = msg.s && typeof msg.s === 'object' && Array.isArray(msg.s.give) ? msg.s : null;
+    // (Not one you stopped, as the island may tell of it once more on the way.)
+    this.trade = s && (s.a === this.pid || s.b === this.pid) && s.id !== this.tradeStopped ? s : null;
+    const d = msg.done ?? msg.end;
+    const side = d?.a === this.pid ? 0 : d?.b === this.pid ? 1 : -1;
+    if (msg.done && side >= 0 && Array.isArray(msg.done.give)) {
+      const got = this.profile.tradeParts(msg.done.give[side], msg.done.give[1 - side]);
+      this.sound.play('soul-trade');
+      this.emit('trade-done', { id: d.id, with: side ? d.a : d.b, ...got });
+    } else if (msg.end && side >= 0) this.emit('trade-end', { ...msg.end, with: side ? d.a : d.b });
+    this.emit('trade');
+  }
+
+  // Asking someone here to trade (their pid); coming to the trade you are asked to;
+  // what you put in ([[key, i, how many], ...]) and the parts you lack ([[key, i],
+  // ...]); ✅ Trade! (or not yet) to it as you last saw it; and stopping, or not now.
+  tradeAsk(pid) {
+    this.send({ t: 'trade', op: 'ask', to: pid });
+  }
+
+  tradeJoin() {
+    if (this.trade?.b === this.pid && !this.trade.here) this.send({ t: 'trade', op: 'join', id: this.trade.id });
+  }
+
+  tradeGive(give, wants) {
+    if (this.trade) this.send({ t: 'trade', op: 'give', id: this.trade.id, give, wants });
+  }
+
+  tradeOk(on) {
+    if (this.trade) this.send({ t: 'trade', op: 'ok', id: this.trade.id, v: this.trade.v, on });
+  }
+
+  tradeClose() {
+    if (!this.trade) return;
+    this.send({ t: 'trade', op: 'close', id: this.trade.id });
+    this.tradeStopped = this.trade.id;
+    this.trade = null;
+    this.emit('trade');
   }
 
   // The treasure whirling up out of a chest and flying, coin after coin, to
@@ -7719,13 +7787,17 @@ export class Game extends EventTarget {
   }
 
   // Makes a change here at once and asks the island to make it for everyone.
-  edit(kind, cells, { expect = null, undoable = true, anyone = false, refund = 0 } = {}) {
+  // `found`: the treasures it takes away go in your basket (the plan's
+  // `collected`), so Undo leaves them found.
+  edit(kind, cells, { expect = null, undoable = true, anyone = false, refund = 0, found = false } = {}) {
     if (!cells.length || this.watching) return false;
     // Only the owner builds here right now (or it is the shared isle,
     // nobody's to build on): nothing changes, so nothing is picked up,
     // collected or spent either (the island would only say no). A bopped
-    // door is anyone's to swing, so it slips past this.
-    if (!this.mayBuild && !anyone) {
+    // door is anyone's to swing, so it slips past this; and so does a
+    // treasure picked up where only the owner builds (tools.js findsTreasure),
+    // as the island lets it.
+    if (!this.mayBuild && !anyone && !(!this.staysAsMade && findsTreasure(this.world, kind, cells))) {
       this.emit('notice', { text: this.staysAsMade ? `${this.world.name} stays just as it is — no building here!` : 'The island owner is the only builder right now.', level: 'warn' });
       this.sound.play('no');
       return false;
@@ -7757,7 +7829,12 @@ export class Game extends EventTarget {
       // A dish picked up (or undone) with food on it: the food comes back
       // to your basket, not lost with the plate.
       if (isDish(w.get(x, y, z)) && !isDish(id)) for (const key of this.dishFood(x, y, z)) this.profile.addToBasket(key, 1);
-      undo.push(x, y, z, w.get(x, y, z), id);
+      // A treasure found is for keeps: Undo brings back the rest (the block
+      // a shell sat on, the tree its fruit hung from) and leaves where it was
+      // empty, never the treasure to be found again (each changed one is in
+      // the plan's `collected`).
+      const was = found && B.block(w.get(x, y, z)).collect ? emptied(w, x, y, z) : w.get(x, y, z);
+      if (was !== id) undo.push(x, y, z, was, id);
       this.pending.set(w.index(x, y, z), seq);
     }
     applyCells(w, cells);
@@ -7769,7 +7846,9 @@ export class Game extends EventTarget {
     if (refund) msg.refund = refund;
     this.send(msg);
     this.profile.pay(paid, { force: true });
-    if (undoable) {
+    // (Undo is a build: one who may not build has nothing to undo. Nor is
+    // there anything when all of it was treasure found.)
+    if (undoable && this.mayBuild && undo.length) {
       this.undoStack.push({ kind, cells: undo, ...(paid ? { paid } : {}) });
       if (this.undoStack.length > UNDO_KEEP) this.undoStack.shift();
       this.emit('undo', this.undoStack.length);
@@ -8502,8 +8581,10 @@ export class Game extends EventTarget {
     }
     const kind = plan.kind === 'collect' ? 'pick' : plan.kind;
     // Undo would put a treasure back to be found again: finding is for keeps.
-    // (Nor does it dry out what the watering can watered.)
-    if (!this.edit(kind, cells, { undoable: plan.kind !== 'collect' && plan.kind !== 'water' })) return;
+    // (Nor does it dry out what the watering can watered.) Treasure found on
+    // the way, by a right-click or a block picked up from under it, a stamp
+    // or the hills tool, stays found too, while Undo takes back the rest.
+    if (!this.edit(kind, cells, { undoable: plan.kind !== 'collect' && plan.kind !== 'water', found: plan.collected?.length > 0 })) return;
     this.previewKey = '';
     this.editEffects(kind, cells, true);
     const p = this.profile;
