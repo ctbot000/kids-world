@@ -10210,18 +10210,29 @@ test('two soul weapons are combined into one and taken apart again, and a duel s
     await until(page, () => [...document.querySelectorAll('#modal .shop-card.gear')].filter((c) => c.textContent.includes('Never wears out')).length === 3);
     await clickButton(page, '⚒️ Soul Forge', '#modal');
     await until(page, () => document.querySelectorAll('#modal .forge-weapon').length === 3);
+    // Once its 3D stage is in, the forge draws the cards again with their
+    // pictures, moving them: a click meant for one can land on another.
+    await until(page, () => document.querySelectorAll('#modal .forge-weapon img').length === 3);
     await pick('nod');
     await pick('star');
     await until(page, () => document.querySelector('#modal .forge-fusion')?.textContent.includes('Lullaby + Starfall = Moonstar'));
     await clickButton(page, '⇄', '#modal');
     await until(page, () => document.querySelector('#modal .forge-fusion')?.textContent.includes('Starfall + Lullaby = Moonstar'));
+    // (The sticker it earns is told of over the show, once the weapon has
+    // been seen: noted as it comes, as a toast is gone after a few seconds,
+    // sooner than a busy page may be looked at again.)
+    await page.evaluate(() => {
+      window.stickerToasts = [];
+      new MutationObserver((changes) => {
+        for (const c of changes) for (const el of c.addedNodes) if (el.classList?.contains('sticker')) window.stickerToasts.push({ text: el.textContent, told: Boolean(window.kidsWorld.ui.soulScreen?.told) });
+      }).observe(document.getElementById('toasts'), { childList: true });
+    });
     await clickButton(page, '💫 Combine them!', '#modal');
-    // (The sticker it earns is told of over the show, once the weapon has been seen.)
     const stickers = () => page.$$eval('#toasts .sticker', (list) => list.map((el) => el.textContent));
     await until(page, () => Boolean(window.kidsWorld.ui.soulScreen));
     assert.deepEqual(await stickers(), []);
     await forward('Moonstar');
-    assert.ok((await stickers()).some((t) => t.includes('New sticker: Two Souls in One!')));
+    await until(page, () => window.stickerToasts.some((t) => t.told && t.text.includes('New sticker: Two Souls in One!')));
     assert.ok(await page.evaluate(() => Number(getComputedStyle(document.getElementById('toasts')).zIndex) > Number(getComputedStyle(document.querySelector('.soul-show')).zIndex)));
     assert.ok(await page.$eval('.soul-show', (el) => el.textContent.includes('13 and 13 → 16')));
     assert.deepEqual((await held()).held, ['star+nod', 'bells']);
