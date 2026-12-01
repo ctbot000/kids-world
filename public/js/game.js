@@ -71,7 +71,7 @@ import { facingFromYaw, STAMPS } from './shared/stamps.js';
 import { cleanRace, COUNT_MS, lapStep, lapTime, ordinal, raceTrack } from './shared/race.js';
 import { doorOpen, escapeHouse, puzzleNear, roomAt } from './shared/escape.js';
 import { underTent } from './shared/tents.js';
-import { applyCells, buildEdit, doorEdit, drillEdit, findsTreasure, harvestEdit, hillEdit, mowEdit, paintEdit, paintVanEdit, pickEdit, REACH, stampEdit, waterEdit } from './shared/tools.js';
+import { applyCells, buildEdit, doorEdit, drillEdit, emptied, findsTreasure, harvestEdit, hillEdit, mowEdit, paintEdit, paintVanEdit, pickEdit, REACH, stampEdit, waterEdit } from './shared/tools.js';
 import { makeQuiz, quizCoins, QUIZ_LEVELS, quizProgress, WIN_OFFER_MS } from './shared/quiz.js';
 import { partWaits, placeOf, soulOf, soulOfEpisode, soulWeapon, woodOf, woodPartRoll } from './shared/souls.js';
 import { chestNear, chestTreasure, isGoldChest } from './shared/treasure.js';
@@ -7785,7 +7785,9 @@ export class Game extends EventTarget {
   }
 
   // Makes a change here at once and asks the island to make it for everyone.
-  edit(kind, cells, { expect = null, undoable = true, anyone = false, refund = 0 } = {}) {
+  // `found`: the treasures it takes away go in your basket (the plan's
+  // `collected`), so Undo leaves them found.
+  edit(kind, cells, { expect = null, undoable = true, anyone = false, refund = 0, found = false } = {}) {
     if (!cells.length || this.watching) return false;
     // Only the owner builds here right now (or it is the shared isle,
     // nobody's to build on): nothing changes, so nothing is picked up,
@@ -7825,7 +7827,12 @@ export class Game extends EventTarget {
       // A dish picked up (or undone) with food on it: the food comes back
       // to your basket, not lost with the plate.
       if (isDish(w.get(x, y, z)) && !isDish(id)) for (const key of this.dishFood(x, y, z)) this.profile.addToBasket(key, 1);
-      undo.push(x, y, z, w.get(x, y, z), id);
+      // A treasure found is for keeps: Undo brings back the rest (the block
+      // a shell sat on, the tree its fruit hung from) and leaves where it was
+      // empty, never the treasure to be found again (each changed one is in
+      // the plan's `collected`).
+      const was = found && B.block(w.get(x, y, z)).collect ? emptied(w, x, y, z) : w.get(x, y, z);
+      if (was !== id) undo.push(x, y, z, was, id);
       this.pending.set(w.index(x, y, z), seq);
     }
     applyCells(w, cells);
@@ -7837,8 +7844,9 @@ export class Game extends EventTarget {
     if (refund) msg.refund = refund;
     this.send(msg);
     this.profile.pay(paid, { force: true });
-    // (Undo is a build: one who may not build has nothing to undo.)
-    if (undoable && this.mayBuild) {
+    // (Undo is a build: one who may not build has nothing to undo. Nor is
+    // there anything when all of it was treasure found.)
+    if (undoable && this.mayBuild && undo.length) {
       this.undoStack.push({ kind, cells: undo, ...(paid ? { paid } : {}) });
       if (this.undoStack.length > UNDO_KEEP) this.undoStack.shift();
       this.emit('undo', this.undoStack.length);
@@ -8539,8 +8547,10 @@ export class Game extends EventTarget {
     }
     const kind = plan.kind === 'collect' ? 'pick' : plan.kind;
     // Undo would put a treasure back to be found again: finding is for keeps.
-    // (Nor does it dry out what the watering can watered.)
-    if (!this.edit(kind, cells, { undoable: plan.kind !== 'collect' && plan.kind !== 'water' })) return;
+    // (Nor does it dry out what the watering can watered.) Treasure found on
+    // the way, by a right-click or a block picked up from under it, a stamp
+    // or the hills tool, stays found too, while Undo takes back the rest.
+    if (!this.edit(kind, cells, { undoable: plan.kind !== 'collect' && plan.kind !== 'water', found: plan.collected?.length > 0 })) return;
     this.previewKey = '';
     this.editEffects(kind, cells, true);
     const p = this.profile;

@@ -87,6 +87,18 @@ function settle(o, touched) {
   return gone;
 }
 
+// Water beside a cell, or over it, for it to flow in from (`m` the world or
+// an Overlay on it).
+function wetBeside(m, x, y, z) {
+  return m.get(x + 1, y, z) === B.WATER || m.get(x - 1, y, z) === B.WATER || m.get(x, y, z + 1) === B.WATER || m.get(x, y, z - 1) === B.WATER || m.get(x, y + 1, z) === B.WATER;
+}
+
+// What a cell holds with what was in it gone: the sea flowing in, as into a
+// hole dug (flood), or else air.
+export function emptied(world, x, y, z) {
+  return y <= world.sea && wetBeside(world, x, y, z) ? B.WATER : B.AIR;
+}
+
 // Holes dug at or below the sea next to water fill with water.
 function flood(o, holes) {
   const sea = o.world.sea;
@@ -95,8 +107,7 @@ function flood(o, holes) {
     let changed = false;
     for (const [x, y, z] of low) {
       if (o.get(x, y, z) !== B.AIR) continue;
-      const wet =
-        o.get(x + 1, y, z) === B.WATER || o.get(x - 1, y, z) === B.WATER || o.get(x, y, z + 1) === B.WATER || o.get(x, y, z - 1) === B.WATER || o.get(x, y + 1, z) === B.WATER;
+      const wet = wetBeside(o, x, y, z);
       if (wet) {
         o.set(x, y, z, B.WATER);
         changed = true;

@@ -391,8 +391,10 @@ async function makeIsland(page, { online, theme = 'Sunny Island', size = '', nam
 // Turns the camera until the top face of one of the cells is in plain view,
 // trying them in turn (islands are random, and a tree crown, a hill or an
 // animal can be in the way), and returns that cell and where it is on screen.
-function inView(page, cells) {
-  return page.evaluate((cells) => {
+// With `itself`, the cell itself instead, low down in it: what stands there
+// (a seashell, a flower), for a click to reach it and nothing round it.
+function inView(page, cells, { itself = false } = {}) {
+  return page.evaluate((cells, itself) => {
     const kw = window.kidsWorld;
     const r = kw.renderer;
     const g = kw.game;
@@ -402,13 +404,13 @@ function inView(page, cells) {
         r.view.pitch = k < 8 ? 1.1 : 0.8;
         r.view.dist = 7;
         kw.step(1 / 60, 40);
-        const p = r.project(c.x + 0.5, c.y + 1, c.z + 0.5);
+        const p = r.project(c.x + 0.5, itself ? c.y + 0.25 : c.y + 1, c.z + 0.5);
         const rect = r.canvas.getBoundingClientRect();
         const ndc = { x: (p.x / rect.width) * 2 - 1, y: -(p.y / rect.height) * 2 + 1 };
         const aim = g.aim(ndc);
         const h = aim?.kind === 'block' ? aim.hit : null;
         // The top of the cell itself, or a flower or tuft of grass standing on it.
-        const onTop = h && h.x === c.x && h.z === c.z && ((h.y === c.y && h.ny === 1) || (h.y === c.y + 1 && g.world.get(h.x, h.y, h.z) >= 50 && g.world.get(h.x, h.y, h.z) < 70));
+        const onTop = h && h.x === c.x && h.z === c.z && (itself ? h.y === c.y : (h.y === c.y && h.ny === 1) || (h.y === c.y + 1 && g.world.get(h.x, h.y, h.z) >= 50 && g.world.get(h.x, h.y, h.z) < 70));
         // ...and nothing on top of it on screen (the hotbar, a button).
         const clear = document.elementFromPoint(rect.left + p.x, rect.top + p.y) === r.canvas;
         if (onTop && clear) {
@@ -417,7 +419,7 @@ function inView(page, cells) {
       }
     }
     return null;
-  }, cells);
+  }, cells, itself);
 }
 
 // A spot on open ground a few steps from where the player stands, and the
@@ -459,9 +461,10 @@ async function spotNear(page, dx, dz, { bare = false } = {}) {
   return seen;
 }
 
-// Where the top face of a cell is on screen, once the camera has turned to see it.
-async function aimAt(page, cell) {
-  const seen = await inView(page, [cell]);
+// Where the top face of a cell is on screen, once the camera has turned to
+// see it (or, with `itself`, the cell itself: inView).
+async function aimAt(page, cell, opts) {
+  const seen = await inView(page, [cell], opts);
   assert.ok(seen, `cell ${JSON.stringify(cell)} can be seen`);
   return seen.at;
 }
@@ -524,6 +527,8 @@ test('playing alone: build with a click, pick up with a right-click, undo, talk'
   assert.equal(await page.$eval('#island-code', (el) => el.textContent), 'Playing alone');
   const { cell, at } = await spotNear(page, 3, 0);
   const above = { ...cell, y: cell.y + 1 };
+  // Air, or a flower or tuft of grass the block goes down over.
+  const first = await blockAt(page, above);
   // The first hotbar slot is grass.
   await page.mouse.click(at.x, at.y);
   await until(page, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) !== 0, above);
@@ -536,6 +541,76 @@ test('playing alone: build with a click, pick up with a right-click, undo, talk'
   // Undo puts it back.
   await page.keyboard.press('KeyZ');
   await until(page, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 2, above);
+  // A treasure found stays found: a seashell on the grass, right-clicked,
+  // goes in the basket, and Undo passes over it to the grass block before
+  // it, taking that away (bringing back what was there before it).
+  const shellAt = { ...above, y: above.y + 1 };
+  const shells = () => page.evaluate(() => window.kidsWorld.profile.basket.shell ?? 0);
+  const had = await shells();
+  await page.evaluate((c) => window.kidsWorld.game.edit('build', [c.x, c.y, c.z, 75], { undoable: false }), shellAt);
+  const atShell = await aimAt(page, shellAt, { itself: true });
+  await page.mouse.click(atShell.x, atShell.y, { button: 'right' });
+  await until(page, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 0, shellAt);
+  assert.equal(await shells(), had + 1);
+  await page.keyboard.press('KeyZ');
+  await until(page, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === c.first, { ...above, first });
+  assert.equal(await blockAt(page, shellAt), 0, 'the shell stays found');
+  // Picking up the block a shell sits on finds the shell too, and Undo
+  // brings back the block alone.
+  await page.evaluate((c) => window.kidsWorld.game.edit('build', [c.x, c.y, c.z, 2, c.x, c.y + 1, c.z, 75], { undoable: false }), above);
+  const picked = await page.evaluate((c) => {
+    const g = window.kidsWorld.game;
+    g.setTool('pick');
+    const hit = { ...c, nx: 0, ny: 1, nz: 0, id: g.world.get(c.x, c.y, c.z) };
+    g.commit(g.plan(hit), hit);
+    g.setTool('build');
+    return [g.world.get(c.x, c.y, c.z), g.world.get(c.x, c.y + 1, c.z)];
+  }, above);
+  assert.deepEqual(picked, [0, 0]);
+  assert.equal(await shells(), had + 2);
+  await page.keyboard.press('KeyZ');
+  await until(page, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 2, above);
+  assert.equal(await blockAt(page, shellAt), 0, 'and this one too');
+  // A house stamped over a shell finds it as well (and any fruit of a tree
+  // in its way): Undo takes the whole house away and leaves where each
+  // treasure was empty, air or the sea.
+  const house = await page.evaluate((c) => {
+    const g = window.kidsWorld.game;
+    const w = g.world;
+    g.setTool('stamp');
+    g.stamp = 'house';
+    const hit = { ...c, nx: 0, ny: 1, nz: 0, id: w.get(c.x, c.y, c.z) };
+    const cells = g.plan(hit).cells;
+    let spot = null;
+    for (let i = 0; i < cells.length && !spot; i += 4) if (cells[i + 3] !== 0 && w.get(cells[i], cells[i + 1], cells[i + 2]) === 0) spot = { x: cells[i], y: cells[i + 1], z: cells[i + 2] };
+    g.edit('build', [spot.x, spot.y, spot.z, 75], { undoable: false });
+    const plan = g.plan(hit);
+    // What Undo should leave in each cell: what was there, or -1 for empty
+    // where a treasure the house took was.
+    const found = new Set(plan.collected);
+    const before = [];
+    for (let i = 0; i < plan.cells.length; i += 4) {
+      const was = w.get(plan.cells[i], plan.cells[i + 1], plan.cells[i + 2]);
+      before.push(plan.cells[i], plan.cells[i + 1], plan.cells[i + 2], found.has(was) ? -1 : was);
+    }
+    g.commit(plan, hit);
+    g.setTool('build');
+    return { spot, before, found: plan.collected, stamped: w.get(spot.x, spot.y, spot.z) };
+  }, above);
+  assert.ok(![0, 75].includes(house.stamped), `the house stands where the shell was: ${house.stamped}`);
+  assert.ok(house.found.includes(75), `the shell is found: ${house.found}`);
+  assert.equal(await shells(), had + 3);
+  await page.keyboard.press('KeyZ');
+  const unstamped = (h) => {
+    const w = window.kidsWorld.game.world;
+    for (let i = 0; i < h.before.length; i += 4) {
+      const [x, y, z, was] = h.before.slice(i, i + 4);
+      const now = w.get(x, y, z);
+      if (was === -1 ? now !== 0 && now !== 10 : now !== was) return false;
+    }
+    return true;
+  };
+  await until(page, unstamped, house);
   // Say hello: a bubble appears over our head.
   await page.click('#btn-say');
   await clickButton(page, 'Hello, friend!', '#modal');
