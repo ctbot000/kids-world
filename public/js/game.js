@@ -5,7 +5,7 @@
 // and everything said and done. Talks to the island through a link (see
 // net.js) and draws through the renderer.
 import * as B from './shared/blocks.js';
-import { ARCADE_GAMES, arcadeNear, keyOf } from './shared/arcade.js';
+import { ARCADE_GAMES, arcadeNear, cellNear, keyOf } from './shared/arcade.js';
 import { dishNear, dishWith, isDish } from './shared/dish.js';
 import { goBoardNear, isGoBoard } from './shared/go.js';
 import { cleanRound } from './shared/hideseek.js';
@@ -438,6 +438,11 @@ const lerpAngle = (a, b, t) => {
   return a + d * t;
 };
 
+// The firework nearest a body standing beside it (blocks.js FIREWORK), within
+// reach to light: { x, y, z, key } of its cell, or null. campfireNear's way
+// of telling (shared/mallow.js).
+const fireworkNear = (world, body) => cellNear(world, body, (id) => (id === B.FIREWORK ? {} : null), 2.2, 1);
+
 export class Game extends EventTarget {
   constructor({ link, renderer, sound, profile, quizBook, mode }) {
     super();
@@ -625,6 +630,8 @@ export class Game extends EventTarget {
     // you to toast at, and everyone's stick out on the island, by player.
     this.mallow = null;
     this.fireTarget = null;
+    // The firework put down beside you (blocks.js FIREWORK), to light with Q.
+    this.fireworkTarget = null;
     this.sticks = new Map();
     // On a Grow Island (shared/grow.js), the block of land you could buy
     // next, under you or just in front of you: { x, z, price }, or null.
@@ -5909,6 +5916,12 @@ export class Game extends EventTarget {
       this.startToast();
       return;
     }
+    // A firework put down beside you (blocks.js FIREWORK): Q lights it, as a
+    // tap on it does, and up it goes for everyone. An animal to ride comes first.
+    if (this.fireworkTarget && !this.rideTarget) {
+      this.send({ t: 'firework', at: [this.fireworkTarget.x, this.fireworkTarget.y, this.fireworkTarget.z] });
+      return;
+    }
     const id = this.rideTarget;
     if (!id && this.seatTarget) {
       this.sitDown(this.seatTarget);
@@ -8547,6 +8560,13 @@ export class Game extends EventTarget {
       this.commit({ kind: 'pick', ...plan }, aim.hit);
       return;
     }
+    // A firework (blocks.js FIREWORK) lights with a tap, whatever is in hand —
+    // the whole island gets the show (room.js lightFirework); a right-click
+    // above still picks one up, unlit as it is.
+    if (!secondary && aim.hit.id === B.FIREWORK) {
+      this.send({ t: 'firework', at: [aim.hit.x, aim.hit.y, aim.hit.z] });
+      return;
+    }
     const plan = this.plan(aim.hit);
     if (!plan) return;
     if (plan.kind === 'invite') {
@@ -8901,6 +8921,10 @@ export class Game extends EventTarget {
     // A campfire beside you, to toast a marshmallow over (shared/mallow.js);
     // while your stick is out, the one it is over.
     this.fireTarget = this.mallow ? this.mallow.fire : !this.riding && !this.aboard && !this.seat && !this.seatTarget && !this.arcadeTarget && !this.gashaTarget && !this.pianoTarget && !this.tvTarget && !this.stationTarget && !this.classTarget && !this.drawTarget && !this.stoveTarget && !this.goTarget && !this.screenTarget && !this.computerTarget && !this.tankTarget && !this.kitTarget && !this.stockTarget && !this.dishTarget && !this.dizzy && !on.flying && !on.inWater && on.onGround ? campfireNear(this.world, on) : null;
+    // A firework put down beside you (blocks.js FIREWORK), for Q to light: the
+    // nearest one within reach, when no machine or campfire is there too. Only
+    // on foot, standing on the ground.
+    this.fireworkTarget = !this.riding && !this.aboard && !this.seat && !this.seatTarget && !this.arcadeTarget && !this.gashaTarget && !this.pianoTarget && !this.tvTarget && !this.stationTarget && !this.classTarget && !this.drawTarget && !this.frameTarget && !this.stoveTarget && !this.goTarget && !this.screenTarget && !this.computerTarget && !this.tankTarget && !this.kitTarget && !this.stockTarget && !this.dishTarget && !this.fireTarget && !this.dizzy && !on.flying && on.onGround ? fireworkNear(this.world, on) : null;
     // In an escape house, the puzzle you face: a button, a crate or a dial.
     this.escapeTarget = this.escapeHouse && !this.riding && !this.aboard && !this.seat && !this.dizzy && !on.flying ? puzzleNear(this.world, this.escapeHouse, on, this.me.yaw) : null;
     if (this.escapeHouse) this.escapeHints();
