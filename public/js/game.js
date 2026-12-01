@@ -8218,7 +8218,8 @@ export class Game extends EventTarget {
     fx.add('sparkle', msg.x, msg.fy, msg.z, { vy, size: 0.13, life: t, color: '#ffef9a' });
     fx.add('sparkle', msg.x, msg.fy, msg.z, { vy, vx: 0.25, size: 0.11, life: t * 0.7, color: '#ffffff', delay: t * 0.3 });
     this.sound.play('fw-whistle', { secs: t });
-    const color = `hsl(${Math.max(0, Math.min(359, Math.floor(msg.color)))} 100% 65%)`;
+    // (three.js's Color reads the old comma-separated hsl, not the spacey new one.)
+    const color = `hsl(${Math.max(0, Math.min(359, Math.floor(msg.color)))}, 100%, 65%)`;
     setTimeout(() => {
       fx.burst(msg.x, msg.y, msg.z, color);
       fx.add('puff', msg.x, msg.y, msg.z, { size: 0.5, life: 0.5, grow: 2.2, color: '#ffffff' });
