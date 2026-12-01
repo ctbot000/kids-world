@@ -229,6 +229,23 @@ test('the agent keeps what it read in view, says so when asked again, and is pus
   assert.match(said[6], /Step 7 of 10: 3 left\. Finish with done if the change is whole and its tests pass; if not, use them on it: what you have changed is kept/);
 });
 
+test('a try carrying on from kept work is pushed to make a change of its own, as a first try is', async () => {
+  const { repo } = await project();
+  const task = { number: 7, title: 'add subtracts', body: 'Fix it.' };
+  const look = { thought: 'look', tool: 'list', path: '' };
+  const carrying = new Agent({ llm: scripted(Array.from({ length: 8 }, () => look)), root: repo, name: 'Ada', task, maxSteps: 10, changed: ['mul.js'], earlier: 'mul.js is written; add is left.' });
+  await carrying.run();
+  const said = carrying.messages.filter((m) => m.result).map((m) => m.content);
+  assert.match(said[3], /\(Step 4 of 10, and nothing changed in this try yet: stop looking around and make the change now/);
+  assert.match(said[6], /^Result of list:\nNo more looking around until you have changed something/);
+  // What a try changed before a restart cut it off is its own.
+  const resumed = new Agent({ llm: scripted(Array.from({ length: 8 }, () => look)), root: repo, name: 'Ada', task, maxSteps: 10 });
+  resumed.changed = new Set(['add.js']);
+  resumed.resume([{ type: 'step', n: 1, step: { thought: 'fix', tool: 'edit', path: 'add.js', old: 'a - b', new: 'a + b' }, result: 'Result of edit:\nEdited add.js at line 1.' }]);
+  await resumed.run();
+  assert.ok(resumed.messages.filter((m) => m.result).every((m) => !/nothing changed|No more looking around/.test(m.content)));
+});
+
 test('the agent takes several tools in one answer, each result answering its own call, and asks again when it calls none', async () => {
   const { repo } = await project();
   const llm = scripted([
