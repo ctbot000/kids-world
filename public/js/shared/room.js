@@ -26,7 +26,7 @@ import { CRITTER_INFO, CritterSim, FLOWERS, heldToy, isFixed, MAX_FIREFLIES, spi
 import { advanceTime, DAY_MODES, isNight, isRaining, nextWeather, WEATHERS } from './env.js';
 import { Rng } from './rng.js';
 import { FIRE as BLAZE, Fires, strikeSpot } from './fire.js';
-import { blastEdit, findsTreasure, gemBlastEdit, growEdit, validCells } from './tools.js';
+import { blastEdit, findsTreasure, gemBlastEdit, growEdit, REACH as TAP_REACH, validCells } from './tools.js';
 import { cellHitsBody, BODY } from './physics.js';
 import { World } from './world.js';
 import { editPrice, friendPrice, grownWorld, isGrow, isLand, landCount, landPrice, landProblem, MANY_AT_ONCE, PAID_KINDS, raiseColumn, seaWanted, settleSea } from './grow.js';
@@ -3851,11 +3851,13 @@ export class Room {
   // A firework lit (blocks.js FIREWORK, tapped or swung at): its fuse
   // fizzles for everyone where it stands, and the island takes it from there —
   // when it goes off, the flight and burst are told to everyone
-  // (stepFireworks). Only one standing right there can light it, and only
-  // once: a second tap at a burning fuse does nothing.
+  // (stepFireworks). Only one within a tap's reach can light it (tools.js
+  // REACH, as far as a page lets a tap on a block go: lit from a few steps
+  // back too, not only from beside it as a machine's arcade REACH would
+  // have it), and only once: a second tap at a burning fuse does nothing.
   lightFirework(p, msg) {
     if (!Array.isArray(msg.at) || !msg.at.every(Number.isInteger)) return;
-    if (Math.hypot(p.s[0] - msg.at[0] - 0.5, p.s[2] - msg.at[2] - 0.5) > REACH + 1 || Math.abs(p.s[1] - msg.at[1]) > 4) return;
+    if (Math.hypot(p.s[0] - msg.at[0] - 0.5, p.s[1] - msg.at[1], p.s[2] - msg.at[2] - 0.5) > TAP_REACH + 2) return;
     const w = this.world;
     if (w.get(...msg.at) !== B.FIREWORK) return;
     const k = w.index(...msg.at);

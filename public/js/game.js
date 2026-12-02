@@ -135,6 +135,15 @@ const KICK_HOP = 0.45;
 const KICK_LEAN = 0.5;
 const RECOIL_SECS = 0.4;
 const MOVE_SEND_MS = 90;
+// A firework lit anywhere on the island says to look up, but not for every
+// one of a show: once in this long at most (fireworkLit).
+const LOOK_UP_MS = 20000;
+// Lighting a firework yourself, you watch it go through your own eyes,
+// looking this far up (radians), for its flight and this long after it
+// bursts, and then the camera goes back as it was: from behind you it
+// never looks up far enough to see a burst overhead (renderer.js orbit).
+const FIREWORK_LOOK = -1.3;
+const FIREWORK_WATCH_MS = 2600;
 const REPEAT_MS = 230;
 // Drops of water out of the watering can, and how seldom crops ripening near
 // you play their little tune.
@@ -630,8 +639,12 @@ export class Game extends EventTarget {
     // you to toast at, and everyone's stick out on the island, by player.
     this.mallow = null;
     this.fireTarget = null;
-    // The firework put down beside you (blocks.js FIREWORK), to light with Q.
+    // The firework put down beside you (blocks.js FIREWORK), to light with Q,
+    // and when a firework's word to look up may come again (fireworkLit).
     this.fireworkTarget = null;
+    this.lookUpAt = 0;
+    // The view you had before looking up at your own firework, while you do.
+    this.lookingUp = null;
     this.sticks = new Map();
     // On a Grow Island (shared/grow.js), the block of land you could buy
     // next, under you or just in front of you: { x, z, price }, or null.
@@ -8201,6 +8214,9 @@ export class Game extends EventTarget {
   fireworkLit(msg) {
     this.renderer.effects.sparkles(msg.x, msg.y, msg.z, 5, ['#ffdf5a', '#ffffff', '#ff8fc4']);
     this.sound.play('fw-fizz');
+    const now = performance.now();
+    if (now < this.lookUpAt) return;
+    this.lookUpAt = now + LOOK_UP_MS;
     this.emit('toast', { icon: '🎆', text: 'Look up! A firework is going up!' });
   }
 
@@ -8226,6 +8242,23 @@ export class Game extends EventTarget {
       const d = this.me ? Math.hypot(this.me.body.x - msg.x, this.me.body.y - msg.y, this.me.body.z - msg.z) : 0;
       this.sound.play('fw-bang', { near: Math.max(0.4, 1 - d / 160) });
     }, t * 1000);
+    if (msg.by === this.pid && this.me && !this.riding && !this.aboard) this.watchFirework(t * 1000);
+  }
+
+  // Through your own eyes, looking up at a firework you lit, for its
+  // flight (ms) and burst; then back to the view you had. A few lit one
+  // after another keep you looking up till the last has burst.
+  watchFirework(flight) {
+    const r = this.renderer;
+    const v = r.view;
+    this.lookingUp ??= { dist: v.goal?.dist ?? v.dist, pitch: v.goal?.pitch ?? v.pitch };
+    r.setView('eyes');
+    v.goal = { ...v.goal, pitch: FIREWORK_LOOK };
+    clearTimeout(this.lookingUpTimer);
+    this.lookingUpTimer = setTimeout(() => {
+      if (this.lookingUp) r.view.goal = { ...this.lookingUp };
+      this.lookingUp = null;
+    }, flight + FIREWORK_WATCH_MS);
   }
 
   // The Bomb Rod's little bomb (shop.js bombrod), lobbed from the hand at
@@ -8561,10 +8594,11 @@ export class Game extends EventTarget {
       this.commit({ kind: 'pick', ...plan }, aim.hit);
       return;
     }
-    // A firework (blocks.js FIREWORK) lights with a tap, whatever is in hand —
-    // the whole island gets the show (room.js lightFirework); a right-click
-    // above still picks one up, unlit as it is.
-    if (!secondary && aim.hit.id === B.FIREWORK) {
+    // A firework (blocks.js FIREWORK) lights with a tap — the whole island
+    // gets the show (room.js lightFirework) — but the pick tool picks one up,
+    // unlit as it is, as a right-click above does: on a touch screen, with
+    // no right-click, it is the only way to take one away but Undo.
+    if (!secondary && tool !== 'pick' && aim.hit.id === B.FIREWORK) {
       this.send({ t: 'firework', at: [aim.hit.x, aim.hit.y, aim.hit.z] });
       return;
     }

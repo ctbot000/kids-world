@@ -438,7 +438,9 @@ export const BOMB = def(270, 'bomb', { name: 'Mining Bomb', category: 'building'
 // of coloured sparks for everyone (shared/room.js stepFireworks). It digs
 // nothing and breaks nothing, not even a player's hair: it is all show. Undo
 // takes one away that has not been lit; once it has gone up, it is gone.
-export const FIREWORK = def(493, 'firework', { name: 'Firework', category: 'building', after: 270, tiles: 'firework', sound: 'wood' });
+// Drawn as crossed pictures, as rails are, standing in its cell: its picture
+// has no background, which a solid cube showed as a black box round it.
+export const FIREWORK = def(493, 'firework', { name: 'Firework', kind: 'plant', category: 'building', after: 270, tiles: 'firework', sound: 'wood' });
 
 // ---------------------------------------------------------------- farm
 // Farmland: soil turned over in furrows, for crops to grow in. Watered — by

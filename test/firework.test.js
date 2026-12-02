@@ -43,6 +43,18 @@ function putDown(room, c, x, z, seq = 1) {
   return { x, y: top + 1, z };
 }
 
+test('a firework tapped from a few steps back lights, as far as a tap on any block reaches', () => {
+  const { room } = makeRoom();
+  const a = join(room);
+  const at = putDown(room, a, 12, 12);
+  // Ten blocks off and a little below, where a page's tap still reaches
+  // (tools.js REACH), though a machine is used from right beside it.
+  room.receive(a, { t: 'm', s: [at.x + 10.5, at.y - 2, at.z + 0.5, 0, 0, 0] });
+  a.inbox.length = 0;
+  room.receive(a, { t: 'firework', at: [at.x, at.y, at.z] });
+  assert.equal(a.inbox.filter((m) => m.t === 'fx' && m.kind === 'fw-light').length, 1, 'lit from ten blocks off');
+});
+
 test('the firework sits in the toy box beside the Mining Bomb', () => {
   const def = B.block(B.FIREWORK);
   assert.equal(def.name, 'Firework');
@@ -50,6 +62,9 @@ test('the firework sits in the toy box beside the Mining Bomb', () => {
   const building = B.blocksIn('building');
   assert.ok(building.includes(B.FIREWORK), 'in the Building tab');
   assert.equal(building.indexOf(B.FIREWORK), building.indexOf(B.BOMB) + 1, 'right after the Mining Bomb');
+  // Its picture has no background, so it is drawn as crossed pictures, as rails are, not a cube.
+  assert.equal(def.kind, 'plant');
+  assert.equal(B.OPAQUE[B.FIREWORK], 0);
 });
 
 test('a lit firework fizzes, then rises and bursts for everyone, digging nothing', () => {
@@ -65,7 +80,8 @@ test('a lit firework fizzes, then rises and bursts for everyone, digging nothing
   w.set(13, at.y, 12, B.FARMLAND);
   w.set(11, at.y, 11, B.TULIP);
   w.set(13, at.y, 11, B.CHAIR);
-  // Someone far away cannot light it.
+  // Someone further off than a tap reaches cannot light it.
+  room.receive(b, { t: 'm', s: [at.x + 30.5, at.y, at.z + 0.5, 0, 0, 0] });
   room.receive(b, { t: 'firework', at: [at.x, at.y, at.z] });
   assert.equal(b.inbox.some((m) => m.t === 'fx' && m.kind === 'fw-light'), false, 'too far away to light it');
   // Walk up beside it and tap it, as play does.
