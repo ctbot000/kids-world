@@ -12,7 +12,7 @@ import { after, afterEach, before, test as eachTest } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PeerServer } from 'peer';
 import puppeteer from 'puppeteer-core';
-import { ARCADE_BLOB, ARCADE_PAIRS, BLOCKS, BROADCAST_STATION, CANDY_CANE, CHALKBOARD, CLOTH, COMPUTER, CROP_STAGES, DRAWING_BOARD, ESCAPE_BUTTONS_ON, FARMLAND, GASHAPON, GO_BOARD, GRAND_PIANO, MONSTER_GASHAPON, LEAVES, RETRO_TV, ROBOT_KIT, STOVE, STUDY_DESK, TALL_GRASS, TREE_PART, TRINKET, TULIP, WATER, WATERING_CAN, WET_FARMLAND } from '../public/js/shared/blocks.js';
+import { ARCADE_BLOB, ARCADE_PAIRS, BLOCKS, BROADCAST_STATION, CANDY_CANE, CHALKBOARD, CLOTH, COMPUTER, CROP_STAGES, DRAWING_BOARD, ESCAPE_BUTTONS_ON, FARMLAND, FIREWORK, GASHAPON, GO_BOARD, GRAND_PIANO, MONSTER_GASHAPON, LEAVES, RETRO_TV, ROBOT_KIT, STOVE, STUDY_DESK, TALL_GRASS, TREE_PART, TRINKET, TULIP, WATER, WATERING_CAN, WET_FARMLAND } from '../public/js/shared/blocks.js';
 import { GASHA_PRICE, MONSTER_FIGURES, MONSTER_PRICE, TOYS } from '../public/js/shared/gashapon.js';
 import { BEASTS } from '../public/js/shared/beasts.js';
 import { FRONT_YAW } from '../public/js/shared/treasure.js';
@@ -1615,6 +1615,162 @@ test('the Birthday Party stamp from the toy box goes down with a click, and its 
   });
   assert.deepEqual(pageErrors, []);
   await page.browserContext().close();
+});
+
+test('a firework from the toy box goes down with a click, a tap on it lights it, from beside it or further off, and it bursts in coloured sparks over the island for everyone, and Undo or the pick tool takes one away that was never lit', { skip }, async () => {
+  const host = await openPlayer(p2p(), { name: 'Sunny Otter' });
+  await makeIsland(host, { online: true, theme: 'Flat Land' });
+  const code = await host.evaluate(() => window.kidsWorld.game.code);
+  const guest = await openPlayer(p2p(`&code=${code}`), { name: 'Brave Fox' });
+  await clickButton(guest, 'go!', '#modal');
+  await inGame(guest);
+  await until(host, () => window.kidsWorld.game.players.size === 2);
+  // No animal wandering up beside the firework: one there would take the button.
+  await host.evaluate(() => {
+    const room = window.kidsWorld.session.link.room;
+    for (const c of [...room.critters.list]) room.critters.remove(c.id);
+  });
+  for (const page of [host, guest]) await until(page, () => window.kidsWorld.game.critters.size === 0);
+  // Nor a tree where the test puts a firework, stands beside one or looks
+  // at one: on a random Flat Land a crown there stood the player on its
+  // leaves, out of reach, or hid a firework from view.
+  const cleared = await host.evaluate(() => {
+    const g = window.kidsWorld.game;
+    const room = window.kidsWorld.session.link.room;
+    const [px, py, pz] = [g.me.body.x, g.me.body.y, g.me.body.z].map(Math.floor);
+    let n = 0;
+    for (let x = px - 6; x <= px + 24; x++) {
+      for (let z = pz - 8; z <= pz + 8; z++) for (let y = py; y < py + 18; y++) if (room.world.get(x, y, z)) room.natureCell([x, y, z], 0), n++;
+    }
+    return { n, at: [px, py, pz] };
+  });
+  await until(host, (c) => {
+    const w = window.kidsWorld.game.world;
+    for (let x = c.at[0] - 6; x <= c.at[0] + 24; x++) for (let z = c.at[2] - 8; z <= c.at[2] + 8; z++) for (let y = c.at[1]; y < c.at[1] + 18; y++) if (w.get(x, y, z)) return false;
+    return true;
+  }, cleared);
+  // The firework, in the toy box's Building tab beside the Mining Bomb.
+  await host.click('#btn-toybox');
+  await clickButton(host, 'Building', '#modal');
+  await until(host, () => [...document.querySelectorAll('#modal .choice img')].some((i) => i.alt === 'Firework' && i.src.startsWith('data:image')));
+  await clickButton(host, 'Firework', '#modal');
+  await until(host, (id) => window.kidsWorld.game.selectedBlock() === id, FIREWORK);
+  const { cell, at } = await spotNear(host, 3, 0, { bare: true });
+  const spot = { ...cell, y: cell.y + 1 };
+  const ground = await blockAt(host, cell);
+  await host.mouse.click(at.x, at.y);
+  for (const page of [host, guest]) await until(page, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === c.fw, { ...spot, fw: FIREWORK });
+  // Counting the bursts the host is told of, so a burst that should not happen can be ruled out.
+  await host.evaluate(() => {
+    const g = window.kidsWorld.game;
+    const up = g.fireworkUp.bind(g);
+    window.fwBursts = 0;
+    g.fireworkUp = (msg) => (window.fwBursts++, up(msg));
+    // The camera's lowest pitch since, frame by frame: below 0 it looks up.
+    window.fwLowest = Infinity;
+    const low = () => ((window.fwLowest = Math.min(window.fwLowest, window.kidsWorld.renderer.view.pitch)), requestAnimationFrame(low));
+    low();
+  });
+  // Standing beside one puts the button to light it there: what a keyboard's Q
+  // does as well as a finger's tap.
+  const put = (page, c) =>
+    page.evaluate((c) => {
+      const g = window.kidsWorld.game;
+      Object.assign(g.me.body, { x: c.x + 1.5, y: g.world.top(Math.floor(c.x + 1.5), Math.floor(c.z + 0.4)) + 1, z: c.z + 0.4, vx: 0, vy: 0, vz: 0 });
+      g.me.yaw = 0;
+      g.sendMove(true);
+      window.kidsWorld.step(1 / 60, 5);
+    }, c);
+  // Lit by you, it is watched through your own eyes looking up, and then
+  // the camera goes back to the view you had.
+  const watched = async () => {
+    await until(host, () => window.fwLowest < -0.9);
+    await until(host, () => !window.kidsWorld.game.lookingUp && !window.kidsWorld.renderer.view.goal && window.kidsWorld.renderer.view.pitch > 0, null, 15000);
+    await host.evaluate(() => (window.fwLowest = Infinity));
+  };
+  const lightButton = (page) =>
+    until(page, () => {
+      window.kidsWorld.step(1 / 60, 1);
+      const el = document.getElementById('ride');
+      return !el.hidden && el.textContent.includes('Light');
+    });
+  await put(host, spot);
+  await lightButton(host);
+  // A tap on the firework itself lights it with a mouse; on a touch screen, the
+  // 🎆 Light button (Q's way in, game.js toggleRide).
+  if (await host.evaluate(() => window.kidsWorld.input.touchMode)) {
+    const box = await (await host.$('#ride')).boundingBox();
+    await host.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  } else {
+    const on = await aimAt(host, spot);
+    await host.mouse.click(on.x, on.y);
+  }
+  // The fuse catching is told to everyone: a word to look up.
+  for (const page of [host, guest]) await until(page, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Look up!')));
+  // It burns, the block goes with the rocket, and high over the island the burst
+  // comes: a ball of coloured sparks (a few white ones in among them), seen by both.
+  for (const page of [host, guest]) await until(page, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 0, spot, 10000);
+  for (const page of [host, guest]) {
+    await until(
+      page,
+      (c) => {
+        const list = window.kidsWorld.renderer.effects.list;
+        return list.length >= 30 && list.filter((p) => p.y > c.y + 12 && (p.r < 0.98 || p.g < 0.98 || p.b < 0.98)).length >= 20;
+      },
+      spot,
+      10000,
+    );
+  }
+  assert.equal(await blockAt(host, cell), ground, 'the ground it stood on is untouched');
+  await watched();
+  // One more, lit with Q this time: a second burst over the island.
+  const { cell: cell2, at: at2 } = await spotNear(host, 3, 0, { bare: true });
+  const spot2 = { ...cell2, y: cell2.y + 1 };
+  await host.mouse.click(at2.x, at2.y);
+  await until(host, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === c.fw, { ...spot2, fw: FIREWORK });
+  await put(host, spot2);
+  await lightButton(host);
+  await host.keyboard.press('KeyQ');
+  await until(host, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 0, spot2, 10000);
+  await until(host, () => window.fwBursts === 2);
+  await watched();
+  // A third, never lit: Undo takes it away, and nothing ever rises from it.
+  const { cell: cell3, at: at3 } = await spotNear(host, 3, 0, { bare: true });
+  const spot3 = { ...cell3, y: cell3.y + 1 };
+  await host.mouse.click(at3.x, at3.y);
+  await until(host, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === c.fw, { ...spot3, fw: FIREWORK });
+  await host.keyboard.press('KeyZ');
+  await until(host, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 0, spot3);
+  // A fourth, tapped from nine blocks off without walking up to it, as any
+  // block in reach is: it lights and goes up as well.
+  const tap = async (c) => {
+    const on = await aimAt(host, c);
+    if (await host.evaluate(() => window.kidsWorld.input.touchMode)) await host.touchscreen.tap(on.x, on.y);
+    else await host.mouse.click(on.x, on.y);
+  };
+  const { cell: cell4, at: at4 } = await spotNear(host, 9, 0, { bare: true });
+  const spot4 = { ...cell4, y: cell4.y + 1 };
+  await host.mouse.click(at4.x, at4.y);
+  await until(host, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === c.fw, { ...spot4, fw: FIREWORK });
+  await tap(spot4);
+  await until(host, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 0, spot4, 10000);
+  await until(host, () => window.fwBursts === 3);
+  await watched();
+  // A fifth, tapped with the pick tool in hand: picked up, unlit, as any
+  // block is (on a touch screen the one way to take it away, but Undo).
+  const { cell: cell5, at: at5 } = await spotNear(host, 3, 0, { bare: true });
+  const spot5 = { ...cell5, y: cell5.y + 1 };
+  await host.mouse.click(at5.x, at5.y);
+  await until(host, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === c.fw, { ...spot5, fw: FIREWORK });
+  await host.evaluate(() => window.kidsWorld.game.setTool('pick'));
+  await tap(spot5);
+  await until(host, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 0, spot5);
+  // Their fuses would have gone off within this long, lit or not.
+  await delay(2200);
+  assert.equal(await host.evaluate(() => window.fwBursts), 3, 'nothing rose from the fireworks taken back');
+  assert.deepEqual(pageErrors, []);
+  await guest.browserContext().close();
+  await host.browserContext().close();
 });
 
 test('on a trampoline, Space held bounces you higher and higher and a press of Shift stops you, with a hint and a sticker', { skip }, async () => {
