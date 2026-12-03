@@ -148,6 +148,14 @@ const REPEAT_MS = 230;
 // Drops of water out of the watering can, and how seldom crops ripening near
 // you play their little tune.
 const WATER_DROPS = ['#5fb8ff', '#a8dcff', '#ffffff'];
+// The elephant's spray, ridden or petted: how fast its drops leave the trunk,
+// out in front and up (m/s), and how fast they fall, so that the arc rises
+// over a rider's head (seen from behind them) and comes down a few steps in
+// front of it, where a friend who petted it stands.
+const SPRAY_OUT = 2.4;
+const SPRAY_UP = 5;
+const SPRAY_FALL = 9.8;
+const SPRAY_LIFE = 1.5;
 // The little bits of grass and petals that fly up where the mower cuts.
 const GRASS_CLIPPINGS = ['#8fd865', '#6fbf4c', '#f47fb8'];
 const RIPE_TUNE_MS = 4000;
@@ -9560,17 +9568,54 @@ export class Game extends EventTarget {
     }
   }
 
-  // Water spraying up and out of the elephant's trunk.
+  // Water out of the elephant's trunk, ridden (jump) or petted: a thick arc of
+  // big drops, blue and white like the watering can's so that it shows against
+  // the sky, the grass and the elephant's own grey, coming down a few steps in
+  // front of it with a splash where it lands. The drops go along with it as it
+  // walks, so a ridden one does not overtake its own spray.
   spray(c, now) {
-    if (now < (c.sprayAt ?? 0) || !this.near(c.model.group.position.x, c.model.group.position.y, c.model.group.position.z, 60)) return;
+    const at = c.model.group.position;
+    if (now < (c.sprayAt ?? 0) || !this.near(at.x, at.y, at.z, 60)) return;
     c.sprayAt = now + 40;
-    const tip = c.model.tip?.getWorldPosition(c.model.group.position.clone());
+    const tip = c.model.tip?.getWorldPosition(at.clone());
     if (!tip) return;
-    const yaw = c.model.group.rotation.y;
-    for (let i = 0; i < 3; i++) {
-      const f = 2.2 + Math.random() * 1.2;
-      this.renderer.effects.add('drop', tip.x, tip.y, tip.z, { vx: Math.sin(yaw) * f + (Math.random() - 0.5) * 0.8, vy: 4.5 + Math.random() * 1.5, vz: Math.cos(yaw) * f + (Math.random() - 0.5) * 0.8, size: 0.15, life: 1, gravity: 9, color: '#e9f7ff' });
+    const last = c.sprayFrom;
+    const secs = last ? (now - last.t) / 1000 : 0;
+    const moving = secs > 0 && secs < 0.2;
+    const mx = moving ? Math.max(-8, Math.min(8, (tip.x - last.x) / secs)) : 0;
+    const mz = moving ? Math.max(-8, Math.min(8, (tip.z - last.z) / secs)) : 0;
+    c.sprayFrom = { x: tip.x, z: tip.z, t: now };
+    const fx = this.renderer.effects;
+    const sx = Math.sin(c.model.group.rotation.y);
+    const sz = Math.cos(c.model.group.rotation.y);
+    for (let i = 0; i < 5; i++) {
+      const out = SPRAY_OUT + (Math.random() - 0.5) * 1.1;
+      fx.add('drop', tip.x, tip.y, tip.z, {
+        vx: mx + sx * out + (Math.random() - 0.5) * 0.7,
+        vy: SPRAY_UP + (Math.random() - 0.5) * 1.2,
+        vz: mz + sz * out + (Math.random() - 0.5) * 0.7,
+        size: 0.2 + Math.random() * 0.12,
+        life: SPRAY_LIFE,
+        gravity: SPRAY_FALL,
+        color: WATER_DROPS[i % WATER_DROPS.length],
+      });
     }
+    // Where the middle of the arc comes down (on the water, out at sea): first
+    // as if on the ground it stands on, then on the ground there. It splashes
+    // there once the water gets there.
+    if (now < (c.splashAt ?? 0)) return;
+    c.splashAt = now + 160;
+    const land = (ground) => (SPRAY_UP + Math.sqrt(SPRAY_UP * SPRAY_UP + 2 * SPRAY_FALL * Math.max(0, tip.y - ground))) / SPRAY_FALL;
+    let t = land(at.y);
+    let x = tip.x + (mx + sx * SPRAY_OUT) * t;
+    let z = tip.z + (mz + sz * SPRAY_OUT) * t;
+    const ground = this.surfaceAt(x, z) ?? this.world.top(Math.floor(x), Math.floor(z)) + 1;
+    if (ground > tip.y) return;
+    t = land(ground);
+    if (t > SPRAY_LIFE) return;
+    x = tip.x + (mx + sx * SPRAY_OUT) * t;
+    z = tip.z + (mz + sz * SPRAY_OUT) * t;
+    fx.splash(x, ground, z, t);
   }
 
   // The height of the water's surface over (x, z), or null where there is none.

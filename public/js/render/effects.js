@@ -777,10 +777,11 @@ export class Effects {
     this.add('bang', x, y, z, { vy: 0.6, size: 0.5, life: 1.1, color: '#ffd84d' });
   }
 
-  splash(x, y, z) {
+  // (delay: seconds before it shows, for water still on its way there.)
+  splash(x, y, z, delay = 0) {
     for (let i = 0; i < 12; i++) {
       const a = Math.random() * Math.PI * 2;
-      this.add('drop', x, y, z, { vx: Math.cos(a) * 1.5, vy: 3 + Math.random() * 2, vz: Math.sin(a) * 1.5, size: 0.14, life: 0.8, gravity: 14, color: '#bfe8ff' });
+      this.add('drop', x, y, z, { vx: Math.cos(a) * 1.5, vy: 3 + Math.random() * 2, vz: Math.sin(a) * 1.5, size: 0.14, life: 0.8, gravity: 14, color: '#bfe8ff', delay });
     }
   }
 
