@@ -1556,7 +1556,9 @@ export class Game extends EventTarget {
     }
     this.renderer.effects.hearts(p.x, p.y + entry.model.height, p.z, msg.fx === 'yum' ? 5 : 3);
     if (this.near(p.x, p.y, p.z, 20)) {
-      this.sound.play(entry.type);
+      // An elephant petted has just trumpeted with its spray; its voice —
+      // the same trumpet — is not played on top of it.
+      if (!(entry.sprayUntil > performance.now())) this.sound.play(entry.type);
       if (msg.fx === 'yum') this.sound.play('yum');
     }
   }

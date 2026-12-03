@@ -454,6 +454,32 @@ test('animals can be petted, fed, invited and said goodbye to', () => {
   assert.ok(a.last('c').c.length === MAX_CRITTERS);
 });
 
+test('an elephant petted sprays from its trunk first, and the others are petted as before', () => {
+  const { room } = makeRoom();
+  const a = join(room);
+  const b = join(room, { name: 'Brave Fox' });
+  const elephant = room.critters.list.find((c) => c.type === 'elephant');
+  room.receive(a, { t: 'critter', op: 'pet', id: elephant.id });
+  assert.deepEqual(
+    b.all('cfx').map((m) => ({ id: m.id, fx: m.fx, by: m.by })),
+    [
+      { id: elephant.id, fx: 'spray', by: 1 },
+      { id: elephant.id, fx: 'pet', by: 1 },
+    ],
+    'the spray, then the hearts, for everyone',
+  );
+  // Fed a fruit, it only eats (and follows).
+  room.receive(a, { t: 'critter', op: 'feed', id: elephant.id, fruit: 'apple' });
+  assert.equal(a.last('cfx').fx, 'yum');
+  assert.equal(a.all('cfx').filter((m) => m.fx === 'spray').length, 1);
+  assert.equal(elephant.follow, 1);
+  // A pony petted: hearts only, as ever.
+  const pony = room.critters.list.find((c) => c.type === 'pony');
+  room.receive(b, { t: 'critter', op: 'pet', id: pony.id });
+  assert.equal(a.last('cfx').fx, 'pet');
+  assert.equal(a.all('cfx').filter((m) => m.fx === 'spray').length, 1, 'no spray for a pony');
+});
+
 test('flying friends can be invited, and come in over the water rather than under it', () => {
   const { room } = makeRoom();
   const a = join(room);

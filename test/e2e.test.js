@@ -1104,6 +1104,91 @@ test('a pony beside you is got on with the Ride button, ridden about, and got of
   await page.browserContext().close();
 });
 
+test('an elephant petted sprays water from its trunk for you and a friend, and jump while riding sprays as before', { skip }, async () => {
+  const host = await openPlayer(p2p(), { name: 'Kind Owl' });
+  await makeIsland(host, { online: true, theme: 'Flat Land' });
+  const code = await host.evaluate(() => window.kidsWorld.game.code);
+  const guest = await openPlayer(p2p(`&code=${code}`), { name: 'Merry Seal' });
+  await clickButton(guest, 'go!', '#modal');
+  await inGame(guest);
+  await until(host, () => window.kidsWorld.game.players.size === 2);
+  // The island's own big animals away, and an elephant two steps from the
+  // host that stays put to be petted, and then ridden.
+  const id = await host.evaluate(async () => {
+    const kw = window.kidsWorld;
+    const room = kw.session.link.room;
+    const { BIG, roomFor } = await import('/js/shared/critters.js');
+    for (const c of [...room.critters.list]) if (BIG.includes(c.type)) room.critters.remove(c.id);
+    const b = kw.game.me.body;
+    const at = roomFor(room.world, 'elephant', b.x + 2, b.y, b.z, 1);
+    const c = room.critters.add('elephant', at.x, at.y, at.z);
+    Object.assign(c, { timer: 1e9, yaw: 0 });
+    kw.renderer.view.yaw = Math.PI / 2;
+    return c.id;
+  });
+  await until(guest, (id) => window.kidsWorld.game.critters.get(id)?.type === 'elephant', id);
+  // The friend turns to look at it too, so the spray is in their view, and
+  // counts the hearts that rise over it.
+  await guest.evaluate((id) => {
+    const kw = window.kidsWorld;
+    const at = kw.game.critters.get(id).model.group.position;
+    const b = kw.game.me.body;
+    kw.renderer.view.yaw = Math.atan2(at.x - b.x, at.z - b.z);
+    const fx = kw.renderer.effects;
+    window.hearts = 0;
+    const real = fx.hearts.bind(fx);
+    fx.hearts = (...a) => {
+      window.hearts++;
+      real(...a);
+    };
+  }, id);
+  await host.click('#toolbar button[title="Build"]');
+  // Tapped where it stands: it lifts its trunk and sprays, then the hearts
+  // rise as ever.
+  const tap = async () => {
+    const at = await host.evaluate((id) => {
+      const kw = window.kidsWorld;
+      const m = kw.game.critters.get(id).model;
+      const p = m.group.position;
+      const r = kw.renderer.canvas.getBoundingClientRect();
+      const s = kw.renderer.project(p.x, p.y + m.height / 2, p.z);
+      return { x: r.left + s.x, y: r.top + s.y };
+    }, id);
+    await host.mouse.click(at.x, at.y);
+  };
+  await tap();
+  await until(
+    host,
+    (id) => {
+      const c = window.kidsWorld.game.critters.get(id);
+      return window.kidsWorld.profile.data.stats.petted === 1 && c.sprayUntil > performance.now() && c.model.trick > 0;
+    },
+    id,
+  );
+  await until(
+    guest,
+    (id) => {
+      const c = window.kidsWorld.game.critters.get(id);
+      return c.sprayUntil > performance.now() && c.model.trick > 0 && window.hearts > 0;
+    },
+    id,
+  );
+  // Then it is ridden, and jump sprays from its trunk as before, for both.
+  await until(host, (id) => window.kidsWorld.game.critters.get(id).sprayUntil < performance.now(), id);
+  await host.evaluate(() => window.kidsWorld.step(1 / 60, 60));
+  await until(host, (id) => window.kidsWorld.game.rideTarget === id && !document.getElementById('ride').hidden, id);
+  await host.click('#ride');
+  await until(host, (id) => window.kidsWorld.game.riding?.id === id, id);
+  await hold(host, 'Space');
+  await host.evaluate(() => window.kidsWorld.step(1 / 60, 5));
+  await host.keyboard.up('Space');
+  await until(host, (id) => window.kidsWorld.game.critters.get(id).sprayUntil > performance.now(), id);
+  await until(guest, (id) => window.kidsWorld.game.critters.get(id).sprayUntil > performance.now(), id);
+  assert.deepEqual(pageErrors, []);
+  await host.browserContext().close();
+  await guest.browserContext().close();
+});
+
 test('a digger beside you is driven with the Drive button: it digs a tunnel through stone and a ruby into the basket, and Q gets you out', { skip }, async () => {
   const page = await openPlayer(base + '?p2p=1');
   await makeIsland(page, { online: false, theme: 'Flat Land' });
