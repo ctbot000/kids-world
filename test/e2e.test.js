@@ -1173,8 +1173,110 @@ test('an elephant petted sprays water from its trunk for you and a friend, and j
     },
     id,
   );
-  // Then it is ridden, and jump sprays from its trunk as before, for both.
+  // Seen, not only sent: the trunk's tip, where the water comes out of, is in
+  // view for you and for the friend.
+  const seen = (page) =>
+    page.evaluate((id) => {
+      const m = window.kidsWorld.game.critters.get(id).model;
+      const tip = m.tip?.getWorldPosition(m.group.position.clone());
+      return Boolean(tip && window.kidsWorld.renderer.project(tip.x, tip.y, tip.z).visible);
+    }, id);
+  assert.ok(await seen(host), 'you see the spray');
+  assert.ok(await seen(guest), 'the friend sees the spray');
+  // Petted from further off too, as far as a tap reaches: the host walks away
+  // from it and taps it from about fifteen blocks off.
   await until(host, (id) => window.kidsWorld.game.critters.get(id).sprayUntil < performance.now(), id);
+  const away = await host.evaluate((id) => {
+    const g = window.kidsWorld.game;
+    const at = g.critters.get(id).model.group.position;
+    const b = g.me.body;
+    const back = Math.atan2(at.x - b.x, at.z - b.z);
+    // A way straight back from it that is open ground all along (a tree on the
+    // way would stop the walk short), turned a little aside until it is.
+    for (let k = 0; k < 8; k++) {
+      const yaw = back + (k * Math.PI) / 4;
+      const fx = -Math.sin(yaw);
+      const fz = -Math.cos(yaw);
+      let open = true;
+      for (let d = 2; d <= 16 && open; d++) {
+        const top = g.world.top(Math.floor(b.x + fx * d), Math.floor(b.z + fz * d));
+        if (top > Math.floor(b.y) + 1 || top < Math.floor(b.y) - 1) open = false;
+      }
+      if (open) return yaw;
+    }
+    return back;
+  }, id);
+  await host.evaluate((away) => {
+    window.kidsWorld.renderer.view.yaw = away;
+  }, away);
+  await hold(host, 'KeyW');
+  await host.evaluate(() => window.kidsWorld.step(1 / 60, 200));
+  await host.keyboard.up('KeyW');
+  await until(
+    host,
+    (id) => {
+      const at = window.kidsWorld.game.critters.get(id).model.group.position;
+      const b = window.kidsWorld.game.me.body;
+      const d = Math.hypot(at.x - b.x, at.z - b.z);
+      return d > 12 && d < 24;
+    },
+    id,
+  );
+  // Tapped from there, aimed at it first (the ground or a tree can be in the
+  // way): the spray again for both, and the hearts rising as ever.
+  const far = await host.evaluate((id) => {
+    const kw = window.kidsWorld;
+    const g = kw.game;
+    const m = g.critters.get(id).model;
+    const at = m.group.position;
+    const b = g.me.body;
+    const to = Math.atan2(b.x - at.x, b.z - at.z);
+    const r = kw.renderer.canvas.getBoundingClientRect();
+    for (let k = 0; k < 16; k++) {
+      kw.renderer.view.yaw = to + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 16);
+      kw.step(1 / 60, 10);
+      const s = kw.renderer.project(at.x, at.y + m.height / 2, at.z);
+      if (!s.visible) continue;
+      const x = r.left + s.x;
+      const y = r.top + s.y;
+      const ndc = { x: (s.x / r.width) * 2 - 1, y: -(s.y / r.height) * 2 + 1 };
+      const aim = g.aim(ndc);
+      if (aim?.kind === 'critter' && aim.id === id && document.elementFromPoint(x, y) === kw.renderer.canvas) return { x, y };
+    }
+    return null;
+  }, id);
+  assert.ok(far, 'the elephant can be aimed at from afar');
+  await host.mouse.click(far.x, far.y);
+  await until(
+    host,
+    (id) => {
+      const c = window.kidsWorld.game.critters.get(id);
+      return window.kidsWorld.profile.data.stats.petted === 2 && c.sprayUntil > performance.now() && c.model.trick > 0;
+    },
+    id,
+  );
+  await until(
+    guest,
+    (id) => {
+      const c = window.kidsWorld.game.critters.get(id);
+      return c.sprayUntil > performance.now() && c.model.trick > 0 && window.hearts > 1;
+    },
+    id,
+  );
+  assert.ok(await seen(guest), 'the friend sees the spray from afar');
+  // Then it is walked back to and ridden, and jump sprays from its trunk as
+  // before, for both.
+  await until(host, (id) => window.kidsWorld.game.critters.get(id).sprayUntil < performance.now(), id);
+  await host.evaluate((id) => {
+    const g = window.kidsWorld.game;
+    const at = g.critters.get(id).model.group.position;
+    const b = g.me.body;
+    window.kidsWorld.renderer.view.yaw = Math.atan2(b.x - at.x, b.z - at.z);
+  }, id);
+  await hold(host, 'KeyW');
+  await host.evaluate(() => window.kidsWorld.step(1 / 60, 200));
+  await host.keyboard.up('KeyW');
+  // The camera settled, so that the button stays where it is to be pressed.
   await host.evaluate(() => window.kidsWorld.step(1 / 60, 60));
   await until(host, (id) => window.kidsWorld.game.rideTarget === id && !document.getElementById('ride').hidden, id);
   await host.click('#ride');
