@@ -1232,7 +1232,10 @@ test('an elephant petted sprays water from its trunk for you and a friend, and j
     const b = g.me.body;
     const to = Math.atan2(b.x - at.x, b.z - at.z);
     const r = kw.renderer.canvas.getBoundingClientRect();
-    for (let k = 0; k < 16; k++) {
+    // A tree or a hill can be in the way from one side or the other, so the
+    // camera is turned further and further aside (islands are random) until
+    // the aim lands on it.
+    for (let k = 0; k < 24; k++) {
       kw.renderer.view.yaw = to + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 16);
       kw.step(1 / 60, 10);
       const s = kw.renderer.project(at.x, at.y + m.height / 2, at.z);
@@ -1278,7 +1281,13 @@ test('an elephant petted sprays water from its trunk for you and a friend, and j
   await host.keyboard.up('KeyW');
   // The camera settled, so that the button stays where it is to be pressed.
   await host.evaluate(() => window.kidsWorld.step(1 / 60, 60));
+  // The walk back was fast-forwarded in one go, without the real seconds a
+  // player's moves take to reach the island about every 90 ms as they go, so
+  // it is told at once where you now stand: the Ride button beside you is
+  // only half of it — the island has to know you are there too.
+  await host.evaluate(() => window.kidsWorld.game.sendMove(true));
   await until(host, (id) => window.kidsWorld.game.rideTarget === id && !document.getElementById('ride').hidden, id);
+  assert.match(await host.$eval('#ride', (el) => el.textContent), /Ride/);
   await host.click('#ride');
   await until(host, (id) => window.kidsWorld.game.riding?.id === id, id);
   await hold(host, 'Space');
