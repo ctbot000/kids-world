@@ -1383,6 +1383,9 @@ export class Room {
     switch (msg.op) {
       case 'pet': {
         const c = this.critters.pet(msg.id, who, now);
+        // An elephant petted lifts its trunk and sprays first — the same show
+        // as when it is ridden, told to everyone the same way — then hearts.
+        if (c && CRITTER_INFO[c.type].ride?.trick === 'spray') this.broadcast({ t: 'cfx', id: c.id, fx: 'spray', by: p.id });
         if (c) this.broadcast({ t: 'cfx', id: c.id, fx: CRITTER_INFO[c.type].vehicle ? 'pet' : c.type === 'clam' ? 'clam' : 'pet', by: p.id, pearl: c.type === 'clam' ? c.pearl : undefined });
         break;
       }

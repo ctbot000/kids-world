@@ -1104,6 +1104,202 @@ test('a pony beside you is got on with the Ride button, ridden about, and got of
   await page.browserContext().close();
 });
 
+test('an elephant petted sprays water from its trunk for you and a friend, and jump while riding sprays as before', { skip }, async () => {
+  const host = await openPlayer(p2p(), { name: 'Kind Owl' });
+  await makeIsland(host, { online: true, theme: 'Flat Land' });
+  const code = await host.evaluate(() => window.kidsWorld.game.code);
+  const guest = await openPlayer(p2p(`&code=${code}`), { name: 'Merry Seal' });
+  await clickButton(guest, 'go!', '#modal');
+  await inGame(guest);
+  await until(host, () => window.kidsWorld.game.players.size === 2);
+  // The island's own big animals away, and an elephant two steps from the
+  // host that stays put to be petted, and then ridden.
+  const id = await host.evaluate(async () => {
+    const kw = window.kidsWorld;
+    const room = kw.session.link.room;
+    const { BIG, roomFor } = await import('/js/shared/critters.js');
+    for (const c of [...room.critters.list]) if (BIG.includes(c.type)) room.critters.remove(c.id);
+    const b = kw.game.me.body;
+    const at = roomFor(room.world, 'elephant', b.x + 2, b.y, b.z, 1);
+    const c = room.critters.add('elephant', at.x, at.y, at.z);
+    Object.assign(c, { timer: 1e9, yaw: 0 });
+    kw.renderer.view.yaw = Math.PI / 2;
+    return c.id;
+  });
+  await until(guest, (id) => window.kidsWorld.game.critters.get(id)?.type === 'elephant', id);
+  // The friend turns to look at it too, so the spray is in their view, and
+  // counts the hearts that rise over it.
+  await guest.evaluate((id) => {
+    const kw = window.kidsWorld;
+    const at = kw.game.critters.get(id).model.group.position;
+    const b = kw.game.me.body;
+    kw.renderer.view.yaw = Math.atan2(at.x - b.x, at.z - b.z);
+    const fx = kw.renderer.effects;
+    window.hearts = 0;
+    const real = fx.hearts.bind(fx);
+    fx.hearts = (...a) => {
+      window.hearts++;
+      real(...a);
+    };
+  }, id);
+  await host.click('#toolbar button[title="Build"]');
+  // Tapped where it stands: it lifts its trunk and sprays, then the hearts
+  // rise as ever.
+  const tap = async () => {
+    const at = await host.evaluate((id) => {
+      const kw = window.kidsWorld;
+      const m = kw.game.critters.get(id).model;
+      const p = m.group.position;
+      const r = kw.renderer.canvas.getBoundingClientRect();
+      const s = kw.renderer.project(p.x, p.y + m.height / 2, p.z);
+      return { x: r.left + s.x, y: r.top + s.y };
+    }, id);
+    await host.mouse.click(at.x, at.y);
+  };
+  await tap();
+  await until(
+    host,
+    (id) => {
+      const c = window.kidsWorld.game.critters.get(id);
+      return window.kidsWorld.profile.data.stats.petted === 1 && c.sprayUntil > performance.now() && c.model.trick > 0;
+    },
+    id,
+  );
+  await until(
+    guest,
+    (id) => {
+      const c = window.kidsWorld.game.critters.get(id);
+      return c.sprayUntil > performance.now() && c.model.trick > 0 && window.hearts > 0;
+    },
+    id,
+  );
+  // Seen, not only sent: the trunk's tip, where the water comes out of, is in
+  // view for you and for the friend.
+  const seen = (page) =>
+    page.evaluate((id) => {
+      const m = window.kidsWorld.game.critters.get(id).model;
+      const tip = m.tip?.getWorldPosition(m.group.position.clone());
+      return Boolean(tip && window.kidsWorld.renderer.project(tip.x, tip.y, tip.z).visible);
+    }, id);
+  assert.ok(await seen(host), 'you see the spray');
+  assert.ok(await seen(guest), 'the friend sees the spray');
+  // Petted from further off too, as far as a tap reaches: the host walks away
+  // from it and taps it from about fifteen blocks off.
+  await until(host, (id) => window.kidsWorld.game.critters.get(id).sprayUntil < performance.now(), id);
+  const away = await host.evaluate((id) => {
+    const g = window.kidsWorld.game;
+    const at = g.critters.get(id).model.group.position;
+    const b = g.me.body;
+    const back = Math.atan2(at.x - b.x, at.z - b.z);
+    // A way straight back from it that is open ground all along (a tree on the
+    // way would stop the walk short), turned a little aside until it is.
+    for (let k = 0; k < 8; k++) {
+      const yaw = back + (k * Math.PI) / 4;
+      const fx = -Math.sin(yaw);
+      const fz = -Math.cos(yaw);
+      let open = true;
+      for (let d = 2; d <= 16 && open; d++) {
+        const top = g.world.top(Math.floor(b.x + fx * d), Math.floor(b.z + fz * d));
+        if (top > Math.floor(b.y) + 1 || top < Math.floor(b.y) - 1) open = false;
+      }
+      if (open) return yaw;
+    }
+    return back;
+  }, id);
+  await host.evaluate((away) => {
+    window.kidsWorld.renderer.view.yaw = away;
+  }, away);
+  await hold(host, 'KeyW');
+  await host.evaluate(() => window.kidsWorld.step(1 / 60, 200));
+  await host.keyboard.up('KeyW');
+  await until(
+    host,
+    (id) => {
+      const at = window.kidsWorld.game.critters.get(id).model.group.position;
+      const b = window.kidsWorld.game.me.body;
+      const d = Math.hypot(at.x - b.x, at.z - b.z);
+      return d > 12 && d < 24;
+    },
+    id,
+  );
+  // Tapped from there, aimed at it first (the ground or a tree can be in the
+  // way): the spray again for both, and the hearts rising as ever.
+  const far = await host.evaluate((id) => {
+    const kw = window.kidsWorld;
+    const g = kw.game;
+    const m = g.critters.get(id).model;
+    const at = m.group.position;
+    const b = g.me.body;
+    const to = Math.atan2(b.x - at.x, b.z - at.z);
+    const r = kw.renderer.canvas.getBoundingClientRect();
+    // A tree or a hill can be in the way from one side or the other, so the
+    // camera is turned further and further aside (islands are random) until
+    // the aim lands on it.
+    for (let k = 0; k < 24; k++) {
+      kw.renderer.view.yaw = to + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 16);
+      kw.step(1 / 60, 10);
+      const s = kw.renderer.project(at.x, at.y + m.height / 2, at.z);
+      if (!s.visible) continue;
+      const x = r.left + s.x;
+      const y = r.top + s.y;
+      const ndc = { x: (s.x / r.width) * 2 - 1, y: -(s.y / r.height) * 2 + 1 };
+      const aim = g.aim(ndc);
+      if (aim?.kind === 'critter' && aim.id === id && document.elementFromPoint(x, y) === kw.renderer.canvas) return { x, y };
+    }
+    return null;
+  }, id);
+  assert.ok(far, 'the elephant can be aimed at from afar');
+  await host.mouse.click(far.x, far.y);
+  await until(
+    host,
+    (id) => {
+      const c = window.kidsWorld.game.critters.get(id);
+      return window.kidsWorld.profile.data.stats.petted === 2 && c.sprayUntil > performance.now() && c.model.trick > 0;
+    },
+    id,
+  );
+  await until(
+    guest,
+    (id) => {
+      const c = window.kidsWorld.game.critters.get(id);
+      return c.sprayUntil > performance.now() && c.model.trick > 0 && window.hearts > 1;
+    },
+    id,
+  );
+  assert.ok(await seen(guest), 'the friend sees the spray from afar');
+  // Then it is walked back to and ridden, and jump sprays from its trunk as
+  // before, for both.
+  await until(host, (id) => window.kidsWorld.game.critters.get(id).sprayUntil < performance.now(), id);
+  await host.evaluate((id) => {
+    const g = window.kidsWorld.game;
+    const at = g.critters.get(id).model.group.position;
+    const b = g.me.body;
+    window.kidsWorld.renderer.view.yaw = Math.atan2(b.x - at.x, b.z - at.z);
+  }, id);
+  await hold(host, 'KeyW');
+  await host.evaluate(() => window.kidsWorld.step(1 / 60, 200));
+  await host.keyboard.up('KeyW');
+  // The camera settled, so that the button stays where it is to be pressed.
+  await host.evaluate(() => window.kidsWorld.step(1 / 60, 60));
+  // The walk back was fast-forwarded in one go, without the real seconds a
+  // player's moves take to reach the island about every 90 ms as they go, so
+  // it is told at once where you now stand: the Ride button beside you is
+  // only half of it — the island has to know you are there too.
+  await host.evaluate(() => window.kidsWorld.game.sendMove(true));
+  await until(host, (id) => window.kidsWorld.game.rideTarget === id && !document.getElementById('ride').hidden, id);
+  assert.match(await host.$eval('#ride', (el) => el.textContent), /Ride/);
+  await host.click('#ride');
+  await until(host, (id) => window.kidsWorld.game.riding?.id === id, id);
+  await hold(host, 'Space');
+  await host.evaluate(() => window.kidsWorld.step(1 / 60, 5));
+  await host.keyboard.up('Space');
+  await until(host, (id) => window.kidsWorld.game.critters.get(id).sprayUntil > performance.now(), id);
+  await until(guest, (id) => window.kidsWorld.game.critters.get(id).sprayUntil > performance.now(), id);
+  assert.deepEqual(pageErrors, []);
+  await host.browserContext().close();
+  await guest.browserContext().close();
+});
+
 test('a digger beside you is driven with the Drive button: it digs a tunnel through stone and a ruby into the basket, and Q gets you out', { skip }, async () => {
   const page = await openPlayer(base + '?p2p=1');
   await makeIsland(page, { online: false, theme: 'Flat Land' });
