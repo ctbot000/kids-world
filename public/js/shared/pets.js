@@ -428,8 +428,14 @@ function stepWalker(world, pet, owner, dt, night, ev, dishes, picks) {
       } else {
         pet.mode = 'dinner';
         target = dish.spot;
-        const there = Math.hypot(dish.spot.x - b.x, dish.spot.z - b.z) < 0.4;
+        // Right up at the rim, its nose over the plate; or near enough, a
+        // moment on, when something (you, standing by) keeps it from it.
+        const off = Math.hypot(dish.spot.x - b.x, dish.spot.z - b.z);
+        dish.close = off < 0.4 ? (dish.close ?? 0) + dt : 0;
+        const there = off < 0.15 || dish.close > 0.6;
         if (there) target = null;
+        // A moment behind its owner's page, a friend's page has it run there.
+        else if (!picks && off > 1) fast = true;
         if (there && (picks || dish.served)) {
           dish.eat = true;
           startTrick(pet, 'eat');
@@ -508,21 +514,19 @@ function dishNear(world, dishes, owner, pet) {
   return best;
 }
 
-// Where it stands to eat from the dish at cell (x, y, z): at the plate's
-// rim, on the side it comes from first, then round it, wherever it fits (the
-// dish is a solid block, so it cannot stand in it). Null if nowhere.
+// Where it stands to eat from the dish at cell (x, y, z): right up against
+// a side of the dish's block, square to it, its nose over the plate — the
+// side nearest where it comes from first, then the others, wherever it fits
+// (the dish is a solid block, so it cannot stand in it). Null if nowhere.
 function dishSpot(world, pet, d, from) {
-  const dx = from.x - (d.x + 0.5);
-  const dz = from.z - (d.z + 0.5);
-  const len = Math.hypot(dx, dz) || 1;
-  const r = 0.5 + pet.info.radius + 0.12;
+  const r = 0.5 + pet.info.radius + 0.04;
+  const [cx, cz] = [d.x + 0.5, d.z + 0.5];
   const ways = [
-    { x: d.x + 0.5 + (dx / len) * r, z: d.z + 0.5 + (dz / len) * r },
-    { x: d.x + 0.5 + r, z: d.z + 0.5 },
-    { x: d.x + 0.5 - r, z: d.z + 0.5 },
-    { x: d.x + 0.5, z: d.z + 0.5 + r },
-    { x: d.x + 0.5, z: d.z + 0.5 - r },
-  ];
+    { x: cx + r, z: cz },
+    { x: cx - r, z: cz },
+    { x: cx, z: cz + r },
+    { x: cx, z: cz - r },
+  ].sort((p, q) => Math.hypot(p.x - from.x, p.z - from.z) - Math.hypot(q.x - from.x, q.z - from.z));
   for (const w of ways) {
     const at = fitAt(world, pet, w.x, w.z, d.y, 2);
     if (at) return at;

@@ -262,7 +262,7 @@ test('a pet walks to a dish with food on it and eats one piece, then leaves dish
   assert.deepEqual(bites, ['apple'], 'one piece off the plate');
   assert.ok(walked, 'it walked over to the dish');
   assert.ok(munching, 'munching at it');
-  assert.ok(atPlate < 1.2, `at the plate, ${atPlate.toFixed(2)} from its middle`);
+  assert.ok(atPlate < 0.95, `at the plate, ${atPlate.toFixed(2)} from its middle`);
   // Not a second piece for a good while: a plate of three lasts minutes.
   dinner(60);
   assert.deepEqual(bites, ['apple'], 'no second piece right away');
@@ -308,7 +308,7 @@ test('only its owner’s page picks a pet’s dinner: on a friend’s page it go
       munched ||= petPose(p) === 'eat' || Boolean(ev.eat);
     },
   });
-  assert.ok(nearest < 1.2, `at the plate, ${nearest.toFixed(2)} from its middle`);
+  assert.ok(nearest < 0.95, `at the plate, ${nearest.toFixed(2)} from its middle`);
   assert.equal(theirs.mode, 'dinner');
   assert.ok(!munched, 'no munch before the island says it ate');
   const into = Math.atan2(22.5 - theirs.x, 24.5 - theirs.z);
@@ -328,7 +328,7 @@ test('only its owner’s page picks a pet’s dinner: on a friend’s page it go
   dishes[0] = { x: 22, y: 6, z: 24, food: [] };
   let munchAt = null;
   together(world, me, theirs, still, 3, { dishes, picks: false, look: (p, ev) => ev.munch && (munchAt ??= Math.hypot(p.x - 22.5, p.z - 24.5)) });
-  assert.ok(munchAt !== null && munchAt < 1.2, `munching at the plate, ${munchAt?.toFixed(2)} from its middle`);
+  assert.ok(munchAt !== null && munchAt < 0.95, `munching at the plate, ${munchAt?.toFixed(2)} from its middle`);
   together(world, me, theirs, still, 6, { dishes, picks: false });
   assert.ok(Math.hypot(theirs.x - me.x, theirs.z - me.z) < 2.6, 'then back beside you');
   dishes[0] = { x: 22, y: 6, z: 24, food: ['fish'] };
