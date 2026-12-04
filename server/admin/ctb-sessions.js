@@ -121,14 +121,14 @@ const bare = (result, tool) =>
     .replace(/\n\(Step \d+ of \d+[\s\S]*\)$/, '')
     .trimEnd();
 
-const ended = (text) => (text === '' || text.endsWith('\n') ? text : `${text}\n`);
-
 // old to now, line by line: { rows: [[kind, number, text]], plus, minus },
-// the lines numbered from from (the line of the file the edit was at), when known.
+// the lines numbered from from (the line of the file the edit was at), when
+// known. A last line is the same with or without its newline, as an edit's
+// text often ends without one.
 function diffOf(old, now, from = 0) {
   const rows = [];
   let [plus, minus, line] = [0, 0, from];
-  for (const part of diffLines(ended(String(old ?? '')), ended(String(now ?? '')))) {
+  for (const part of diffLines(String(old ?? ''), String(now ?? ''), { ignoreNewlineAtEof: true })) {
     if (!part.value) continue;
     for (const text of part.value.replace(/\n$/, '').split('\n')) {
       if (part.added) plus++;
@@ -348,6 +348,14 @@ export function sessionsPanel({ h, ago, opened }) {
       } else renderDock();
     }
     if (data && !data.summary.endedAt) timer = setTimeout(() => shown === id && poll(id), POLL_MS);
+  }
+
+  // The run fetched again now, not at the next poll: an answer to one already
+  // on its way is dropped (ticket), as it may be from before what was just done.
+  function refresh(id) {
+    if (shown !== id) return;
+    clearTimeout(timer);
+    fetchRun(id);
   }
 
   // Again while it goes on, though not while the page or this tab is out of sight.
@@ -804,6 +812,8 @@ export function sessionsPanel({ h, ago, opened }) {
       scroller.scrollTop = scroller.scrollHeight;
     }
     renderDock();
+    // At once, so a fetch already on its way cannot show the run as it was before.
+    if (res?.ok) refresh(id);
   }
 
   async function stop() {
@@ -815,6 +825,7 @@ export function sessionsPanel({ h, ago, opened }) {
     if (!res?.ok) said.textContent = got?.error ?? 'That did not go: is the keeper still running?';
     else if (data?.summary.id === s.id) data.live = got.live;
     renderDock();
+    if (res?.ok) refresh(s.id);
   }
 
   composer.addEventListener('submit', (e) => {

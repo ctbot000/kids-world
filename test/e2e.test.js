@@ -5625,6 +5625,9 @@ test('the admin page shows the CTB workers’ sessions as Claude’s app does: t
   const icon = `data:image/png;base64,${(await readFile(new URL('../public/apple-touch-icon.png', import.meta.url))).toString('base64')}`;
   const looker = async (root, spec) => ({ text: 'Looked in 9 s: a new Flat Land.', pictures: [...String(spec.script).matchAll(/shot\('(\w+)'\)/g)].map((m) => ({ name: m[1], url: icon })) });
   let ctb = null;
+  // Ben reads the message only once the page has shown it waiting.
+  let letBenRead;
+  const benReads = new Promise((done) => (letBenRead = done));
   const SCRIPT = {
     7: [
       { calls: [{ tool: 'search', thought: 'Where it reaches', query: 'SPRAY_REACH' }, { tool: 'read', thought: 'The spray', path: 'spray.js' }] },
@@ -5650,6 +5653,7 @@ test('the admin page shows the CTB workers’ sessions as Claude’s app does: t
       if (answer === 'wait') {
         const w = ctb.company.workers.find((x) => x.issue?.number === n);
         while (!w.agent?.inbox.length && !opts.signal.aborted) await delay(100);
+        await Promise.race([benReads, new Promise((done) => opts.signal.addEventListener('abort', done))]);
         answer = { calls: [{ tool: 'diff', thought: 'So far' }] };
       }
       // Past its script: thinking until stopped.
@@ -5678,8 +5682,8 @@ test('the admin page shows the CTB workers’ sessions as Claude’s app does: t
     await page.setViewport({ width: 1280, height: 800 });
     await page.goto(`${admin}#ctb/runs/${ada}`);
     await until(page, () => document.querySelector('.cc-end.ok') && [...document.querySelectorAll('.cc-pic img')].every((i) => i.complete && i.naturalWidth > 0));
-    // The list: both sessions, one done and one going on.
-    assert.deepEqual(await page.$$eval('.cc-item', (els) => els.map((el) => [el.dataset.id, el.querySelector('.cc-dot').className])), [[ben, 'cc-dot run'], [ada, 'cc-dot ok']]);
+    // The list: both sessions, one done and one going on (in the order the two workers happened to start in).
+    assert.deepEqual(Object.fromEntries(await page.$$eval('.cc-item', (els) => els.map((el) => [el.dataset.id, el.querySelector('.cc-dot').className]))), { [ada]: 'cc-dot ok', [ben]: 'cc-dot run' });
     assert.equal(await page.$eval('.cc-head .cc-pill', (el) => el.textContent), 'Done');
     // The task as the first message, in markdown; the looking about in one line.
     assert.equal(await page.$eval('.cc-user strong', (el) => el.textContent), '4 blocks');
@@ -5706,11 +5710,16 @@ test('the admin page shows the CTB workers’ sessions as Claude’s app does: t
     // The one going on: a message waits for the worker's next answer, is read
     // and answered; then it is stopped, and says so.
     await page.goto(`${admin}#ctb/runs/${ben}`);
-    await until(page, () => !document.querySelector('.cc-working').hidden && document.querySelector('.cc-head .cc-pill').textContent.includes('Working'));
+    await until(page, () => document.querySelector('.cc-working')?.hidden === false && document.querySelector('.cc-head .cc-pill')?.textContent.includes('Working'));
     await page.type('.cc-composer textarea', 'Add a test for the tag too.');
     await page.keyboard.press('Enter');
     await until(page, () => document.querySelector('.cc-user.queued')?.textContent.includes('Add a test for the tag too.'));
     assert.equal(await page.$eval('.cc-composer textarea', (el) => el.value), '');
+    // Still waiting once the page has fetched the run again, a fetch already
+    // on its way when it was sent included.
+    await delay(3500);
+    assert.equal(await page.$eval('.cc-user.queued', (el) => el.textContent.includes('waiting for its next answer')), true);
+    letBenRead();
     await until(page, () => !document.querySelector('.cc-user.queued') && document.querySelector('.cc-user.mine') && document.querySelector('.cc-log').textContent.includes('I will add a tag test too'));
     await page.click('.cc-stop');
     await until(page, () => document.querySelector('.cc-end.cut')?.textContent.includes('Stopped from the admin page.'));
