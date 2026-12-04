@@ -88,15 +88,16 @@ export function told(result, spec = {}) {
   if (result.returned !== undefined && result.returned !== null) lines.push(`The script returned: ${result.returned}`);
   lines.push(result.errors?.length ? `Errors in the pages:\n${result.errors.join('\n')}` : 'No errors in the pages.');
   if (result.pictures?.length) lines.push(`Pictures, in the message after the results: ${result.pictures.map((p, k) => `${k + 1}. ${p.name}${p.ui ? ' (the whole screen)' : ''}`).join(', ')}.`);
-  else lines.push('No pictures taken: call shot(name) in the script to take one.');
+  else lines.push('No pictures taken: await shot(name) in the script to take one.');
+  if (result.late?.length) lines.push(`Not awaited: ${result.late.map((name) => `shot(${JSON.stringify(name)})`).join(', ')}. A picture is taken a moment after shot() is called, so the script had gone on and it may show what came after (a window shut, the camera turned): await shot(...) to have the page as it is then.`);
   return lines.join('\n');
 }
 
 // The look itself, in its own process: run(spec, folder).
 async function run(spec, out) {
-  const result = { island: '', cleared: false, night: false, at: null, friend: false, log: [], returned: null, error: '', errors: [], pictures: [], ms: 0 };
+  const result = { island: '', cleared: false, night: false, at: null, friend: false, log: [], returned: null, error: '', errors: [], pictures: [], late: [], ms: 0 };
   const t0 = Date.now();
-  const save = () => writeFile(join(out, 'result.json'), JSON.stringify({ ...result, ms: Date.now() - t0 }));
+  const save = () => writeFile(join(out, 'result.json'), JSON.stringify({ ...result, pictures: result.pictures.filter(Boolean), ms: Date.now() - t0 }));
   const browsers = [];
   let server = null;
   let signalServer = null;
@@ -233,10 +234,14 @@ async function run(spec, out) {
       result.friend = true;
     }
 
-    // The pictures: what the player sees (the 3D view without the buttons), or with ui the whole screen.
+    // The pictures: what the player sees (the 3D view without the buttons), or
+    // with ui the whole screen. Numbered as they are asked for, as several may
+    // be on their way at once (shots not awaited).
+    let taken = 0;
     const shoot = async (page, name, opts, who) => {
-      if (result.pictures.length >= PICTURES_MAX) throw new Error(`at most ${PICTURES_MAX} pictures a look`);
-      const file = `${result.pictures.length + 1}.jpg`;
+      const k = ++taken;
+      if (k > PICTURES_MAX) throw new Error(`at most ${PICTURES_MAX} pictures a look`);
+      const file = `${k}.jpg`;
       const ui = opts?.ui === true;
       let data;
       if (ui) data = await page.screenshot({ type: 'jpeg', quality: 80 });
@@ -253,9 +258,12 @@ async function run(spec, out) {
         data = Buffer.from(url.split(',')[1], 'base64');
       }
       await writeFile(join(out, file), data);
-      result.pictures.push({ name: `${who === 'friend' ? 'friend: ' : ''}${String(name).slice(0, 60)}`, file, ui });
+      result.pictures[k - 1] = { name: `${who === 'friend' ? 'friend: ' : ''}${String(name).slice(0, 60)}`, file, ui };
       return name;
     };
+    await owner.exposeFunction('__lookLate', (names) => {
+      result.late = names.map((name) => String(name).slice(0, 60)).slice(0, PICTURES_MAX);
+    });
     await owner.exposeFunction('__lookLog', (line) => {
       if (result.log.length < LOG_MAX) result.log.push(String(line).slice(0, LINE_MAX));
     });
@@ -288,13 +296,32 @@ async function run(spec, out) {
           }
         };
         const log = (...values) => window.__lookLog(values.map(show).join(' '));
-        const shot = (name, opts = {}) => window.__lookShot(String(name ?? 'picture'), opts, 'player');
-        const friend = hasFriend ? { run: (fn, arg = null) => window.__lookFriend(String(fn), arg), shot: (name, opts = {}) => window.__lookShot(String(name ?? 'picture'), opts, 'friend') } : null;
+        // A picture is taken by the look's process a moment after shot() is
+        // called. Awaited, it is the page as it was then; not awaited, the
+        // script goes on and it shows whatever came next (a window shut, the
+        // camera turned). Each is waited for before the look ends, so none is
+        // lost, and the ones not awaited are named to the worker (__lookLate).
+        const taking = [];
+        const shooter = (who) => (name, opts = {}) => {
+          const it = { name: String(name ?? 'picture'), awaited: false, done: window.__lookShot(String(name ?? 'picture'), opts, who) };
+          it.done.catch(() => {});
+          taking.push(it);
+          return { then: (ok, bad) => ((it.awaited = true), it.done.then(ok, bad)) };
+        };
+        const shot = shooter('player');
+        const friend = hasFriend ? { run: (fn, arg = null) => window.__lookFriend(String(fn), arg), shot: shooter('friend') } : null;
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         const AsyncFunction = (async () => {}).constructor;
-        const fn = new AsyncFunction('kw', 'game', 'room', 'me', 'at', 'B', 'wait', 'log', 'shot', 'friend', src);
-        const value = await fn(kw, kw.game, kw.session.link.room, kw.game.me.body, at, B, wait, log, shot, friend);
-        return value === undefined ? null : show(value);
+        // In a block of its own, so the script may declare kw and the rest again.
+        const fn = new AsyncFunction('kw', 'game', 'room', 'me', 'at', 'B', 'wait', 'log', 'shot', 'friend', `{\n${src}\n}`);
+        try {
+          const value = await fn(kw, kw.game, kw.session.link.room, kw.game.me.body, at, B, wait, log, shot, friend);
+          return value === undefined ? null : show(value);
+        } finally {
+          await Promise.allSettled(taking.map((it) => it.done));
+          const late = taking.filter((it) => !it.awaited).map((it) => it.name);
+          if (late.length) await window.__lookLate(late);
+        }
       },
       script,
       result.at,

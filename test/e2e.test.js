@@ -5558,24 +5558,29 @@ test('🏢 CTB on the title screen goes to the CTB island, which is not among �
   }
 });
 
-test('a CTB worker’s look plays its copy of the game in Chrome: its script on a new island, a friend’s page too, and pictures back', { skip }, async () => {
+test('a CTB worker’s look plays its copy of the game in Chrome: its script on a new island, a friend’s page too, and pictures back, even one not awaited', { skip }, async () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const seen = await look(root, {
     friend: {},
-    script: `room.natureCell([at[0] + 2, at[1], at[2]], B.DISH);
+    // kw declared again, as workers do: the script is a block of its own.
+    script: `const kw = window.kidsWorld;
+      room.natureCell([at[0] + 2, at[1], at[2]], B.DISH);
       log('a dish', room.world.get(at[0] + 2, at[1], at[2]) === B.DISH);
       await wait(300);
       Object.assign(kw.renderer.view, { yaw: Math.PI, pitch: 0.42, dist: 5.5 });
       await shot('dish');
       log('the friend sees', await friend.run(({ game, arg }) => game.players.size + arg, 10));
       await friend.shot('side', { ui: true });
+      shot('late');
       throw new Error('boom');`,
   });
   assert.match(seen.text, /^Looked in \d+ s: a new Flat Land \(cleared 10 blocks round and 8 up, no animals\), by day; the player stood at at = \[\d+, \d+, \d+\] \(feet; the ground is the block below\), a friend beside them\.\n/);
   assert.match(seen.text, /\nlog:\na dish true\nthe friend sees 12\n/);
   assert.match(seen.text, /\nIt went wrong: the script failed: [^\n]*boom/, 'what went wrong, after the pictures it took');
   assert.match(seen.text, /\nNo errors in the pages\.\n/);
-  assert.deepEqual(seen.pictures.map((p) => p.name), ['dish', 'friend: side']);
+  // The shot not awaited is still taken before the look ends, and named.
+  assert.deepEqual(seen.pictures.map((p) => p.name), ['dish', 'friend: side', 'late']);
+  assert.match(seen.text, /\nNot awaited: shot\("late"\)\. A picture is taken a moment after shot\(\) is called/);
   for (const p of seen.pictures) assert.match(p.url, /^data:image\/jpeg;base64,\/9j\//, 'a JPEG');
   // Asked for an island there is none of: told which there are, with no pictures.
   const none = await look(root, { script: 'await shot("x");', island: 'nowhere' });
