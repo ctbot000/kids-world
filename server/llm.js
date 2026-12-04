@@ -17,19 +17,26 @@ export const DEFAULT_MODEL = 'gemma3:4b';
 export const ZAI_URLS = ['https://api.z.ai/api/paas/v4', 'https://api.z.ai/api/coding/paas/v4'];
 export const DEFAULT_ZAI_MODEL = 'glm-5.3-flash';
 // CTB's workers do real work, so they think with Z.ai's best model unless
-// the admin page picks another (KIDS_WORLD_CTB_MODEL until then).
-export const DEFAULT_CTB_MODEL = 'glm-5.3';
-// What reads a picture for CTB (a problem report's, Zai.see): the GLM models
-// it works with read only text.
-export const ZAI_VISION_MODEL = 'glm-4.6v';
+// the admin page picks another (KIDS_WORLD_CTB_MODEL until then). GLM-5.4
+// (2026-11-23) sees pictures too, so they look at the game they change.
+export const DEFAULT_CTB_MODEL = 'glm-5.4';
+// What reads a picture for CTB (a problem report's, Zai.see).
+export const ZAI_VISION_MODEL = 'glm-5.4';
+// Whether a GLM model takes pictures as well as words: GLM-5.4, and the
+// vision models named with a v (glm-4.6v).
+export const seesPictures = (model) => /^glm-5\.4(-|$)/.test(model) || /^glm-[\d.]+v(-|$)/.test(model);
+// GLM models that always think, and refuse to be asked not to (GLM-5.4).
+const thinksAlways = (model) => /^glm-5\.4(-|$)/.test(model);
 
 const TIMEOUT_MS = 30000;
 
 // Z.ai's list prices, US dollars per million tokens in (the prompt) and out,
-// from https://docs.z.ai/guides/overview/pricing (2026-10-17), for the admin
+// from https://docs.z.ai/guides/overview/pricing (2026-10-17; glm-5.4
+// 2026-12-05), for the admin
 // page's cost of each model. The cheaper price of a cached prompt is not
 // counted, so a cost is at most this much. Ollama runs locally at no cost.
 const ZAI_PRICES = {
+  'glm-5.4': [1.4, 4.4],
   'glm-5.3-flash': [0.15, 0.5],
   'glm-5.3-flashx': [0.37, 1.25],
   'glm-5.3': [1.4, 4.4],
@@ -169,6 +176,12 @@ export class Zai {
     return { 'Content-Type': 'application/json', Authorization: `Bearer ${this.key}` };
   }
 
+  // Whether this model takes pictures in what it is sent (CTB's workers
+  // look at the game with it).
+  sees() {
+    return seesPictures(this.model);
+  }
+
   // The endpoint where this key can chat, looked for with one tiny question
   // and remembered: null when it works nowhere.
   async pick() {
@@ -271,7 +284,9 @@ export class Zai {
   // { content, reasoning, calls: [{ id, name, args }] }, calls [] when it
   // answered in words alone; a call whose arguments are not a JSON object
   // has args null and its words as bad, to be refused rather than guessed
-  // at. trace and opts as for chat; trace.raw is the answer as it came.
+  // at. trace and opts as for chat, and effort, how hard it thinks
+  // (reasoning_effort: low, high or max, its default); trace.raw is the
+  // answer as it came.
   async act(messages, tools, trace = null, opts = {}) {
     if (!this.key) throw new Error('Z.ai has no API key (ZAI_API_KEY)');
     const url = await this.pick();
@@ -285,7 +300,7 @@ export class Zai {
     const res = await this.fetch(`${url}/chat/completions`, {
       method: 'POST',
       headers: this.headers(),
-      body: JSON.stringify({ model: this.model, messages, tools, tool_choice: 'auto', stream: false, temperature: options.temperature, max_tokens: options.max_tokens, thinking: { type: 'enabled', clear_thinking: false } }),
+      body: JSON.stringify({ model: this.model, messages, tools, tool_choice: 'auto', stream: false, temperature: options.temperature, max_tokens: options.max_tokens, thinking: { type: 'enabled', clear_thinking: false }, ...(opts.effort ? { reasoning_effort: opts.effort } : {}) }),
       signal: AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS),
     });
     if (!res.ok) throw await this.trouble(res);
@@ -318,7 +333,7 @@ export class Zai {
   // What a picture (a data: URL) shows, in words, as a vision model
   // (ZAI_VISION_MODEL) answers what is asked of it: '' when it says nothing.
   // trace as for chat, its usage under that model.
-  async see(image, question, trace = null, { model = ZAI_VISION_MODEL, maxTokens = 1500, timeoutMs = 120000 } = {}) {
+  async see(image, question, trace = null, { model = ZAI_VISION_MODEL, maxTokens = thinksAlways(model) ? 8000 : 1500, timeoutMs = 120000 } = {}) {
     if (!this.key) throw new Error('Z.ai has no API key (ZAI_API_KEY)');
     const url = await this.pick();
     if (!url) throw this.busy ?? new Error('Z.ai is not answering (or the API key is no good)');
@@ -329,8 +344,9 @@ export class Zai {
     const res = await this.fetch(`${url}/chat/completions`, {
       method: 'POST',
       headers: this.headers(),
-      // Thinking off: left on, it can spend every token thinking and say nothing.
-      body: JSON.stringify({ model, stream: false, temperature: 0.2, max_tokens: maxTokens, thinking: { type: 'disabled' }, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: image } }, { type: 'text', text: question }] }] }),
+      // Thinking off: left on, it can spend every token thinking and say
+      // nothing. A model that always thinks (GLM-5.4) thinks a little.
+      body: JSON.stringify({ model, stream: false, temperature: 0.2, max_tokens: maxTokens, ...(thinksAlways(model) ? { reasoning_effort: 'low' } : { thinking: { type: 'disabled' } }), messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: image } }, { type: 'text', text: question }] }] }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw await this.trouble(res);

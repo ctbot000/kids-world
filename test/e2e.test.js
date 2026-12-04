@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { after, afterEach, before, test as eachTest } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PeerServer } from 'peer';
@@ -38,6 +39,7 @@ import { adminHandler } from '../server/admin.js';
 import { Buddy, DEFAULT_NAME } from '../server/buddy.js';
 import { shareTheIsle } from '../server/adventure.js';
 import { createIdentity, KeepError, Keeper, KeeperStore, publicConfig, signalOptions } from '../server/keeper.js';
+import { look } from '../server/ctb-look.js';
 import { Office } from '../server/ctb-office.js';
 import { Company, defaultSettings } from '../server/ctb.js';
 import { friendWho } from '../server/personality.js';
@@ -5552,6 +5554,31 @@ test('🏢 CTB on the title screen goes to the CTB island, which is not among �
     await office.close();
     server.rooms.delete(office.room.code);
   }
+});
+
+test('a CTB worker’s look plays its copy of the game in Chrome: its script on a new island, a friend’s page too, and pictures back', { skip }, async () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const seen = await look(root, {
+    friend: {},
+    script: `room.natureCell([at[0] + 2, at[1], at[2]], B.DISH);
+      log('a dish', room.world.get(at[0] + 2, at[1], at[2]) === B.DISH);
+      await wait(300);
+      Object.assign(kw.renderer.view, { yaw: Math.PI, pitch: 0.42, dist: 5.5 });
+      await shot('dish');
+      log('the friend sees', await friend.run(({ game, arg }) => game.players.size + arg, 10));
+      await friend.shot('side', { ui: true });
+      throw new Error('boom');`,
+  });
+  assert.match(seen.text, /^Looked in \d+ s: a new Flat Land \(cleared 10 blocks round and 8 up, no animals\), by day; the player stood at at = \[\d+, \d+, \d+\] \(feet; the ground is the block below\), a friend beside them\.\n/);
+  assert.match(seen.text, /\nlog:\na dish true\nthe friend sees 12\n/);
+  assert.match(seen.text, /\nIt went wrong: the script failed: [^\n]*boom/, 'what went wrong, after the pictures it took');
+  assert.match(seen.text, /\nNo errors in the pages\.\n/);
+  assert.deepEqual(seen.pictures.map((p) => p.name), ['dish', 'friend: side']);
+  for (const p of seen.pictures) assert.match(p.url, /^data:image\/jpeg;base64,\/9j\//, 'a JPEG');
+  // Asked for an island there is none of: told which there are, with no pictures.
+  const none = await look(root, { script: 'await shot("x");', island: 'nowhere' });
+  assert.match(none.text, /It went wrong: there is no island nowhere: give one of flat \(Flat Land\)|It went wrong: there is no island nowhere: give one of .*flat \(Flat Land\)/);
+  assert.deepEqual(none.pictures, []);
 });
 
 test('the ?ctb link opens the CTB island without a login peer to peer too, as on GitHub Pages, through the keeper’s list', { skip }, async () => {

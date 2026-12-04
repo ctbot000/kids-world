@@ -4,17 +4,22 @@
 // a step at a time. It calls its tools natively (llm.act): each answer, a
 // step, is its thinking and one tool call or several, and its thinking goes
 // back to it with the results, so it keeps its plan from one step to the
-// next. The tools: plan, list, read, search, write, edit, test, diff, and
-// done or give_up at the end. Every path stays inside the worktree, the only
-// command it can run is node's test runner on a test file there (the
-// end-to-end tests a name at a time), and a JavaScript or JSON file it
-// writes or edits is checked for syntax errors at once.
+// next. The tools: plan, list, read, search, write, edit, test, look, diff,
+// and done or give_up at the end. Every path stays inside the worktree, the
+// only commands it can run are node's test runner on a test file there (the
+// end-to-end tests a name at a time) and a look at the game (ctb-look.js:
+// its script in a real page, screenshots back), and a JavaScript or JSON
+// file it writes or edits is checked for syntax errors at once. A model that
+// sees pictures (llm.sees) gets the screenshots, and any picture it reads,
+// as pictures, the way a person checking a change looks at it.
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { THEMES } from '../public/js/shared/worldgen.js';
+import { look as lookAt, PICTURES_MAX } from './ctb-look.js';
 
-export const TOOLS = ['plan', 'list', 'read', 'search', 'write', 'edit', 'test', 'diff', 'done', 'give_up'];
+export const TOOLS = ['plan', 'list', 'read', 'search', 'write', 'edit', 'test', 'look', 'diff', 'done', 'give_up'];
 
 // Steps for one task, a step being one answer from the model, however many
 // tools it calls in it. A change across a few big files took a worker more
@@ -26,7 +31,7 @@ export const MAX_STEPS = 100;
 // "a few final reads" for twenty steps.
 const NUDGE_AT = 0.4;
 const LOOK_UNTIL = 0.6;
-const LOOKING = new Set(['list', 'read', 'search']);
+const LOOKING = new Set(['list', 'read', 'search', 'look']);
 // What a worker out of steps is asked for, for the next try to carry on from.
 const HANDOFF = 'You are out of steps. What you have changed is kept, and the next try carries on from it, starting with only the task and what you write now. Write that note: what is done (files and what each change does), what is left to do, and anything to check or fix first (a test not yet run, an edit that may be wrong). Plain, short lines, at most 15, as your answer in words: call no tool.';
 // What a worker out of steps that gets more (carryOn) is asked for first:
@@ -82,9 +87,22 @@ const E2E = 'test/e2e.test.js';
 const E2E_MS = 12 * 60000;
 const CAFFEINATE = '/usr/bin/caffeinate';
 const SKIP = new Set(['.git', 'node_modules']);
+// Pictures: the kinds a model reads (and how big), how many stay in the
+// conversation, and how many are kept of those once there are more, the
+// oldest dropped all at once, as older results are, so the start of the
+// prompt stays the same for a while.
+const PICTURE = /\.(png|jpe?g)$/i;
+const PICTURE_BYTES = 5 * 1024 * 1024;
+const PICTURES_KEPT = 8;
+const PICTURES_KEPT_TO = 4;
+// What a player sees is drawn from here: a change in it is looked at before
+// done (not a What’s new entry, written last).
+const SHOWN = /^public\/(?!js\/news\.js$)/;
 // The model's answers: long enough for its thinking and a whole file, given
 // time to write them.
-export const LLM_OPTS = { maxTokens: 32000, timeoutMs: 8 * 60000, temperature: 0.2 };
+// The temperature is what Z.ai advises for GLM-5.4 and its thinking (1, its
+// default): lower, a thinking model goes round in circles more.
+export const LLM_OPTS = { maxTokens: 32000, timeoutMs: 8 * 60000, temperature: 1 };
 
 // A tool as the model is told of it. Each asks for a thought first, which
 // shows on the worker's computer on the island and stays in the
@@ -102,6 +120,7 @@ const tool = (name, description, properties = {}, required = []) => ({
   },
 });
 const str = (description) => ({ type: 'string', description });
+const yes = (description) => ({ type: 'boolean', description });
 
 export const TOOL_DEFS = [
   tool('plan', `Your plan for the task: its steps in order, a short line each, and the one you are on, which is shown after every result. Make it once you know where the change goes; as you start each next step, call it again with now alone (the steps are kept). Call it in the same answer as other calls, never on its own.`, { steps: { type: 'array', items: { type: 'string' }, description: `The steps, in order, each written out (at most ${PLAN_STEPS}); leave them out to keep the ones you have.` }, now: { type: 'integer', description: 'The step you are on now, counting from 1.' } }, ['now']),
@@ -111,6 +130,21 @@ export const TOOL_DEFS = [
   tool('write', 'A new file, or a whole file replaced; prefer edit for an existing file. A JavaScript or JSON file is checked as it is written, and you are told of a syntax error.', { path: str('The file.'), content: str('All of it.') }, ['path', 'content']),
   tool('edit', 'Replace the text old, which must appear exactly once in the file (copy it exactly, with its indentation), with new. A JavaScript or JSON file is checked after the edit, and you are told of a syntax error.', { path: str('The file.'), old: str('The text there now.'), new: str('The text to put there instead.') }, ['path', 'old', 'new']),
   tool('test', `Run one test file in test/ with node --test, such as test/school.test.js: run the tests for what you changed. ${E2E} plays the game in real Chrome pages and is far too long to run whole: give name to run only the tests whose titles contain it, and touch to play them as on a touch screen.`, { path: str('The test file.'), name: str(`Part of the titles of the tests to run (for ${E2E}, needed).`), touch: { type: 'boolean', description: `For ${E2E}: as on a touch screen, with no mouse.` } }, ['path']),
+  tool(
+    'look',
+    `See the game as a player does, from your working copy, in real Chrome pages: a new island is made (Flat Land unless island says), the ground round the player cleared, and script run in the player’s page, as the body of an async function with these in scope: kw (window.kidsWorld), game (kw.game), room (the island’s room, run in this page: room.natureCell([x, y, z], B.DISH) puts a block, which reaches game’s own world a moment later, so wait(300) before a shot), me (the player’s body: x, y, z), at ([x, y, z], the block the player’s feet are in), B (the blocks module: B.AIR, B.DISH, …), wait(ms), log(...values), and shot(name, { ui }), a picture of what the player sees now (with ui true, the whole screen with its buttons and windows; at most ${PICTURES_MAX} a look). The camera is kw.renderer.view, behind the player: yaw (Math.PI * 0.85 at first; 0 looks toward -z, Math.PI toward +z), pitch (0.45, looking down a little) and dist (8, how far back): turn it to what you look at and bring it in (3 to 5), or the player may hide it. With friend, a second player joins and stands 3.5 blocks off on the -z side, looking at the player: friend.run(async ({ kw, game, me, at, B, wait, arg }) => …, arg) runs in their page and resolves to what it returns, and friend.shot(name, { ui }) is a picture of what they see. What the script logs and returns comes back with any errors in the pages, and the pictures follow. Look whenever you change what a player sees, and look to find out what the game does (where a thing is drawn, how it moves, what a value is) rather than guessing or rerunning a test to find out.`,
+    {
+      script: str('JavaScript: the body of an async function, run in the player’s page once they stand on the new island.'),
+      island: str(`The island to make: ${THEMES.map((t) => `${t.key} (${t.name})`).join(', ')}.`),
+      monsters: yes('Monsters on the island.'),
+      clear: yes('false: the island as made, nothing cleared, animals about.'),
+      time: { type: 'number', description: 'The time of day, 0 to 1: 0.35 unless given, 0.5 noon, night below 0.2 or above 0.8.' },
+      phone: yes('On a phone held upright (390 by 844 pixels): touch, no mouse.'),
+      player: { type: 'object', description: 'The player’s profile, over the default one: { look: { animal: "bear", pet: { kind: "puppy", coat: "brown", name: "Biscuit" } } }.' },
+      friend: { type: 'object', description: 'A friend who joins: their profile, like player ({} for the default one).' },
+    },
+    ['script'],
+  ),
   tool('diff', 'What you have changed so far.'),
   tool('done', 'Finished: the change is whole and the tests you ran pass. All the unit tests are run then, and any that fail come back to you.', { title: str('The pull request title: short, imperative.'), summary: str('What you changed and how you tested it, in Markdown.') }, ['title', 'summary']),
   tool('give_up', 'The task cannot be done at all (unclear, or impossible). Not for running short of steps: when they run out, what you have changed is kept, and the work carries on from it.', { summary: str('Why it cannot be done.') }, ['summary']),
@@ -122,11 +156,11 @@ export const today = (now = Date.now()) => new Date(now + 9 * 3600000).toISOStri
 // The project's rules for whoever works on it, as the system prompt says
 // them, with what reviews of the workers' earlier pull requests found
 // missing most often (the merge-pr skill fixed those before merging).
-export function systemPrompt({ name, company = 'CTB', project = 'kids-world', layout = '', date = today() }) {
+export function systemPrompt({ name, company = 'CTB', project = 'kids-world', layout = '', date = today(), sees = true }) {
   return [
     `You are ${name}, a software engineer at ${company}, a company that builds ${project}: a 3D block-building island game for kids, played together in the browser, with pets and animals to ride and adventures with monsters to bop (three.js, plain ES modules, no build step; a Node server in server/; tests with node:test in test/).`,
     'You are given one task, a GitHub issue. Do it by changing the code in your working copy with your tools, then call done. Each answer of yours is a step, and steps run out: put every call that does not wait on the result of another into one answer (three searches at once, or a search and two reads).',
-    'Work in this order. Find where the change goes, and how the game already does something like it, to do it the same way: search before you read, several names at once (a pattern such as "spray|splash"), with after to see the lines below each match, then read only the parts you need. Make a plan with plan, a short line a step. Make the change as soon as you know where it goes (a small first version if need be, then build on it), run its tests, fix what fails, and call done. What you have read stays above: go back to it there rather than reading it again.',
+    `Work in this order. Find where the change goes, and how the game already does something like it, to do it the same way: search before you read, several names at once (a pattern such as "spray|splash"), with after to see the lines below each match, then read only the parts you need. Make a plan with plan, a short line a step. Make the change as soon as you know where it goes (a small first version if need be, then build on it), run its tests, ${sees ? 'look at it with look as a player sees it, fix what fails or looks wrong,' : 'fix what fails,'} and call done. What you have read stays above: go back to it there rather than reading it again.`,
     'Rules: match the style, naming and comment density of the code around a change (comments in plain words saying what and why). Keep the change focused on the task, and leave alone what it does not ask to change. Never edit package-lock.json, public/vendor/ or public/keeper.json. A file you add only to try something out (a scratch test) is no part of the change: when you are done with it, write it empty, and it is left out; any file named with scratch or debug in test/ is left out too. Do not finish before the tests you ran pass.',
     'What reviews of earlier pull requests found missing most often, so check each one:',
     '- A player must get to it in play. Follow the path from the key or button (ui.js, main.js) through game.js and the message to room.js and the sims, and look for guards that already rule the case out (riding, say). A unit test that sets a state up by hand, or calls a room method directly, proves that method, not that a player gets there: test the way play goes, at its pace (a player’s moves reach the room about every 100 ms, out of step with its ticks).',
@@ -137,6 +171,10 @@ export function systemPrompt({ name, company = 'CTB', project = 'kids-world', la
     '- Adventure Isle, the shared story island (game.shared), has rules of its own: a change meant for islands must not reach it unless the task says so.',
     '- What a player keeps (stats, profile) is merged across their devices by the keeper: anything new that is kept must merge without losing what either device had.',
     '- Never catch an error and carry on as if nothing happened: a swallowed error once hid a window that never drew its pictures.',
+    sees
+      ? '- Look at what you changed as players see it, with look: up close and from where a player would stand, from a friend’s page when friends see it, on a phone when it puts something on the screen, and by night when it lights up. Tests pass on looks that are wrong: a pet once ate a block short of its plate, and only a picture showed it. Check each picture against the task’s words: parts floating, sunk or facing the wrong way, the wrong size beside a player, hidden behind something, text cut off or covered.'
+      : '',
+    '- To find out what the game does (where a thing is, how it moves, what a value is, how long something takes), play it with look and log it, rather than guessing, or editing a test and running it again to see.',
     '- Read a fact before you build on it; never guess it. When you wonder what a value is or what the code does (a constant, a default, how a block is drawn), read the code that says so. Read a name through the import in the file you are changing: several modules export the same name (REACH is 24 in tools.js but 3.5 in arcade.js and go.js), and a firework once took the wrong one, so it could not be lit from a few steps back.',
     '- Search a new name before using it: a field named like a method of the same object (avatar.swing, the weapon swing) breaks that method.',
     '- In a single-quoted string, write an apostrophe as ’ (King’s), as the code does: a straight one ends the string, and a syntax error in a page script stops the whole game.',
@@ -207,8 +245,12 @@ const READ_HEAD = /^.* \(lines (\d+)-(\d+) of (\d+)[^)\n]*\)\n/;
 // are counted from (main as it was), changed, the files changed since, and
 // earlier, what that try said of it.
 export class Agent {
-  constructor({ llm, root, name, task, layout = '', maxSteps = MAX_STEPS, onStep = () => {}, onUsage = () => {}, onCall = () => {}, onResult = () => {}, node = process.execPath, stopped = () => false, pause = null, base = 'HEAD', changed = [], earlier = '', date = today() }) {
+  constructor({ llm, root, name, task, layout = '', maxSteps = MAX_STEPS, onStep = () => {}, onUsage = () => {}, onCall = () => {}, onResult = () => {}, node = process.execPath, stopped = () => false, pause = null, base = 'HEAD', changed = [], earlier = '', date = today(), looker = lookAt, sees = null }) {
     this.llm = llm;
+    // A look at the game (ctb-look.js look, tests pass their own), and
+    // whether the model sees the pictures it takes.
+    this.looker = looker;
+    this.sees = sees ?? (typeof llm.sees === 'function' && llm.sees() === true);
     this.root = root;
     this.name = name;
     this.task = task;
@@ -238,7 +280,7 @@ export class Agent {
     // result for each of its calls ({ role: 'tool', id, content }), and now
     // and then a word from outside (the unit tests failing) as a user turn.
     this.messages = [
-      { role: 'system', content: systemPrompt({ name, layout, date }) },
+      { role: 'system', content: systemPrompt({ name, layout, date, sees: this.sees }) },
       { role: 'user', content: `Your task, GitHub issue #${task.number}: ${task.title}\n\n${task.body || '(no description)'}${changed.length ? `\n\nAn earlier try at this did not finish, and its work is already in your working copy (diff shows it): ${changed.join(', ')}. Carry on from it rather than starting over.${earlier ? ` What that try said when it stopped:\n\n${earlier}` : ''}` : ''}` },
     ];
     this.steps = 0;
@@ -251,6 +293,10 @@ export class Agent {
     this.reads = [];
     // The model's plan ({ steps, now, at: the step it was last set }), or null.
     this.plan = null;
+    // Files players see changed since the model last looked at the game,
+    // and whether done has asked for a look at them yet.
+    this.unseen = new Set();
+    this.askedLook = false;
   }
 
   // The conversation as the model is sent it, in the API's own shape: the
@@ -321,7 +367,12 @@ export class Agent {
       const { tool: name, id, ...args } = step;
       const call = { id: typeof id === 'string' && id ? id : `call_${this.steps}_${answer.calls.length}`, name, args };
       // What it changed before the restart is this try's own, and its plan still its plan.
-      if (/^Result of (write:\nWrote|edit:\nEdited) /.test(e.result)) this.made.add(this.span(step.path).path);
+      if (/^Result of (write:\nWrote|edit:\nEdited) /.test(e.result)) {
+        const path = this.span(step.path).path;
+        this.made.add(path);
+        if (SHOWN.test(path)) this.unseen.add(path);
+      }
+      if (name === 'look' && /\nPictures, in the message after/.test(e.result)) this.unseen.clear();
       if (name === 'plan' && /^Result of plan:\nNoted/.test(e.result)) this.planned(args.steps, args.now);
       answer.calls.push(call);
       this.messages.push({ role: 'tool', id: call.id, content: e.result, result: true });
@@ -360,6 +411,16 @@ export class Agent {
         kept -= m.content.length;
         m.content = `${m.content.slice(0, OLD_RESULT_MAX)}\n… (older result cut short; read it again if you need it)`;
         m.cut = true;
+      }
+    }
+    const shown = this.messages.filter((m) => m.pictures);
+    let pictures = shown.reduce((sum, m) => sum + m.pictures, 0);
+    if (pictures > PICTURES_KEPT) {
+      for (const m of shown) {
+        if (pictures <= PICTURES_KEPT_TO) break;
+        pictures -= m.pictures;
+        m.content = `${m.content[0].text} (No longer shown, to keep the conversation small: look again to see them.)`;
+        m.pictures = 0;
       }
     }
     const thoughts = this.messages.filter((m) => m.role === 'assistant' && m.reasoning);
@@ -446,6 +507,8 @@ export class Agent {
         continue;
       }
       let finished = null;
+      // The pictures this answer's calls give back, shown after its results.
+      const pictures = [];
       for (const [k, call] of calls.entries()) {
         const { thought = '', ...args } = call.args ?? {};
         const step = { ...args, thought: String(thought).trim() || said.slice(0, 400) || String(answer?.reasoning ?? '').trim().split('\n')[0].slice(0, 200), tool: call.name, id: call.id };
@@ -470,6 +533,13 @@ export class Agent {
             give('You have changed nothing yet. Make the change first, or give_up if it cannot be done.');
             continue;
           }
+          // Once, as a person checking a change looks at it before calling it
+          // done (not on the last step, which leaves no step to look in).
+          if (this.unseen.size && this.sees && !this.askedLook && this.steps < this.maxSteps) {
+            this.askedLook = true;
+            give(`Not done yet: you changed what players see (${[...this.unseen].slice(0, 6).join(', ')}) and have not looked at it since. Look at it with look, as players see it (and friends, when they see it too), and fix what looks wrong; then call done again. If a player sees no difference, call done again now.`);
+            continue;
+          }
           finished = { ok: true, title: String(step.title || this.task.title).slice(0, 120), summary: String(step.summary || ''), steps: this.steps, changed: [...this.changed] };
           give('Finished: all the unit tests are run now.');
           continue;
@@ -490,19 +560,35 @@ export class Agent {
         } catch (error) {
           result = `Error: ${error.message}`;
         }
+        // A result with pictures (a look, or a picture read): its words here, and the pictures after.
+        if (result && typeof result === 'object') {
+          const got = this.sees ? (result.pictures ?? []) : [];
+          pictures.push(...got);
+          if (step.tool === 'look' && got.length) this.unseen.clear();
+          result = `${result.text}${result.pictures?.length && !this.sees ? '\n(Your model cannot see pictures, so they are not shown: log what you need to know.)' : ''}`;
+        }
         const message = give(`Result of ${step.tool}:\n${cut(result, step.tool === 'read' ? READ_MAX + 1000 : RESULT_MAX)}`);
         if (['write', 'edit'].includes(step.tool)) {
           const rel = this.span(step.path).path;
           this.reads = this.reads.filter((r) => r.path !== rel);
+          if (SHOWN.test(rel) && /^(Wrote|Edited) /.test(result)) this.unseen.add(rel);
         }
         // Lines read up to the file's end cover any read further down it too.
         const lines = !seen && !enough && step.tool === 'read' && !this.cutRead && READ_HEAD.exec(result);
         if (lines) this.reads.push({ ...this.span(step.path), start: Number(lines[1]), end: lines[2] === lines[3] ? Infinity : Number(lines[2]), step: this.steps, message });
       }
+      if (pictures.length) this.show(pictures);
       this.shorten();
       if (finished) return finished;
     }
     return { ok: false, why: `ran out of steps (${this.maxSteps})`, outOfSteps: true, steps: this.steps };
+  }
+
+  // Pictures for the model, after an answer's results (a tool's result is
+  // words only): a word from outside, as a person looks at screenshots.
+  show(pictures) {
+    const said = `The pictures from step ${this.steps}, in order: ${pictures.map((p, k) => `${k + 1}. ${p.name}`).join(', ')}.`;
+    this.messages.push({ role: 'user', content: [{ type: 'text', text: said }, ...pictures.map((p) => ({ type: 'image_url', image_url: { url: p.url } }))], pictures: pictures.length });
   }
 
   // Out of steps: a note from the model for whoever carries on — what is
@@ -546,6 +632,9 @@ export class Agent {
         return this.edit(step.path, step.old, step.new);
       case 'test':
         return this.test(step.path, { name: step.name, touch: step.touch === true });
+      case 'look':
+        if (!String(step.script ?? '').trim()) return 'Error: look needs script, what to do in the player’s page (shot(name) takes a picture).';
+        return this.looker(this.root, { script: String(step.script), island: step.island, monsters: step.monsters === true, clear: step.clear !== false, time: step.time, phone: step.phone === true, player: step.player, friend: step.friend });
       case 'diff':
         return this.diff();
     }
@@ -572,6 +661,13 @@ export class Agent {
   async read(path, from, to) {
     const full = await this.file(path);
     if ((await stat(full)).isDirectory()) return `Error: ${path} is a folder: list it, or read a file in it.`;
+    // A picture, seen as one (as a person opens a screenshot) by a model that sees.
+    if (PICTURE.test(full)) {
+      const data = await readFile(full);
+      const size = `${Math.max(1, Math.round(data.length / 1024))} KB`;
+      if (data.length > PICTURE_BYTES) return `Error: ${path} is a picture of ${size}, too big to see (at most ${PICTURE_BYTES / 1024 / 1024} MB).`;
+      return { text: `${path} is a picture (${size}), in the message after the results.`, pictures: [{ name: path, url: `data:image/${/\.png$/i.test(full) ? 'png' : 'jpeg'};base64,${data.toString('base64')}` }] };
+    }
     const lines = (await readFile(full, 'utf8')).split('\n');
     const start = Math.max(1, Number.isInteger(from) ? from : 1);
     if (start > lines.length) return `Error: ${path} has ${lines.length} lines.`;

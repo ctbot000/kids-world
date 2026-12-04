@@ -477,6 +477,7 @@ export class Company extends EventEmitter {
       write: `writing ${step.path}`,
       edit: `editing ${step.path}`,
       test: `running ${step.path}${step.name ? ` (“${String(step.name).slice(0, 40)}”)` : ''}`,
+      look: `looking at the game${step.friend ? ' with a friend' : ''}${step.phone === true ? ' on a phone' : ''}`,
       diff: 'looking over the changes',
       done: 'finishing up',
       give_up: 'giving up',

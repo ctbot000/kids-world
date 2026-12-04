@@ -325,6 +325,76 @@ test('the agent takes several tools in one answer, each result answering its own
   assert.match(sent[11].content, /^Not done: you finished with an earlier call in this answer\.\n\(Step 3 of 100\.\)$/);
 });
 
+test('the agent looks at the game and sees the pictures after the results, reads a picture as one, keeps the newest, and looks before done at what players see', async () => {
+  const { repo } = await project();
+  await writeFile(join(repo, 'shot.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+  const looked = [];
+  // A look as ctb-look.js gives one back, without Chrome.
+  const looker = async (root, spec) => {
+    looked.push({ root, spec });
+    return { text: 'Looked in 9 s: a new Flat Land.\nPictures, in the message after the results: 1. near, 2. far.', pictures: ['near', 'far'].map((name) => ({ name, url: `data:image/jpeg;base64,${name}` })) };
+  };
+  const twice = 'await shot("near"); await shot("far");';
+  const llm = scripted([
+    [
+      { thought: 'see it', tool: 'look', script: twice, island: 'flat', friend: {} },
+      { thought: 'and the old picture', tool: 'read', path: 'shot.png' },
+    ],
+    { thought: 'draw it', tool: 'write', path: 'public/plate.js', content: 'export const plate = 1;\n' },
+    { thought: 'finish', tool: 'done', title: 'Add a plate', summary: 'Added.' },
+    { thought: 'look at it', tool: 'look', script: twice },
+    { thought: 'again', tool: 'look', script: twice },
+    { thought: 'and again', tool: 'look', script: twice },
+    { thought: 'finish', tool: 'done', title: 'Add a plate', summary: 'Added.' },
+  ]);
+  const agent = new Agent({ llm, root: repo, name: 'Ada', task: { number: 7, title: 'A plate', body: 'Add one.' }, looker, sees: true });
+  const result = await agent.run();
+  assert.equal(result.ok, true);
+  assert.equal(result.steps, 7);
+  assert.equal(looked[0].root, repo);
+  assert.deepEqual(looked[0].spec, { script: twice, island: 'flat', monsters: false, clear: true, time: undefined, phone: false, player: undefined, friend: {} });
+  // A tool's result is words: the pictures come after the answer's results, in order.
+  const second = llm.sent[1].messages.slice(2);
+  assert.deepEqual(second.map((m) => m.role), ['assistant', 'tool', 'tool', 'user']);
+  assert.match(second[1].content, /^Result of look:\nLooked in 9 s/);
+  assert.match(second[2].content, /^Result of read:\nshot\.png is a picture \(1 KB\), in the message after the results\./);
+  assert.deepEqual(second[3].content, [
+    { type: 'text', text: 'The pictures from step 1, in order: 1. near, 2. far, 3. shot.png.' },
+    { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,near' } },
+    { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,far' } },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
+  ]);
+  // Changed what players see and not looked since: done asks for a look, once.
+  assert.match(llm.sent[3].messages.at(-1).content, /^Not done yet: you changed what players see \(public\/plate\.js\) and have not looked at it since\./);
+  // Nine pictures in all, past eight: the oldest dropped in one go, down to four.
+  const shown = agent.sent().filter((m) => m.role === 'user' && m.content !== agent.sent()[1].content);
+  assert.deepEqual(
+    shown.map((m) => (Array.isArray(m.content) ? m.content.length - 1 : m.content.match(/No longer shown/) && 0)),
+    [0, 0, 2, 2],
+  );
+  assert.match(shown[0].content, /^The pictures from step 1, in order: 1\. near, 2\. far, 3\. shot\.png\. \(No longer shown, to keep the conversation small: look again to see them\.\)$/);
+
+  // A What’s new entry is no look to ask for, nor is one asked for on the last step.
+  for (const [path, maxSteps] of [['public/js/news.js', 100], ['public/plate.js', 2]]) {
+    const quick = scripted([{ thought: 'write', tool: 'write', path, content: 'export const NEWS = [];\n' }, { thought: 'finish', tool: 'done', title: 'A line', summary: 'Added.' }]);
+    assert.equal((await new Agent({ llm: quick, root: repo, name: 'Ada', task: { number: 7, title: 'A plate', body: 'Add one.' }, looker, sees: true, maxSteps }).run()).ok, true, path);
+  }
+
+  // A model that sees no pictures still looks, for what the script logs, and is told so.
+  const blind = scripted([{ thought: 'see it', tool: 'look', script: twice }]);
+  await new Agent({ llm: blind, root: repo, name: 'Ada', task: { number: 7, title: 'A plate', body: 'Add one.' }, looker, maxSteps: 1 }).run();
+  assert.deepEqual(blind.sent.length, 1);
+  const told = new Agent({ llm: blind, root: repo, name: 'Ada', task: { number: 7, title: 'A plate', body: 'Add one.' }, looker });
+  assert.equal(told.sees, false, 'a stand-in model says nothing of seeing');
+  assert.doesNotMatch(told.messages[0].content, /Look at what you changed as players see it/);
+  assert.match(new Agent({ llm, root: repo, name: 'Ada', task: { number: 7, title: 'A plate', body: 'Add one.' }, looker, sees: true }).messages[0].content, /Look at what you changed as players see it/);
+  const lone = scripted([{ thought: 'see it', tool: 'look', script: twice }, { thought: 'stop', tool: 'give_up', summary: 'seen' }]);
+  await new Agent({ llm: lone, root: repo, name: 'Ada', task: { number: 7, title: 'A plate', body: 'Add one.' }, looker }).run();
+  const after = lone.sent[1].messages.slice(2);
+  assert.deepEqual(after.map((m) => m.role), ['assistant', 'tool']);
+  assert.match(after[1].content, /\(Your model cannot see pictures, so they are not shown: log what you need to know\.\)/);
+});
+
 test('the agent says at once when a file will not load, refuses arguments that are not JSON, searches by pattern (as written when that is no pattern or matches nothing, with the lines after each match), and reads long lines in parts', async () => {
   const { repo } = await project();
   await writeFile(join(repo, 'long.txt'), `${'a'.repeat(30000)}\n${'b'.repeat(30000)}\n${'c'.repeat(50000)}\n`);

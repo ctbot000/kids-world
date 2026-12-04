@@ -9,7 +9,7 @@
 // answer — problem() — when either one is there.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { costOf, Fallback, Ollama, Zai, ZAI_VISION_MODEL } from '../server/llm.js';
+import { costOf, DEFAULT_CTB_MODEL, Fallback, Ollama, Zai, ZAI_VISION_MODEL } from '../server/llm.js';
 
 const SCHEMA = { type: 'object', properties: { say: { type: 'string' } }, required: ['say'] };
 
@@ -71,11 +71,38 @@ test('the Z.ai client has a picture described by its vision model, whatever mode
   assert.equal(await llm.see('data:image/jpeg;base64,/9j/', 'What is wrong?', trace), 'A pony in water.');
   const asked = sent.at(-1);
   assert.equal(asked.model, ZAI_VISION_MODEL);
-  assert.deepEqual(asked.thinking, { type: 'disabled' }, 'or it may think away every token and say nothing');
+  // GLM-5.4 always thinks, and refuses to be asked not to: a little, with room to.
+  assert.equal(asked.thinking, undefined);
+  assert.equal(asked.reasoning_effort, 'low');
+  assert.ok(asked.max_tokens >= 8000, 'room to think and then say it');
   assert.deepEqual(asked.messages[0].content, [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,/9j/' } }, { type: 'text', text: 'What is wrong?' }]);
   assert.deepEqual(trace.usage, [{ name: 'Z.ai', model: ZAI_VISION_MODEL, promptTokens: 900, tokens: 6 }]);
   assert.ok(costOf('Z.ai', ZAI_VISION_MODEL, 1e6, 1e6) > 0, 'priced');
   assert.equal(llm.model, 'glm-5.3', 'its own model stays as it was');
+  // A vision model that may be asked not to think is asked so, or it may think away every token and say nothing.
+  await llm.see('data:image/jpeg;base64,/9j/', 'What is wrong?', null, { model: 'glm-4.6v' });
+  assert.deepEqual(sent.at(-1).thinking, { type: 'disabled' });
+  assert.equal(sent.at(-1).reasoning_effort, undefined);
+  assert.equal(sent.at(-1).max_tokens, 1500);
+});
+
+test('a Z.ai model says whether it sees pictures, and acts as hard as it is told to think', async () => {
+  const sent = [];
+  const fetch = async (url, init = {}) => {
+    if (init.body) sent.push(JSON.parse(init.body));
+    return Response.json({ choices: [{ message: { content: '', tool_calls: [] }, finish_reason: 'stop' }], usage: { prompt_tokens: 9, completion_tokens: 1 } });
+  };
+  const zai = (model) => new Zai({ urls: ['https://z.test/v4'], model, key: 'a key', fetch });
+  assert.equal(zai('glm-5.4').sees(), true);
+  assert.equal(zai('glm-4.6v').sees(), true);
+  assert.equal(zai('glm-5.3').sees(), false);
+  assert.equal(zai('glm-5.3-flash').sees(), false);
+  assert.equal(DEFAULT_CTB_MODEL, 'glm-5.4', 'CTB’s workers work with one that sees');
+  assert.ok(costOf('Z.ai', 'glm-5.4', 1e6, 1e6) > 0, 'priced');
+  await zai('glm-5.4').act([{ role: 'user', content: 'hi' }], [], null, { effort: 'high' });
+  assert.equal(sent.at(-1).reasoning_effort, 'high');
+  await zai('glm-5.4').act([{ role: 'user', content: 'hi' }], []);
+  assert.equal(sent.at(-1).reasoning_effort, undefined, 'its own default (max) unless told');
 });
 
 test('the Z.ai client chats on the endpoint its key works on, and remembers it', async () => {
