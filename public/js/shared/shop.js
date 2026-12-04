@@ -2,13 +2,14 @@
 // gear: running shoes for your feet (walking, running and swimming), flying
 // gear for the sky, roller skates to glide over the ground on (in place of
 // the shoes), toy weapons for popping monsters, and clothes, some for
-// looks and some with a power. Each kind of gear
-// comes in levels, bought one after another, each better than the last; you
-// wear the best you have (the weapon you pick of them), and can take it
-// off in your backpack (ui.js backpackDialog). HP potions are used up when
-// you drink them, and vegetables to plant go in the basket. Coins, potions
-// and gear are yours, kept with your basket (profile.js) and at the keeper
-// (keeper.js).
+// looks and some with a power. Shoes, flying gear and skates come in
+// levels, bought one after another, each better than the last, and you
+// wear the best you have; toy weapons and clothes are bought one at a
+// time, in any order, and you carry or wear the one you pick. Any of it
+// can be taken off in your backpack (ui.js backpackDialog). HP potions are
+// used up when you drink them, and vegetables to plant go in the basket.
+// Coins, potions and gear are yours, kept with your basket (profile.js) and
+// at the keeper (keeper.js).
 import { COLLECTABLES } from './blocks.js';
 import { cleanToys } from './gashapon.js';
 import { maxHp } from './monsters.js';
@@ -84,49 +85,6 @@ export const GEAR = [
       { key: 'glowy', name: 'Light-up Skates', icon: '🌈', price: 180, boost: 1.8 },
     ],
   },
-  {
-    key: 'weapon',
-    name: 'Toy weapons',
-    about: 'Pop monsters with fewer bops, from a little further away.',
-    // push: how hard it knocks a monster back, if harder than an arm does
-    // (monsters.js HIT_PUSH). power: the hearts a bop takes; reach: how much further than an arm it
-    // reaches (monsters.js ARM_REACH); king: how many times over King
-    // Grumble feels a bop. Any you have can be the one in your hand — carry
-    // whichever you like (profile.js pickWeapon, ui.js backpackDialog): a
-    // long reach or a hard hit, by what you are popping. uses: how many
-    // swings that land it lasts before it breaks (see wear, below).
-    // Saves keep the weapons as how many levels you have (gear.weapon), so
-    // a new one goes on the end: put in between, it would turn everyone's
-    // saved weapons into others. The Bomb Rod and the Toy Bow come after the
-    // Lava Blade for that. The one put in between is the Diamond Hammer,
-    // worth what the Thunder Spear and the Galaxy Blade are: a save from
-    // before it is moved along one (LADDER, cleanGear). It is the one gear
-    // not paid in coins: diamonds (how many), taken from the basket; its
-    // price is what they would sell for, for the shop's fixes. The mightiest
-    // are the last five, each harder than anything before it and with a way
-    // of its own: chain, how many more
-    // monsters its bolt leaps on to (room.js boltOn); spin, it bops all the
-    // way round you (game.js attack); beam, it goes through all in a line
-    // (game.js attack); blast, how far round where it lands it bops (room.js
-    // rodBlast); shock, the charged King Punch its glove throws (room.js bop).
-    levels: [
-      { key: 'sword', name: 'Foam Sword', icon: '🗡️', price: 40, power: 2, push: 8, reach: 1, king: 1, uses: 60, does: 'Two bops pop a monster, and it reaches a step further than your arm.' },
-      { key: 'blaster', name: 'Bubble Blaster', icon: '🫧', price: 100, power: 2, reach: 3.5, king: 1, uses: 80, does: 'Two bubbles pop a monster, a few steps in front of you.' },
-      { key: 'hammer', name: 'Star Hammer', icon: '🔨', price: 250, power: 3, push: 11, reach: 0.6, king: 2, uses: 100, does: 'One bop pops a monster right in front of you, and a boss feels every bop twice.' },
-      { key: 'lavablade', name: 'Lava Blade', icon: '🔥', price: 400, power: 4, push: 10, reach: 1.2, king: 3, uses: 120, does: 'One bop pops any monster from a step away, and a boss feels every bop three times over.' },
-      { key: 'bombrod', name: 'Bomb Rod', icon: '💣', price: 450, power: 2, push: 9, reach: 3.7, king: 1, uses: 70, does: 'Lobs a small bomb a few steps ahead: its pop bops every monster in the blast and shakes jewels out of gem rocks, without digging the ground.' },
-      { key: 'bow', name: 'Toy Bow', icon: '🏹', price: 500, power: 3, reach: 3.8, king: 2, uses: 90, does: 'Shoots a suction-cup arrow at the monster in front of you: one pops it from a long way off, and a boss feels it twice.' },
-      { key: 'thunderspear', name: 'Thunder Spear', icon: '⚡', price: 800, power: 5, push: 12, reach: 2.6, king: 4, uses: 130, chain: 3, does: 'Stabs a bolt of lightning into the monster in front of you, and it leaps on to three more nearby: five hearts off each, and a boss feels it four times over.' },
-      { key: 'diamondhammer', name: 'Diamond Hammer', icon: '💎', price: 1000, diamonds: 20, power: 3, push: 11, reach: 0.6, king: 3, uses: 150, does: 'One bop pops a monster right in front of you, and a boss feels every bop three times over. Paid for with 💎 diamonds, not coins!' },
-      { key: 'galaxyblade', name: 'Galaxy Blade', icon: '🌌', price: 1200, power: 7, push: 13, reach: 2.2, king: 5, uses: 150, spin: true, does: 'Spin right round in a whirl of stars and bop every monster all round you: seven hearts off each, and a boss feels it five times over.' },
-      { key: 'rainbowray', name: 'Rainbow Ray', icon: '🌈', price: 1800, power: 8, reach: 6.3, king: 6, uses: 110, beam: true, does: 'Fires a rainbow beam further than anything else, straight through every monster in a line: eight hearts off each, and a boss feels it six times over.' },
-      { key: 'meteorstaff', name: 'Meteor Staff', icon: '☄️', price: 2500, power: 12, push: 14, reach: 4.4, king: 7, uses: 90, blast: 3.6, does: 'Calls a meteor down out of the sky a few steps ahead: twelve hearts off everything in its huge blast, jewels shaken out of gem rocks, and the ground never dug. A boss feels it seven times over.' },
-      // shock: how many hearts the charged King Punch bops with this in hand
-      // (room.js bop), and wave: how much further round than a bare fist it
-      // reaches (monsters.js KING_REACH).
-      { key: 'punchglove', name: "King's Punch Glove", icon: '🥊', price: 3200, power: 7, push: 12, reach: 1.4, king: 8, uses: 120, shock: 18, wave: 1.6, does: 'Seven hearts off every monster it bops — and hold bop to charge a King Punch whose golden shockwave lands more than twice as hard on everything it reaches, further round than any arm could. A boss feels it eight times over.' },
-    ],
-  },
 ];
 
 // Clothes: bought one at a time, in any order, and worn over your t-shirt
@@ -194,17 +152,59 @@ export const diamondsIn = (data) => data.basket?.diamond ?? 0;
 export const canPay = (data, level) => (level.diamonds ? diamondsIn(data) >= level.diamonds : data.coins >= level.price);
 export const stillToFind = (data, level) => (level.diamonds ? level.diamonds - diamondsIn(data) : level.price - data.coins);
 
-// The toy weapons: carried in your hand, so they are part of the look the
-// island sees (look.weapon, by key; see words.js cleanLook), which is how
-// the host knows how hard and how far you bop (room.js) and friends see it.
-export const WEAPONS = GEAR.find((g) => g.key === 'weapon').levels;
-// Which order of the weapons saves are written with. The Diamond Hammer went
-// in between (level LADDER_FROM on) where a new weapon never went before, so
-// gear.weapon and gear.pick.weapon count one level fewer in a save from before
-// it (cleanGear moves them along); ladder, kept with the gear, says which.
-export const LADDER = 2;
-const LADDER_FROM = WEAPONS.findIndex((w) => w.key === 'diamondhammer') + 1;
-const alongLadder = (n, of) => (of < LADDER && n >= LADDER_FROM ? n + 1 : n);
+// The toy weapons: any of them, bought in any order (as clothes are), and
+// any you have can be the one in your hand — carry whichever you like
+// (profile.js pickWeapon, ui.js backpackDialog): a long reach or a hard hit,
+// by what you are popping. Carried in your hand, so they are part of the
+// look the island sees (look.weapon, by key; see words.js cleanLook), which
+// is how the host knows how hard and how far you bop (room.js) and friends
+// see it. Saves keep the ones you have by key (gear.weapons), so the list
+// is in the shop's order, by price, and a new one goes where it fits.
+// push: how hard it knocks a monster back, if harder than an arm does
+// (monsters.js HIT_PUSH). power: the hearts a bop takes; reach: how much
+// further than an arm it reaches (monsters.js ARM_REACH); king: how many
+// times over King Grumble feels a bop. uses: how many swings that land it
+// lasts before it breaks (see wear, below). price: in coins, or with
+// diamonds, how many 💎 it takes out of the basket instead (the Diamond
+// Hammer), when price is what they would sell for, which a fix goes by.
+// The mightiest have a way of their own: chain, how many more monsters its
+// bolt leaps on to (room.js boltOn); spin, it bops all the way round you
+// (game.js attack); beam, it goes through all in a line (game.js attack);
+// blast, how far round where it lands it bops (room.js rodBlast); shock,
+// the charged King Punch its glove throws (room.js bop).
+export const WEAPONS = [
+  { key: 'sword', name: 'Foam Sword', icon: '🗡️', price: 40, power: 2, push: 8, reach: 1, king: 1, uses: 60, does: 'Two bops pop a monster, and it reaches a step further than your arm.' },
+  { key: 'blaster', name: 'Bubble Blaster', icon: '🫧', price: 100, power: 2, reach: 3.5, king: 1, uses: 80, does: 'Two bubbles pop a monster, a few steps in front of you.' },
+  { key: 'hammer', name: 'Star Hammer', icon: '🔨', price: 250, power: 3, push: 11, reach: 0.6, king: 2, uses: 100, does: 'One bop pops a monster right in front of you, and a boss feels every bop twice.' },
+  { key: 'lavablade', name: 'Lava Blade', icon: '🔥', price: 400, power: 4, push: 10, reach: 1.2, king: 3, uses: 120, does: 'One bop pops any monster from a step away, and a boss feels every bop three times over.' },
+  { key: 'bombrod', name: 'Bomb Rod', icon: '💣', price: 450, power: 2, push: 9, reach: 3.7, king: 1, uses: 70, does: 'Lobs a small bomb a few steps ahead: its pop bops every monster in the blast and shakes jewels out of gem rocks, without digging the ground.' },
+  { key: 'bow', name: 'Toy Bow', icon: '🏹', price: 500, power: 3, reach: 3.8, king: 2, uses: 90, does: 'Shoots a suction-cup arrow at the monster in front of you: one pops it from a long way off, and a boss feels it twice.' },
+  { key: 'thunderspear', name: 'Thunder Spear', icon: '⚡', price: 800, power: 5, push: 12, reach: 2.6, king: 4, uses: 130, chain: 3, does: 'Stabs a bolt of lightning into the monster in front of you, and it leaps on to three more nearby: five hearts off each, and a boss feels it four times over.' },
+  { key: 'diamondhammer', name: 'Diamond Hammer', icon: '💎', price: 1000, diamonds: 20, power: 3, push: 11, reach: 0.6, king: 3, uses: 150, does: 'One bop pops a monster right in front of you, and a boss feels every bop three times over. Paid for with 💎 diamonds, not coins!' },
+  { key: 'galaxyblade', name: 'Galaxy Blade', icon: '🌌', price: 1200, power: 7, push: 13, reach: 2.2, king: 5, uses: 150, spin: true, does: 'Spin right round in a whirl of stars and bop every monster all round you: seven hearts off each, and a boss feels it five times over.' },
+  { key: 'rainbowray', name: 'Rainbow Ray', icon: '🌈', price: 1800, power: 8, reach: 6.3, king: 6, uses: 110, beam: true, does: 'Fires a rainbow beam further than anything else, straight through every monster in a line: eight hearts off each, and a boss feels it six times over.' },
+  { key: 'meteorstaff', name: 'Meteor Staff', icon: '☄️', price: 2500, power: 12, push: 14, reach: 4.4, king: 7, uses: 90, blast: 3.6, does: 'Calls a meteor down out of the sky a few steps ahead: twelve hearts off everything in its huge blast, jewels shaken out of gem rocks, and the ground never dug. A boss feels it seven times over.' },
+  // shock: how many hearts the charged King Punch bops with this in hand
+  // (room.js bop), and wave: how much further round than a bare fist it
+  // reaches (monsters.js KING_REACH).
+  { key: 'punchglove', name: "King's Punch Glove", icon: '🥊', price: 3200, power: 7, push: 12, reach: 1.4, king: 8, uses: 120, shock: 18, wave: 1.6, does: 'Seven hearts off every monster it bops — and hold bop to charge a King Punch whose golden shockwave lands more than twice as hard on everything it reaches, further round than any arm could. A boss feels it eight times over.' },
+];
+export const WEAPONS_ABOUT = 'Pop monsters with fewer bops, from a little further away.';
+// The weapons were once a ladder, each bought after the one before it, and
+// saves kept how many you had in this order (gear.weapon) and which you
+// carried by its place in it (gear.pick.weapon, 1 for the first). A save
+// from then is read by them, and saves still say gear.weapon (how many of
+// these you have, from the first on) for a page from before still open.
+export const LEGACY_WEAPONS = ['sword', 'blaster', 'hammer', 'lavablade', 'bombrod', 'bow', 'thunderspear', 'galaxyblade', 'rainbowray', 'meteorstaff', 'punchglove'];
+// The weapons you have (gear.weapons, by key), in the shop's order.
+export const ownsWeapon = (gear, key) => Boolean(gear?.weapons?.includes(key));
+export const ownedWeapons = (gear) => WEAPONS.filter((w) => ownsWeapon(gear, w.key));
+// gear.weapon as a page from before reads it: how many of LEGACY_WEAPONS
+// you have from the first on (keys: the ones you have).
+export const ladderOf = (keys) => {
+  const first = LEGACY_WEAPONS.findIndex((key) => !keys.includes(key));
+  return first < 0 ? LEGACY_WEAPONS.length : first;
+};
 // How long the Bomb Rod's little bomb takes from the throw to where it lands
 // and pops, from the moment it leaves the hand (ms).
 export const ROD_LOB_MS = 550;
@@ -248,7 +248,7 @@ export const skatesOf = (key) => GEAR[2].levels.find((l) => l.key === key) ?? nu
 // Toy weapons wear out: each swing that lands wears the one in your hand a
 // little (gear.wear, by its key: the swings used), and after its uses it
 // breaks. A broken one stays yours, but cannot be held until the shop fixes
-// it (fixPrice), for less than a new one would cost — in coins, the Diamond
+// it (fixPrice), for less than a new one would cost: in coins, the Diamond
 // Hammer's too (its price is what its diamonds sell for).
 export const usesLeft = (gear, w) => Math.max(0, w.uses - (gear?.wear?.[w.key] ?? 0));
 export const isBroken = (gear, w) => usesLeft(gear, w) === 0;
@@ -258,46 +258,47 @@ export const fixPrice = (gear, w) => {
 };
 
 // The weapon you have on: the one you have chosen to carry of those you own
-// (pick, by its level; or a soul weapon of yours, souls.js), or the best you
-// have — the best not broken, when that one is. Null with none, them all
-// broken, or it taken off.
+// (pick, by its key; or a soul weapon of yours, souls.js), or else the
+// dearest you have that is not broken. Null with none, them all broken, or
+// it taken off.
 export const wornWeapon = (gear) => {
   if (gear?.off?.weapon) return null;
   const soul = pickedSoul(gear?.souls);
   if (soul) return soul;
-  const have = gear?.weapon ?? 0;
-  if (!have) return null;
-  const pick = gear?.pick?.weapon;
-  const level = Number.isInteger(pick) && pick >= 1 && pick <= have ? pick : have;
-  if (!isBroken(gear, WEAPONS[level - 1])) return WEAPONS[level - 1];
-  return WEAPONS.slice(0, have).findLast((w) => !isBroken(gear, w)) ?? null;
+  const have = ownedWeapons(gear).filter((w) => !isBroken(gear, w));
+  return have.find((w) => w.key === gear?.pick?.weapon) ?? have.at(-1) ?? null;
 };
 
 export const gearKind = (key) => GEAR.find((g) => g.key === key) ?? null;
 
-// Gear as kept: the level of each kind you have (0 for none), which you
-// have taken off, and for the weapons which of them you carry (pick: its
-// level, 1 for the first; without one, the best you have); the clothes you
-// have (in CLOTHES order) and the ones you have on ('' for none); and the
-// capsule toys from gashapon machines, how many of each (gashapon.js); how
-// worn each weapon you own is (wear); how many times you have tamed a
-// volcano island's dragon (dragon.js); your shares at the stock market
-// (stocks.js); and on Adventure Isle, your soul weapons and their parts
-// (souls.js).
+// Gear as kept: the level of each kind you have (0 for none) and which you
+// have taken off; the toy weapons you have (weapons, by key, in WEAPONS
+// order), the one you carry (pick.weapon, its key; '' for the dearest you
+// have), whether you have put it away (off.weapon) and how worn each is
+// (wear); the clothes you have (in CLOTHES order) and the ones you have on
+// ('' for none); and the capsule toys from gashapon machines, how many of
+// each (gashapon.js); how many times you have tamed a volcano island's
+// dragon (dragon.js); your shares at the stock market (stocks.js); and on
+// Adventure Isle, your soul weapons and their parts (souls.js). Weapons
+// from a save of when they were a ladder (LEGACY_WEAPONS) are read as they
+// were, and weapon says them that way still, for a page from before.
 export function cleanGear(raw) {
   const p = raw && typeof raw === 'object' ? raw : {};
-  // The weapons as they were counted when this was saved (LADDER).
-  const of = Number.isInteger(p.ladder) ? p.ladder : 1;
-  const out = { off: {}, pick: {}, ladder: LADDER };
+  const out = { off: {}, pick: {} };
   for (const g of GEAR) {
-    const n = g.key === 'weapon' ? alongLadder(p[g.key], of) : p[g.key];
+    const n = p[g.key];
     out[g.key] = Number.isInteger(n) && n > 0 ? Math.min(g.levels.length, n) : 0;
     if (p.off?.[g.key] === true) out.off[g.key] = true;
   }
-  const pick = alongLadder(Number.isInteger(p.pick?.weapon) ? p.pick.weapon : 0, of);
-  out.pick.weapon = pick >= 1 && pick <= out.weapon ? pick : 0;
+  const keys = Array.isArray(p.weapons) ? p.weapons : [];
+  const before = Number.isInteger(p.weapon) && p.weapon > 0 ? LEGACY_WEAPONS.slice(0, p.weapon) : [];
+  out.weapons = WEAPONS.filter((w) => keys.includes(w.key) || before.includes(w.key)).map((w) => w.key);
+  out.weapon = ladderOf(out.weapons);
+  const pick = Number.isInteger(p.pick?.weapon) ? LEGACY_WEAPONS[p.pick.weapon - 1] : p.pick?.weapon;
+  out.pick.weapon = out.weapons.includes(pick) ? pick : '';
+  if (p.off?.weapon === true) out.off.weapon = true;
   out.wear = {};
-  for (const w of WEAPONS.slice(0, out.weapon)) {
+  for (const w of ownedWeapons(out)) {
     const n = p.wear?.[w.key];
     if (Number.isInteger(n) && n > 0) out.wear[w.key] = Math.min(w.uses, n);
   }

@@ -25,7 +25,7 @@ import { isNight } from './shared/env.js';
 import { prettyCode } from './shared/codes.js';
 import { STICKER_XP } from './shared/levels.js';
 import { boardsOf } from './shared/ranking.js';
-import { CLOTHES, canPay, diamondsIn, fixPrice, GEAR, isBroken, levelDoes, lookWithGear, nextLevel, POTION, priceTag, SEED_PACK, seedPrice, sellPrice, statsOf, stillToFind, usesLeft, WEAPONS, wearing, wornWeapon } from './shared/shop.js';
+import { CLOTHES, canPay, diamondsIn, fixPrice, GEAR, isBroken, levelDoes, lookWithGear, nextLevel, ownedWeapons, ownsWeapon, POTION, priceTag, SEED_PACK, seedPrice, sellPrice, statsOf, stillToFind, usesLeft, WEAPONS, WEAPONS_ABOUT, wearing, wornWeapon } from './shared/shop.js';
 import { STAMPS } from './shared/stamps.js';
 import { PASSWORD_MAX, PASSWORD_MIN, passwordProblem, REPORT_TEXT_MAX, TELL_US_LEVEL, USERNAME_MAX, USERNAME_MIN, usernameProblem, WISH_TEXT_MAX } from './shared/keeper.js';
 import { ACCESSORIES, ANIMALS, CHAT_MAX, cleanChat, cleanIslandName, cleanLook, cleanName, EMOTES, BODIES, buildOf, FACES, FUR_COLORS, GENDERS, GROWN_UP, HAIR_COLORS, HAIRS, HATS, headOf, HEADS, heightOf, HEIGHTS, ISLAND_NAME_MAX, isPerson, isValidName, langOf, lookHair, lookIcon, lookTall, NAME_MAX, PET_COATS, petKind, PETS, PHRASES, randomPetName, SHIRT_COLORS, SKIN_TONES, STICKERS as STICKER_EMOJI, randomIslandName, randomName } from './shared/words.js';
@@ -2352,40 +2352,16 @@ export class UI {
         const sell = h('div', { class: 'grid shop-grid' });
         const gear = h('div', { class: 'grid shop-grid gear-grid' });
         const potions = h('div', { class: 'grid shop-grid' });
+        const weapons = h('div', { class: 'grid shop-grid gear-grid' });
         const clothes = h('div', { class: 'grid shop-grid gear-grid' });
         const seeds = h('div', { class: 'grid shop-grid' });
         // Nothing is planted on the shared isle: no vegetables for sale there.
         const farming = p !== this.isle;
         const button = (text, onclick, disabled = false) => h('button', { class: 'chip', type: 'button', disabled, onclick }, text);
-        // Weapons wear out as they bop (shop.js usesLeft): any worn one
-        // fixed as good as new, for less than it cost.
-        const fixes = () => {
-          const worn = WEAPONS.slice(0, p.data.gear.weapon).filter((w) => fixPrice(p.data.gear, w));
-          if (!worn.length) return null;
-          return h(
-            'div',
-            { class: 'shop-buttons' },
-            ...worn.map((w) => {
-              const price = fixPrice(p.data.gear, w);
-              const broken = isBroken(p.data.gear, w);
-              return button(
-                `🔧 Fix ${w.icon} ${broken ? '(broken)' : `(${usesLeft(p.data.gear, w)}/${w.uses})`} 🪙 ${price}`,
-                () => {
-                  if (!p.fixWeapon(w.key)) {
-                    this.sound.play('no');
-                    return;
-                  }
-                  this.sound.play('fanfare');
-                  this.toast(w.icon, `Your ${w.name} is as good as new!`);
-                },
-                p.data.coins < price,
-              );
-            }),
-          );
-        };
         const draw = () => {
-          // The diamonds too, while the next weapon is the one paid in them.
-          coins.textContent = `🪙 ${p.data.coins.toLocaleString()}${nextLevel(p.data.gear, 'weapon')?.diamonds ? ` · 💎 ${diamondsIn(p.data)}` : ''}`;
+          // The diamonds too, while there is a weapon to buy with them.
+          const forDiamonds = WEAPONS.some((w) => w.diamonds && !ownsWeapon(p.data.gear, w.key));
+          coins.textContent = `🪙 ${p.data.coins.toLocaleString()}${forDiamonds ? ` · 💎 ${diamondsIn(p.data)}` : ''}`;
           const b = p.basket;
           const have = B.COLLECTABLES.filter((c) => b[c.key] > 0);
           sell.replaceChildren(
@@ -2420,7 +2396,7 @@ export class UI {
                   return;
                 }
                 this.sound.play('fanfare');
-                const now = { shoes: "You're running faster now.", wings: "You're flying faster now.", skates: 'Push off and glide! They go on in place of your shoes.', weapon: 'Walk up to a monster and bop it with the button (or X)!' }[g.key];
+                const now = { shoes: "You're running faster now.", wings: "You're flying faster now.", skates: 'Push off and glide! They go on in place of your shoes.' }[g.key];
                 this.toast(next.icon, `You got the ${next.name}! ${now}`);
               };
               return h(
@@ -2434,11 +2410,51 @@ export class UI {
                   'div',
                   { class: 'shop-buttons' },
                   next
-                    ? button(`${owned ? 'Upgrade to' : 'Buy'} ${next.icon} ${next.name} (${priceTag(next)})`, buy, !canPay(p.data, next))
+                    ? button(`${owned ? 'Upgrade to' : 'Buy'} ${next.icon} ${next.name} (🪙 ${next.price})`, buy, p.data.coins < next.price)
                     : h('span', { class: 'muted' }, '🏅 The best there is!'),
                 ),
-                next && !canPay(p.data, next) ? h('span', { class: 'muted' }, `${stillToFind(p.data, next)} more ${next.diamonds ? '💎 diamonds' : 'coins'} to go!`) : null,
-                g.key === 'weapon' ? fixes() : null,
+                next && p.data.coins < next.price ? h('span', { class: 'muted' }, `${next.price - p.data.coins} more coins to go!`) : null,
+              );
+            }),
+          );
+          // Toy weapons: any of them, in any order (shop.js WEAPONS). They
+          // wear out as they bop (usesLeft): one of yours that is worn is
+          // fixed here as good as new, for less than it cost.
+          weapons.replaceChildren(
+            ...WEAPONS.map((w) => {
+              const owned = ownsWeapon(p.data.gear, w.key);
+              const fix = owned ? fixPrice(p.data.gear, w) : 0;
+              return h(
+                'div',
+                { class: `shop-card gear${owned ? '' : ' locked'}` },
+                this.gearPic('weapon', w.key, w.icon),
+                h('b', {}, w.name),
+                h('span', { class: 'muted' }, w.does),
+                h(
+                  'div',
+                  { class: 'shop-buttons' },
+                  owned
+                    ? h('span', { class: 'muted' }, '✅ In your 🎒 backpack')
+                    : button(`Buy ${w.icon} (${priceTag(w)})`, () => {
+                        if (!p.buyWeapon(w.key)) {
+                          this.sound.play('no');
+                          return;
+                        }
+                        this.sound.play('fanfare');
+                        this.toast(w.icon, `You got the ${w.name}! Walk up to a monster and bop it with the button (or X)!`);
+                      }, !canPay(p.data, w)),
+                  fix
+                    ? button(`🔧 Fix ${isBroken(p.data.gear, w) ? '(broken)' : `(${usesLeft(p.data.gear, w)}/${w.uses})`} 🪙 ${fix}`, () => {
+                        if (!p.fixWeapon(w.key)) {
+                          this.sound.play('no');
+                          return;
+                        }
+                        this.sound.play('fanfare');
+                        this.toast(w.icon, `Your ${w.name} is as good as new!`);
+                      }, p.data.coins < fix)
+                    : null,
+                ),
+                !owned && !canPay(p.data, w) ? h('span', { class: 'muted' }, `${stillToFind(p.data, w)} more ${w.diamonds ? '💎 diamonds' : 'coins'} to go!`) : null,
               );
             }),
           );
@@ -2540,6 +2556,9 @@ export class UI {
             sell,
             h('h3', {}, 'Gear'),
             gear,
+            h('h3', {}, '🗡️ Toy weapons'),
+            h('p', { class: 'muted' }, `${WEAPONS_ABOUT} Any of them, in any order: carry the one you like.`),
+            weapons,
             h('h3', {}, '👕 Clothes'),
             h('p', { class: 'muted' }, 'Worn one at a time over your t-shirt: friends see it on you. The ✨ ones give you a power while you have them on.'),
             clothes,
@@ -2587,23 +2606,20 @@ export class UI {
           for (const g of GEAR) {
             const level = gear[g.key];
             if (!level) continue;
-            if (g.key === 'weapon') {
-              // Any of the weapons you own can be the one in your hand; on
-              // the island, N flips through them too.
-              const held = wornWeapon(gear);
-              // A broken one waits for the shop to fix it.
-              WEAPONS.slice(0, level).forEach((w, i) => {
-                const on = held?.key === w.key;
-                const left = usesLeft(gear, w);
-                const does = left ? `${w.does} 💪 ${left} of ${w.uses} bops left.` : `💔 Broken! Fix it in the 🛒 shop.`;
-                const action = !left ? null : on ? tap('🙌 Put away', () => p.wear('weapon', false)) : tap('✋ Hold it', () => p.pickWeapon(i + 1));
-                cards.push(card(this.gearPic('weapon', w.key, w.icon), w.name, does, on, action));
-              });
-              continue;
-            }
             const owned = g.levels[level - 1];
             const on = wearing(gear, g.key) > 0;
             cards.push(card(this.gearPic(g.key, owned.key, owned.icon), owned.name, `${levelDoes(owned)} ${g.about}`, on, tap(on ? '🙌 Take off' : '👕 Put on', () => p.wear(g.key, !on))));
+          }
+          // Any of the weapons you own can be the one in your hand; on the
+          // island, N flips through them too. A broken one waits for the
+          // shop to fix it.
+          const held = wornWeapon(gear);
+          for (const w of ownedWeapons(gear)) {
+            const on = held?.key === w.key;
+            const left = usesLeft(gear, w);
+            const does = left ? `${w.does} 💪 ${left} of ${w.uses} bops left.` : `💔 Broken! Fix it in the 🛒 shop.`;
+            const action = !left ? null : on ? tap('🙌 Put away', () => p.wear('weapon', false)) : tap('✋ Hold it', () => p.pickWeapon(w.key));
+            cards.push(card(this.gearPic('weapon', w.key, w.icon), w.name, does, on, action));
           }
           for (const c of CLOTHES) {
             if (!gear.clothes.includes(c.key)) continue;
