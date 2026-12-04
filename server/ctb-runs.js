@@ -6,14 +6,20 @@
 // the model, the system prompt and the task as the model was given them),
 // then each answer from the model (its words as they came, its thinking,
 // why it stopped, its tokens and how long it took, or why it failed), each
-// tool's result as the model was given it, notes (the unit tests failing,
-// work kept from an earlier try), and how it ended. The newest RUNS_KEPT are
-// kept.
-import { appendFile, mkdir, readdir, readFile, rm } from 'node:fs/promises';
+// tool's result as the model was given it, the pictures a step gave back
+// (a look's screenshots, each saved as a file in a folder named as the run),
+// notes (the unit tests failing, work kept from an earlier try), and how it
+// ended. The newest RUNS_KEPT are kept.
+import { appendFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const RUNS_DIR = 'ctb-runs';
 export const RUNS_KEPT = 60;
+// The pictures kept a run, and their bytes in all: a look takes up to 8, so
+// a long task's looks fit; past either, a picture is only named.
+export const PICTURES_KEPT = 200;
+export const PICTURE_BYTES_KEPT = 40 * 1024 * 1024;
+const PICTURE_FILE = /^p\d+\.(jpg|png)$/;
 // The most of one text kept in a log line: a whole file written, a test's output.
 const TEXT_MAX = 200000;
 
@@ -44,13 +50,17 @@ function summarize(events) {
     // Stopped by the server stopping (a restart), not by how it went: a
     // task carries on from it next time (ctb.js).
     stopped: Boolean(end?.stopped),
+    // Stopped from the admin page (ctb.js Company halt).
+    halted: Boolean(end?.halted),
     resumed: start.resumed ?? '',
     // The steps taken: the last answered (a done or give_up has no result).
     steps: calls.reduce((n, c) => (c.error ? n : Math.max(n, c.step ?? 0)), 0),
     calls: calls.length,
     failed: calls.filter((c) => c.error).length,
     promptTokens: sum('prompt'),
+    cachedTokens: sum('cached'),
     tokens: sum('completion'),
+    pictures: events.reduce((n, e) => n + (e.type === 'pictures' ? e.pictures.filter((p) => p.file).length : 0), 0),
     last: events.at(-1).at,
   };
 }
@@ -63,6 +73,8 @@ export class Run {
     this.file = file;
     this.writing = Promise.resolve();
     this.events = null;
+    // The pictures saved so far, and their bytes.
+    this.saved = { count: 0, bytes: 0 };
   }
 
   add(event) {
@@ -93,12 +105,43 @@ export class Run {
     return this.add({ type: 'step', n, step, result: clip(result) });
   }
 
+  // Pictures a step gave back ({ name, url: a data: URL }: a look's
+  // screenshots, a picture read), each saved as a file in the run's folder
+  // and named in the log, for the admin page to show at that step; past the
+  // run's limits, or not a picture, only named. step: the call ({ tool, id }).
+  pictures(n, step, pictures) {
+    const named = [];
+    const files = [];
+    for (const p of pictures) {
+      const m = /^data:image\/(jpeg|png);base64,(.+)$/s.exec(String(p?.url ?? ''));
+      const data = m ? Buffer.from(m[2], 'base64') : null;
+      let file = null;
+      if (data?.length && this.saved.count < PICTURES_KEPT && this.saved.bytes + data.length <= PICTURE_BYTES_KEPT) {
+        file = `p${++this.saved.count}.${m[1] === 'png' ? 'png' : 'jpg'}`;
+        this.saved.bytes += data.length;
+        files.push([file, data]);
+      }
+      named.push({ name: String(p?.name ?? '').slice(0, 200), file, bytes: data?.length ?? 0 });
+    }
+    if (!named.length) return this.writing;
+    // The files before the line naming them.
+    const dir = join(this.runs.dir, this.summary.id);
+    this.writing = this.writing
+      .then(async () => {
+        if (!files.length) return;
+        await mkdir(dir, { recursive: true });
+        for (const [file, data] of files) await writeFile(join(dir, file), data);
+      })
+      .catch((error) => this.runs.log(`CTB: a run's pictures could not be saved (${error.message}).`));
+    return this.add({ type: 'pictures', n, id: String(step?.id ?? ''), tool: String(step?.tool ?? ''), pictures: named });
+  }
+
   note(text) {
     return this.add({ type: 'note', text: clip(text) });
   }
 
-  end({ ok, why = '', url = '', stopped = false }) {
-    return this.add({ type: 'end', ok, why: clip(why), url, ...(stopped ? { stopped: true } : {}) });
+  end({ ok, why = '', url = '', stopped = false, halted = false }) {
+    return this.add({ type: 'end', ok, why: clip(why), url, ...(stopped ? { stopped: true } : {}), ...(halted ? { halted: true } : {}) });
   }
 }
 
@@ -161,6 +204,7 @@ export class Runs {
       if (this.open.has(id)) continue;
       this.index.delete(id);
       await rm(join(this.dir, `${id}.jsonl`), { force: true });
+      await rm(join(this.dir, id), { recursive: true, force: true });
     }
   }
 
@@ -185,6 +229,15 @@ export class Runs {
           return [];
         }
       });
+  }
+
+  // A picture kept with a run (file as its pictures event names it): the
+  // path of its file, once written, or null.
+  async picture(id, file) {
+    if (!/^[\w-]+$/.test(String(id)) || !PICTURE_FILE.test(String(file))) return null;
+    await this.open.get(id)?.writing;
+    const path = join(this.dir, id, file);
+    return (await stat(path).catch(() => null))?.isFile() ? path : null;
   }
 
   // One run whole: its summary and its events, or null.
@@ -218,6 +271,9 @@ export function transcript({ summary: s, events }) {
     } else if (e.type === 'step') {
       head(`step ${e.n}: ${e.step?.tool ?? '?'} — result given to the model`);
       out.push(e.result);
+    } else if (e.type === 'pictures') {
+      head(`step ${e.n}: pictures from ${e.tool || '?'}`);
+      out.push(...e.pictures.map((p, k) => `${k + 1}. ${p.name || '(no name)'}: ${p.file ? `${p.file}, ${Math.round(p.bytes / 1024)} KB` : 'not kept'}`));
     } else if (e.type === 'note') {
       head(`note at ${when(e.at)}`);
       out.push(e.text);

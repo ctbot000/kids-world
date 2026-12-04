@@ -285,7 +285,8 @@ export class Zai {
   // answered in words alone; a call whose arguments are not a JSON object
   // has args null and its words as bad, to be refused rather than guessed
   // at. trace and opts as for chat, and effort, how hard it thinks
-  // (reasoning_effort: low, high or max, its default); trace.raw is the
+  // (reasoning_effort: low, high or max, its default), and signal, to stop
+  // waiting for it (a worker stopped from the admin page); trace.raw is the
   // answer as it came.
   async act(messages, tools, trace = null, opts = {}) {
     if (!this.key) throw new Error('Z.ai has no API key (ZAI_API_KEY)');
@@ -301,7 +302,7 @@ export class Zai {
       method: 'POST',
       headers: this.headers(),
       body: JSON.stringify({ model: this.model, messages, tools, tool_choice: 'auto', stream: false, temperature: options.temperature, max_tokens: options.max_tokens, thinking: { type: 'enabled', clear_thinking: false }, ...(opts.effort ? { reasoning_effort: opts.effort } : {}) }),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS),
+      signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS)]) : AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS),
     });
     if (!res.ok) throw await this.trouble(res);
     const body = await res.json();

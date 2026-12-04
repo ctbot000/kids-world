@@ -1358,14 +1358,6 @@ button.primary:hover {
   font-size: 12px;
 }
 
-/* CTB's model runs: a list to pick from, one worker's or everyone's, and
-   the run picked, answer by answer. */
-.run-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 button.chip {
   height: 26px;
   border-radius: 999px;
@@ -1376,30 +1368,6 @@ button.chip.on {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
-}
-
-.run-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 320px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.run-list li {
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-}
-
-.run-list li.picked {
-  background: var(--accent-soft);
-}
-
-.run-list .muted {
-  font-size: 12px;
 }
 
 button.link {
@@ -1419,93 +1387,1172 @@ button.link:hover {
   text-decoration: underline;
 }
 
-.run-view {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 12px;
-  padding: 12px;
+/* CTB's sessions (ctb-sessions.js): the workers' talks with their models,
+   as Claude Code's desktop app shows its own. The whole width and the
+   window's height: the sessions on the left, the conversation in the
+   middle in a column of its own, and the changes or pictures beside it
+   when asked for; each part scrolls by itself. */
+main:has(#ctb-section.active #ctb-models.active) {
+  max-width: none;
+  padding-bottom: 0;
+}
+
+.cc {
+  position: relative;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  height: 70vh;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
-.run-top h4 {
-  margin: 0 0 2px;
-  overflow-wrap: anywhere;
+.cc.with-pane {
+  grid-template-columns: 280px minmax(0, 1fr) minmax(320px, 440px);
 }
 
-.run-actions {
+.cc [hidden] {
+  display: none !important;
+}
+
+.cc-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The sessions. */
+.cc-side {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.run-call {
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
   background: var(--surface-2);
 }
 
-.run-call.failed {
-  border-color: var(--danger);
+.cc-side-top {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
 }
 
-.run-call .fold {
-  margin-top: 6px;
-}
-
-.run-head {
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.run-head code {
-  font: 12px var(--mono);
-}
-
-.run-thought {
-  margin-top: 4px;
-  overflow-wrap: anywhere;
-}
-
-.run-error {
-  margin-top: 4px;
-  color: var(--danger);
-}
-
-.run-note {
-  padding: 6px 10px;
+.cc-filter {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: var(--warn-soft);
+  background: var(--surface);
+  color: var(--text);
+  font: 400 13px var(--font);
+}
+
+.cc-filter:focus {
+  border-color: var(--accent);
+  outline: 3px solid var(--accent-soft);
+  outline-offset: 0;
+}
+
+.cc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cc-list {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 6px 12px;
+  overflow-y: auto;
+}
+
+.cc-day {
+  margin: 0;
+  padding: 12px 8px 4px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+button.cc-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  height: auto;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+}
+
+button.cc-item:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+button.cc-item.picked {
+  background: var(--accent-soft);
+}
+
+.cc-item-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cc-item-title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-item-sub {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.cc-dot.ok {
+  background: var(--ok);
+}
+
+.cc-dot.bad {
+  background: var(--danger);
+}
+
+.cc-dot.run {
+  background: var(--warn);
+  box-shadow: 0 0 0 3px var(--warn-soft);
+  animation: cc-pulse 1.4s ease-in-out infinite;
+}
+
+.cc-none {
+  padding: 12px 8px;
+}
+
+@keyframes cc-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* The conversation. */
+.cc-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cc-empty {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding: 24px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.cc-empty p {
+  max-width: 36em;
+}
+
+.cc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cc-head-main {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.cc-head h3 {
   overflow-wrap: anywhere;
 }
 
-.run-note.ok {
-  background: var(--ok-soft);
+.cc-head h3 .cc-pill {
+  margin-left: 4px;
+  vertical-align: 2px;
 }
 
-.run-note.bad {
-  background: var(--danger-soft);
+.cc-head h3 a {
+  color: inherit;
+  text-decoration: none;
 }
 
-.run-note time {
+.cc-head h3 a:hover {
+  text-decoration: underline;
+}
+
+.cc-head-sub {
+  margin-top: 2px;
   color: var(--text-2);
   font-size: 12px;
 }
 
-.run-text {
-  max-height: 420px;
-  margin: 6px 0 0;
+.cc-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cc-head-actions .button.small {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.cc-head-actions button.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cc-head-actions .badge {
+  margin-left: 6px;
+}
+
+.cc-back {
+  display: none;
+}
+
+.cc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.cc-pill.run {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.cc-pill.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.cc-pill.bad {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* Claude Code's sparkle, turning while the worker works. */
+.cc-spark {
+  display: inline-block;
+  color: var(--warn);
+  animation: cc-spin 2.4s linear infinite;
+}
+
+.cc-spark.still {
+  color: var(--text-3);
+  animation: none;
+}
+
+@keyframes cc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cc-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scroll-padding-bottom: 16px;
+}
+
+.cc-log {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 20px 24px 28px;
+}
+
+.cc-md {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.cc-md > :first-child {
+  margin-top: 0;
+}
+
+.cc-md > :last-child {
+  margin-bottom: 0;
+}
+
+.cc-md p,
+.cc-md ul,
+.cc-md ol,
+.cc-md pre,
+.cc-md blockquote,
+.cc-md table {
+  margin: 0 0 0.7em;
+}
+
+.cc-md h1,
+.cc-md h2,
+.cc-md h3,
+.cc-md h4 {
+  margin: 1em 0 0.4em;
+  font-size: 15px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text);
+}
+
+.cc-md ul,
+.cc-md ol {
+  padding-left: 1.4em;
+}
+
+.cc-md pre {
   padding: 8px 10px;
   overflow: auto;
   border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.cc-md pre code {
+  padding: 0;
+  background: none;
+}
+
+/* Code on a grey box: a white chip, or its padding reads as spaces. */
+.cc-bubble code,
+.cc-final code {
   background: var(--surface);
-  font: 12px/1.45 var(--mono);
+}
+
+.cc-md blockquote {
+  padding-left: 10px;
+  border-left: 3px solid var(--border-strong);
+  color: var(--text-2);
+}
+
+.cc-md table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.cc-md th,
+.cc-md td {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+}
+
+/* The task and the messages sent to the worker, as Claude's app shows
+   what its user wrote: on the right, in a bubble. */
+.cc-user {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  margin: 6px 0;
+}
+
+.cc-bubble {
+  position: relative;
+  max-width: min(640px, 92%);
+  padding: 10px 14px;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--surface-2);
+}
+
+.cc-user.mine .cc-bubble {
+  background: var(--accent-soft);
+}
+
+.cc-user.queued .cc-bubble {
+  opacity: 0.7;
+  outline: 1px dashed var(--border-strong);
+}
+
+.cc-bubble.clamped {
+  max-height: 260px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 70%, transparent);
+  mask-image: linear-gradient(#000 70%, transparent);
+}
+
+button.cc-unclamp {
+  position: absolute;
+  right: 10px;
+  bottom: 6px;
+  background: var(--surface);
+}
+
+.cc-who {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.cc-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cc-turn.failed {
+  padding-left: 8px;
+  border-left: 2px solid var(--danger);
+}
+
+.cc-said-md {
+  margin: 4px 0;
+}
+
+.cc-final {
+  margin-top: 6px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.cc-error {
+  color: var(--danger);
+  font-size: 13px;
+}
+
+/* Folds: the thinking, a call, a gathering of calls. */
+.cc-think > summary,
+.cc-tool > summary,
+.cc-group > summary,
+.cc-system > summary,
+.cc-file > summary,
+.cc-plan-fold > summary,
+.cc-more > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: 13px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.cc-think > summary::-webkit-details-marker,
+.cc-tool > summary::-webkit-details-marker,
+.cc-group > summary::-webkit-details-marker,
+.cc-system > summary::-webkit-details-marker,
+.cc-file > summary::-webkit-details-marker,
+.cc-plan-fold > summary::-webkit-details-marker,
+.cc-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cc-tool > summary:hover,
+.cc-group > summary:hover,
+.cc-think > summary:hover,
+.cc-system > summary:hover,
+.cc-file > summary:hover,
+.cc-tool[open] > summary,
+.cc-group[open] > summary {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.cc-think > summary {
+  width: fit-content;
+  color: var(--text-3);
+}
+
+.cc-think-text {
+  margin: 2px 0 6px 10px;
+  padding: 4px 0 4px 14px;
+  border-left: 2px solid var(--border);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.cc-verb {
+  flex: none;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.cc-target {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font: 12px var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-target.plain {
+  color: var(--text-2);
+  font: 13px var(--font);
+}
+
+.cc-meta {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.cc-why {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-step {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-tool.ok .cc-meta {
+  color: var(--ok);
+}
+
+.cc-tool.err .cc-meta,
+.cc-tool.err .cc-icon {
+  color: var(--danger);
+}
+
+.cc-tool.warn .cc-icon,
+.cc-tool.warn .cc-meta {
+  color: var(--warn);
+}
+
+.cc-tool.quiet .cc-meta {
+  color: var(--text-3);
+}
+
+.cc-plus {
+  color: var(--ok);
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-minus {
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-flash > summary {
+  background: var(--warn-soft) !important;
+  transition: background 0.3s;
+}
+
+.cc-group > .cc-turn {
+  margin-left: 18px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+
+.cc-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 8px 31px;
+}
+
+.cc-thought {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.cc-given {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.cc-result {
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cc-result.err {
+  color: var(--danger);
+}
+
+.cc-out {
+  max-height: 420px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cc-prompt {
+  margin-left: 31px;
+}
+
+/* A diff, as code review tools draw one. */
+.cc-diff {
+  max-height: 520px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font: 12px/1.5 var(--mono);
+}
+
+.cc-line {
+  display: grid;
+  grid-template-columns: 3.6em 1.4em 1fr;
+  min-width: max-content;
+  white-space: pre;
+}
+
+.cc-line > span:last-child {
+  padding-right: 10px;
+}
+
+.cc-ln {
+  padding-right: 6px;
+  color: var(--text-3);
+  text-align: right;
+  user-select: none;
+}
+
+.cc-sign {
+  color: var(--text-3);
+  text-align: center;
+  user-select: none;
+}
+
+.cc-line.add {
+  background: var(--ok-soft);
+}
+
+.cc-line.add .cc-sign {
+  color: var(--ok);
+}
+
+.cc-line.del {
+  background: var(--danger-soft);
+}
+
+.cc-line.del .cc-sign {
+  color: var(--danger);
+}
+
+.cc-line.skip,
+.cc-line.hunk {
+  color: var(--text-3);
+  background: var(--surface-2);
+}
+
+.cc-line.file {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--surface-2);
+}
+
+/* The pictures a look took, in view under it. */
+.cc-pics,
+.cc-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 6px 31px;
+}
+
+.cc-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  margin: 8px 0 0;
+}
+
+button.cc-pic {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 196px;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  cursor: zoom-in;
+}
+
+.cc-gallery button.cc-pic {
+  width: auto;
+}
+
+button.cc-pic img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 12 / 7;
+  background: #000;
+  object-fit: cover;
+}
+
+button.cc-pic span {
+  padding: 3px 7px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 400;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-pic.gone {
+  padding: 4px 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+/* Words from outside the conversation: the unit tests failing, a carry-on,
+   a note; and how it ended. */
+.cc-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.cc-notice .cc-icon {
+  margin-top: 3px;
+}
+
+.cc-notice.warn {
+  background: var(--warn-soft);
+  color: var(--text);
+}
+
+.cc-notice time {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.cc-sub-notice {
+  padding: 0 8px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.cc-more {
+  margin-top: 2px;
+}
+
+.cc-more > summary {
+  width: fit-content;
+  padding: 2px 0;
+}
+
+.cc-end {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+.cc-end-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cc-end.ok {
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
+  background: var(--ok-soft);
+}
+
+.cc-end.ok .cc-icon {
+  color: var(--ok);
+}
+
+.cc-end.bad {
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  background: var(--danger-soft);
+}
+
+.cc-end.bad .cc-icon {
+  color: var(--danger);
+}
+
+.cc-end.cut {
+  background: var(--surface-2);
+}
+
+/* Under the conversation: the plan, what is going on now, and the box. */
+.cc-dock {
+  padding: 8px 20px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.cc-dock-in {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+.cc-plan {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.cc-plan-fold > summary b {
+  color: var(--text);
+}
+
+.cc-plan-fold > summary .muted {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-plan-list {
+  max-height: 180px;
+  margin: 0;
+  padding: 2px 12px 8px 36px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+
+.cc-plan-list li {
+  padding: 1px 0;
+  color: var(--text-2);
+}
+
+.cc-plan-list li::marker {
+  color: var(--text-3);
+}
+
+.cc-plan-list li.done {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.cc-plan-list li.cc-now {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.cc-plan-list li.stopped {
+  color: var(--danger);
+}
+
+.cc-working {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.cc-working .muted {
+  font-size: 12px;
+}
+
+.cc-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.cc-composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.cc-composer textarea {
+  flex: 1;
+  min-height: 26px;
+  max-height: 180px;
+  padding: 3px 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  color: var(--text);
+  font: 14px/1.45 var(--font);
+}
+
+.cc-composer textarea:disabled {
+  cursor: not-allowed;
+}
+
+.cc-composer button {
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.cc-composer button .cc-icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.2;
+}
+
+.cc-composer button.cc-stop {
+  color: var(--danger);
+}
+
+.cc-said {
+  min-height: 0;
+  font-size: 12px;
+}
+
+.cc-said:empty {
+  display: none;
+}
+
+/* Beside the conversation: the files changed, edit by edit, or the pictures. */
+.cc-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.cc-pane-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cc-pane-tabs button.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cc-pane-close {
+  margin-left: auto;
+}
+
+.cc-pane-body {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px 16px;
+  overflow-y: auto;
+}
+
+.cc-pane-sum {
+  font-size: 13px;
+}
+
+.cc-pane-body > .muted {
+  margin: 2px 0 8px;
+}
+
+.cc-file > summary {
+  padding: 5px 6px;
+}
+
+.cc-file .cc-target {
+  flex: 1 1 auto;
+}
+
+.cc-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 4px 0 10px 6px;
+}
+
+button.cc-jump {
+  width: fit-content;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+/* A picture big. */
+dialog.cc-light {
+  width: min(1240px, 96vw);
+  max-height: 94vh;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+
+dialog.cc-light::backdrop {
+  background: rgba(0, 0, 0, 0.7);
+}
+
+.cc-light-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cc-light-caption {
+  flex: 1;
+  font-size: 13px;
+}
+
+dialog.cc-light img {
+  display: block;
+  width: 100%;
+  max-height: calc(94vh - 46px);
+  background: #000;
+  object-fit: contain;
+}
+
+@media (max-width: 1100px) {
+  .cc,
+  .cc.with-pane {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+
+  .cc-pane {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    width: min(440px, 92%);
+    box-shadow: -8px 0 24px rgba(16, 24, 40, 0.18);
+  }
+}
+
+/* A narrow screen: the list, or the session picked, with a way back. */
+@media (max-width: 760px) {
+  main:has(#ctb-section.active #ctb-models.active) {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .cc,
+  .cc.with-pane {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cc.open .cc-side,
+  .cc:not(.open) .cc-main {
+    display: none;
+  }
+
+  .cc-side {
+    border-right: 0;
+  }
+
+  .cc-back {
+    display: inline-flex;
+    align-self: flex-start;
+  }
+
+  .cc-head {
+    padding: 10px 12px;
+  }
+
+  .cc-head-main {
+    flex-basis: 0;
+  }
+
+  .cc-log {
+    padding: 14px 12px 20px;
+  }
+
+  .cc-dock {
+    padding: 8px 10px 10px;
+  }
+
+  .cc-why {
+    display: none;
+  }
+
+  .cc-detail,
+  .cc-pics,
+  .cc-prompt {
+    margin-left: 4px;
+  }
+
+  button.cc-pic {
+    width: calc(50% - 4px);
+  }
 }
 
 /* CTB's own tabs, under the page's: a row of their own over its parts. */

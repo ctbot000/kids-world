@@ -1,0 +1,2 @@
+/*! jsdiff 9.0.0 | BSD-3-Clause License | https://github.com/kpdecker/jsdiff */
+import e from"./base.js";function n(e){return"."==e||"!"==e||"?"==e}export const sentenceDiff=new class extends e{tokenize(e){var t;const s=[];let f=0;for(let i=0;i<e.length;i++){if(i==e.length-1){s.push(e.slice(f));break}if(n(e[i])&&e[i+1].match(/\s/)){for(s.push(e.slice(f,i+1)),i=f=i+1;null===(t=e[i+1])||void 0===t?void 0:t.match(/\s/);)i++;s.push(e.slice(f,i+1)),f=i+1}}return s}};export function diffSentences(e,n,t){return sentenceDiff.diff(e,n,t)}

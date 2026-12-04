@@ -120,3 +120,35 @@ const shot = await read('modern-screenshot', 'dist/index.mjs');
 const shotMin = await minify(shot, { module: true, compress: { passes: 2 }, mangle: true, format: { comments: false } });
 await writeFile(new URL('modern-screenshot.js', vendor), `/*! modern-screenshot ${shotVersion} | MIT License | https://github.com/qq15725/modern-screenshot */\n${shotMin.code}\n`);
 console.log(`vendored modern-screenshot@${shotVersion} -> public/vendor/modern-screenshot.js`);
+
+// The admin page's CTB sessions (server/admin/ctb-sessions.js): Markdown
+// as the workers' models and the issues write it (marked), made safe before
+// it is shown (DOMPurify), and edits shown as diffs (jsdiff, its modules
+// under diff/ as in its libesm/, every file they import).
+const markedVersion = await version('marked');
+const markedMin = await minify(await read('marked', 'lib/marked.esm.js'), { module: true, compress: { passes: 2 }, mangle: true, format: { comments: false } });
+await writeFile(new URL('marked.js', vendor), `/*! marked ${markedVersion} | MIT License | https://github.com/markedjs/marked */\n${markedMin.code}\n`);
+console.log(`vendored marked@${markedVersion} -> public/vendor/marked.js`);
+
+const purifyVersion = await version('dompurify');
+const purifyMin = await minify(await read('dompurify', 'dist/purify.es.mjs'), { module: true, compress: { passes: 2 }, mangle: true, format: { comments: false } });
+await writeFile(new URL('purify.js', vendor), `/*! DOMPurify ${purifyVersion} | (MPL-2.0 OR Apache-2.0) | https://github.com/cure53/DOMPurify */\n${purifyMin.code}\n`);
+console.log(`vendored dompurify@${purifyVersion} -> public/vendor/purify.js`);
+
+const diffVersion = await version('diff');
+const diffDir = new URL('diff/', vendor);
+await rm(diffDir, { recursive: true, force: true });
+const diffQueue = ['index.js'];
+const diffDone = new Set();
+while (diffQueue.length) {
+  const file = diffQueue.shift();
+  if (diffDone.has(file)) continue;
+  diffDone.add(file);
+  const source = await read('diff', `libesm/${file}`);
+  for (const [, spec] of source.matchAll(/(?:from|import)\s+['"](\.{1,2}\/[^'"]+)['"]/g)) diffQueue.push(new URL(spec, `file:///${file}`).pathname.slice(1));
+  const result = await minify(source, { module: true, compress: { passes: 2 }, mangle: true, format: { comments: false } });
+  const out = new URL(file, diffDir);
+  await mkdir(new URL('.', out), { recursive: true });
+  await writeFile(out, `/*! jsdiff ${diffVersion} | BSD-3-Clause License | https://github.com/kpdecker/jsdiff */\n${result.code}\n`);
+}
+console.log(`vendored diff@${diffVersion} -> public/vendor/diff/ (${diffDone.size} files)`);

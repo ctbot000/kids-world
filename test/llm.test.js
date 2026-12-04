@@ -105,6 +105,16 @@ test('a Z.ai model says whether it sees pictures, and acts as hard as it is told
   assert.equal(sent.at(-1).reasoning_effort, undefined, 'its own default (max) unless told');
 });
 
+test('a Z.ai answer awaited is given up when its signal aborts, as a CTB worker stopped from the admin page', async () => {
+  // Asked to act, it never answers; the probe for the endpoint it answers at once.
+  const fetch = (url, init = {}) => (JSON.parse(init.body ?? '{}').tools ? new Promise((done, fail) => init.signal.addEventListener('abort', () => fail(init.signal.reason))) : Response.json({ choices: [{ message: { content: 'hi' } }] }));
+  const zai = new Zai({ urls: ['https://z.test/v4'], model: 'glm-5.4', key: 'a key', fetch });
+  const stop = new AbortController();
+  const asked = zai.act([{ role: 'user', content: 'hi' }], [], null, { signal: stop.signal });
+  setTimeout(() => stop.abort(new Error('Stopped from the admin page.')), 50);
+  await assert.rejects(asked, /Stopped from the admin page/);
+});
+
 test('the Z.ai client chats on the endpoint its key works on, and remembers it', async () => {
   const asked = [];
   const fetch = async (url) => {

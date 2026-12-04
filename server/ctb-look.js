@@ -48,8 +48,8 @@ const delay = (ms) => new Promise((done) => setTimeout(done, ms));
 // A look at the game in the working copy root: spec as the look tool takes
 // it ({ script, island, monsters, clear, time, phone, player, friend }).
 // Resolves to { text, pictures: [{ name, url }] }: what came of it in words,
-// and the pictures as data: URLs, in the order taken.
-export async function look(root, spec, { node = process.execPath, timeout = LOOK_MS, env = process.env } = {}) {
+// and the pictures as data: URLs, in the order taken. signal stops it.
+export async function look(root, spec, { node = process.execPath, timeout = LOOK_MS, env = process.env, signal } = {}) {
   if (!CHROME) return { text: 'Error: there is no Chrome here to look with.', pictures: [] };
   const dir = await mkdtemp(join(tmpdir(), 'ctb-look-'));
   try {
@@ -59,8 +59,9 @@ export async function look(root, spec, { node = process.execPath, timeout = LOOK
     // Never as a test runner's child (NODE_TEST_CONTEXT), and drawn on the GPU (no CI).
     const { NODE_TEST_CONTEXT, CI, ...rest } = env;
     const out = await new Promise((done) => {
-      execFile(awake ? CAFFEINATE : node, awake ? ['-d', '-u', '-i', node, ...args] : args, { cwd: root, timeout, env: rest, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => done({ killed: Boolean(error?.killed), said: `${stdout}${stderr}` }));
+      execFile(awake ? CAFFEINATE : node, awake ? ['-d', '-u', '-i', node, ...args] : args, { cwd: root, timeout, env: rest, signal, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => done({ killed: Boolean(error?.killed), stopped: error?.name === 'AbortError', said: `${stdout}${stderr}` }));
     });
+    if (out.stopped) return { text: 'Stopped from the admin page before it finished.', pictures: [] };
     let result = null;
     try {
       result = JSON.parse(await readFile(join(dir, 'result.json'), 'utf8'));

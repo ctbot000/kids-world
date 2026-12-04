@@ -39,6 +39,10 @@ const HANDOFF = 'You are out of steps. What you have changed is kept, and the ne
 // older results in it are cut short.
 const TAKE_STOCK = 'You are out of steps for now, and get as many again to finish, with everything above kept. First take stock, to keep your bearings: what is done (files and what each change does), what is left to do, and anything to check or fix first (a test not yet run, an edit that may be wrong). Plain, short lines, at most 15, as your answer in words: call no tool.';
 const HANDOFF_MAX = 3000;
+// A message from the admin page while a worker works (Company.say): how it
+// is put to the model, before its next answer.
+export const MESSAGE_MAX = 4000;
+const heardFrom = (text) => `A message from the person who runs CTB, sent while you work:\n\n${text}\n\nAnswer what it asks in the words of your next answer, alongside its calls, and do what it says as part of this task.`;
 // The model's failures in a row (an empty answer now and then) a task survives.
 const FAILURES = 5;
 // How long to wait before asking again while the model is busy (overloaded,
@@ -162,6 +166,7 @@ export function systemPrompt({ name, company = 'CTB', project = 'kids-world', la
     'You are given one task, a GitHub issue. Do it by changing the code in your working copy with your tools, then call done. Each answer of yours is a step, and steps run out: put every call that does not wait on the result of another into one answer (three searches at once, or a search and two reads).',
     `Work in this order. Find where the change goes, and how the game already does something like it, to do it the same way: search before you read, several names at once (a pattern such as "spray|splash"), with after to see the lines below each match, then read only the parts you need. Make a plan with plan, a short line a step. Make the change as soon as you know where it goes (a small first version if need be, then build on it), run its tests, ${sees ? 'look at it with look as a player sees it, fix what fails or looks wrong,' : 'fix what fails,'} and call done. What you have read stays above: go back to it there rather than reading it again.`,
     'Rules: match the style, naming and comment density of the code around a change (comments in plain words saying what and why). Keep the change focused on the task, and leave alone what it does not ask to change. Never edit package-lock.json, public/vendor/ or public/keeper.json. A file you add only to try something out (a scratch test) is no part of the change: when you are done with it, write it empty, and it is left out; any file named with scratch or debug in test/ is left out too. Do not finish before the tests you ran pass.',
+    'Now and then a message comes between your steps from the person who runs CTB (it says so): answer it in the words of your next answer, alongside its calls, and do what it asks as part of the task.',
     'What reviews of earlier pull requests found missing most often, so check each one:',
     '- A player must get to it in play. Follow the path from the key or button (ui.js, main.js) through game.js and the message to room.js and the sims, and look for guards that already rule the case out (riding, say). A unit test that sets a state up by hand, or calls a room method directly, proves that method, not that a player gets there: test the way play goes, at its pace (a player’s moves reach the room about every 100 ms, out of step with its ticks).',
     '- Test from where players really stand, not only where your test put them: from as far off as play lets them (a tap reaches a block 24 blocks away, tools.js REACH) as well as right beside it, and on a touch screen, which has no right-click, so whatever a right-click does needs another way there.',
@@ -210,10 +215,10 @@ export async function inside(root, path) {
   return full;
 }
 
-function run(file, args, { cwd, timeout = 60000, env = process.env } = {}) {
+function run(file, args, { cwd, timeout = 60000, env = process.env, signal } = {}) {
   return new Promise((done) => {
-    execFile(file, args, { cwd, timeout, env, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
-      done({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, out: `${stdout}${stderr}`, killed: Boolean(error?.killed) });
+    execFile(file, args, { cwd, timeout, env, signal, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
+      done({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, out: `${stdout}${stderr}`, killed: Boolean(error?.killed), stopped: error?.name === 'AbortError' });
     });
   });
 }
@@ -241,11 +246,14 @@ const READ_HEAD = /^.* \(lines (\d+)-(\d+) of (\d+)[^)\n]*\)\n/;
 // arguments, id }, and the step), for the island and the admin page; onCall
 // of each answer from the model ({ step, ms, trace, error }) and onResult of
 // each result it is given (n, the call, the words), for the run log
-// (ctb-runs.js). Work kept from an earlier try: base, the commit the changes
-// are counted from (main as it was), changed, the files changed since, and
-// earlier, what that try said of it.
+// (ctb-runs.js), and onPictures of the pictures a call gives back (n, the
+// call, [{ name, url }]), whether or not the model sees them. Work kept
+// from an earlier try: base, the commit the changes are counted from (main
+// as it was), changed, the files changed since, and earlier, what that try
+// said of it. hear() takes a message from the admin page for the model, and
+// stop() stops the task at once, a model's answer or a test cut short.
 export class Agent {
-  constructor({ llm, root, name, task, layout = '', maxSteps = MAX_STEPS, onStep = () => {}, onUsage = () => {}, onCall = () => {}, onResult = () => {}, node = process.execPath, stopped = () => false, pause = null, base = 'HEAD', changed = [], earlier = '', date = today(), looker = lookAt, sees = null }) {
+  constructor({ llm, root, name, task, layout = '', maxSteps = MAX_STEPS, onStep = () => {}, onUsage = () => {}, onCall = () => {}, onResult = () => {}, onPictures = () => {}, node = process.execPath, stopped = () => false, pause = null, base = 'HEAD', changed = [], earlier = '', date = today(), looker = lookAt, sees = null }) {
     this.llm = llm;
     // A look at the game (ctb-look.js look, tests pass their own), and
     // whether the model sees the pictures it takes.
@@ -265,9 +273,14 @@ export class Agent {
     this.onUsage = onUsage;
     this.onCall = onCall;
     this.onResult = onResult;
+    this.onPictures = onPictures;
     this.base = base;
     this.node = node;
-    this.stopped = stopped;
+    // Stopped from the admin page (stop), or with the server.
+    this.halt = new AbortController();
+    this.stopped = () => stopped() || this.halt.signal.aborted;
+    // Messages from the admin page not yet given to the model.
+    this.inbox = [];
     // How a wait is spent (tests pass their own): in short sleeps, cut off
     // when the server stops.
     this.pause =
@@ -321,7 +334,7 @@ export class Agent {
     const t0 = Date.now();
     let error = null;
     try {
-      return await this.llm.act(this.sent(), TOOL_DEFS, trace, LLM_OPTS);
+      return await this.llm.act(this.sent(), TOOL_DEFS, trace, { ...LLM_OPTS, signal: this.halt.signal });
     } catch (e) {
       error = e;
       throw e;
@@ -343,9 +356,9 @@ export class Agent {
     let at = null;
     for (const e of steps) {
       const step = e.step && typeof e.step === 'object' ? e.step : {};
-      // The steps given after the unit tests failed, or to carry on with:
-      // given again as they were.
-      if (step.tool === 'gate' || step.tool === 'carry') {
+      // The steps given after the unit tests failed, or to carry on with,
+      // and messages from the admin page: given again as they were.
+      if (step.tool === 'gate' || step.tool === 'carry' || step.tool === 'message') {
         this.messages.push({ role: 'user', content: e.result, result: true });
         if (Number.isInteger(step.until)) [this.from, this.maxSteps] = [this.steps, step.until];
         answer = null;
@@ -479,11 +492,31 @@ export class Agent {
     return this.extend(steps, 'carry', `You get ${steps} more steps to finish, with everything above.${note ? ` Where you are, as you said just now:\n\n${note}\n\nCarry on from there.` : ' Carry on from where you are.'}`);
   }
 
+  // A message from the admin page, for the model before its next answer.
+  hear(text) {
+    const words = String(text ?? '').trim().slice(0, MESSAGE_MAX);
+    if (words) this.inbox.push(words);
+    return this.inbox.length;
+  }
+
+  // Stopped from the admin page: its answer awaited, or a test or a look
+  // going on, cut short, and no step after.
+  stop() {
+    this.halt.abort(new Error('Stopped from the admin page.'));
+  }
+
   async run() {
     let failures = 0;
     let waits = 0;
     while (this.steps < this.maxSteps) {
+      if (this.halt.signal.aborted) return { ok: false, why: 'stopped from the admin page', halted: true, steps: this.steps };
       if (this.stopped()) return { ok: false, why: 'stopped', steps: this.steps };
+      // Messages sent while it worked: read before its next answer, as a
+      // person reads one between steps.
+      if (this.inbox.length) {
+        const text = this.inbox.splice(0).join('\n\n');
+        this.tell({ tool: 'message', text }, heardFrom(text));
+      }
       let answer;
       try {
         answer = await this.next();
@@ -562,6 +595,7 @@ export class Agent {
         }
         // A result with pictures (a look, or a picture read): its words here, and the pictures after.
         if (result && typeof result === 'object') {
+          if (result.pictures?.length) this.onPictures(this.steps, step, result.pictures);
           const got = this.sees ? (result.pictures ?? []) : [];
           pictures.push(...got);
           if (step.tool === 'look' && got.length) this.unseen.clear();
@@ -634,7 +668,7 @@ export class Agent {
         return this.test(step.path, { name: step.name, touch: step.touch === true });
       case 'look':
         if (!String(step.script ?? '').trim()) return 'Error: look needs script, what to do in the player’s page (shot(name) takes a picture).';
-        return this.looker(this.root, { script: String(step.script), island: step.island, monsters: step.monsters === true, clear: step.clear !== false, time: step.time, phone: step.phone === true, player: step.player, friend: step.friend });
+        return this.looker(this.root, { script: String(step.script), island: step.island, monsters: step.monsters === true, clear: step.clear !== false, time: step.time, phone: step.phone === true, player: step.player, friend: step.friend }, { signal: this.halt.signal });
       case 'diff':
         return this.diff();
     }
@@ -804,7 +838,8 @@ export class Agent {
     // The end-to-end pages drawn on the GPU (not CI's software rendering), kept awake.
     const { CI, ...env } = { ...testEnv(), ...(e2e && touch ? { E2E_NO_MOUSE: '1' } : {}) };
     const awake = e2e && process.platform === 'darwin' && existsSync(CAFFEINATE);
-    const { code, out, killed } = await run(awake ? CAFFEINATE : this.node, awake ? ['-d', '-u', '-i', this.node, ...args] : args, { cwd: this.root, timeout: e2e ? E2E_MS : TEST_MS, env: e2e ? env : { ...env, CI } });
+    const { code, out, killed, stopped } = await run(awake ? CAFFEINATE : this.node, awake ? ['-d', '-u', '-i', this.node, ...args] : args, { cwd: this.root, timeout: e2e ? E2E_MS : TEST_MS, env: e2e ? env : { ...env, CI }, signal: this.halt.signal });
+    if (stopped) return 'Stopped from the admin page before it finished.';
     // How the runner counts them: ℹ in its spec report, # in TAP.
     const none = named && /^(ℹ|#) tests 0$/m.test(out);
     return `${killed ? 'Timed out. ' : ''}${none ? `No test has “${named}” in its title, so none ran. ` : ''}${code === 0 && !none ? 'PASSED' : 'FAILED'} (exit ${code})\n${tail(out, RESULT_MAX - 200)}`;

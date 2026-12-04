@@ -4,8 +4,9 @@
 // devices. Set CHROME_PATH if Chrome is not installed in a standard place;
 // without Chrome these tests are skipped.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +42,8 @@ import { shareTheIsle } from '../server/adventure.js';
 import { createIdentity, KeepError, Keeper, KeeperStore, publicConfig, signalOptions } from '../server/keeper.js';
 import { look } from '../server/ctb-look.js';
 import { Office } from '../server/ctb-office.js';
-import { Company, defaultSettings } from '../server/ctb.js';
+import { Company, CtbControl, defaultSettings } from '../server/ctb.js';
+import { LABELS } from '../server/ctb-github.js';
 import { friendWho } from '../server/personality.js';
 import { createGameServer } from '../server/server.js';
 import { TestRuns } from '../server/test-runs.js';
@@ -5579,6 +5581,160 @@ test('a CTB worker’s look plays its copy of the game in Chrome: its script on 
   const none = await look(root, { script: 'await shot("x");', island: 'nowhere' });
   assert.match(none.text, /It went wrong: there is no island nowhere: give one of flat \(Flat Land\)|It went wrong: there is no island nowhere: give one of .*flat \(Flat Land\)/);
   assert.deepEqual(none.pictures, []);
+});
+
+test('the admin page shows the CTB workers’ sessions as Claude’s app does: the list, the task and each step, edits as diffs, a look’s pictures, the plan, and a message and Stop for one going on, on a phone too', { skip }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kids-world-e2e-'));
+  // A toy project, pushed to a bare origin, for two workers.
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const origin = join(dir, 'origin.git');
+  const repo = join(dir, 'repo');
+  git(dir, 'init', '--quiet', '--bare', '-b', 'main', origin);
+  git(dir, 'init', '--quiet', '-b', 'main', repo);
+  git(repo, 'config', 'user.email', 'ctb@example.com');
+  git(repo, 'config', 'user.name', 'Repo');
+  await mkdir(join(repo, 'test'));
+  await writeFile(join(repo, 'README.md'), '# Toy\n');
+  await writeFile(join(repo, 'spray.js'), '// The water spray.\nexport const SPRAY_REACH = 4;\n');
+  await writeFile(join(repo, 'pets.js'), '// Pets.\nexport const PETS = 2;\n');
+  await writeFile(join(repo, 'test/spray.test.js'), "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { SPRAY_REACH } from '../spray.js';\ntest('it reaches', () => assert.ok(SPRAY_REACH > 0));\n");
+  git(repo, 'add', '.');
+  git(repo, 'commit', '--quiet', '-m', 'start');
+  git(repo, 'remote', 'add', 'origin', origin);
+  git(repo, 'push', '--quiet', 'origin', 'main');
+  const issues = [
+    { number: 7, title: 'Make the spray reach 6 blocks', body: 'It stops at **4 blocks**.', labels: [LABELS.task], author: 'ctbot000', open: true, url: 'https://github.com/ctbot000/toy/issues/7' },
+    { number: 8, title: 'Give pets a name tag', body: 'A tag over each pet.', labels: [LABELS.task], author: 'ctbot000', open: true, url: 'https://github.com/ctbot000/toy/issues/8' },
+  ];
+  const github = {
+    repo: 'ctbot000/toy',
+    problem: async () => '',
+    tasks: async () => issues.filter((i) => i.open && i.labels.includes(LABELS.task)),
+    proposals: async () => [],
+    label: async (n, { add = [], remove = [] }) => {
+      const i = issues.find((x) => x.number === n);
+      i.labels = [...new Set([...i.labels.filter((l) => !remove.includes(l)), ...add])];
+    },
+    comment: async () => {},
+    close: async () => {},
+    pullRequest: async () => 'https://github.com/ctbot000/toy/pull/501',
+    pulls: async () => [],
+  };
+  // A look gives back a real picture; #7 is worked through to a pull
+  // request, and #8 waits for a message, answers it, then thinks until stopped.
+  const icon = `data:image/png;base64,${(await readFile(new URL('../public/apple-touch-icon.png', import.meta.url))).toString('base64')}`;
+  const looker = async (root, spec) => ({ text: 'Looked in 9 s: a new Flat Land.', pictures: [...String(spec.script).matchAll(/shot\('(\w+)'\)/g)].map((m) => ({ name: m[1], url: icon })) });
+  let ctb = null;
+  const SCRIPT = {
+    7: [
+      { calls: [{ tool: 'search', thought: 'Where it reaches', query: 'SPRAY_REACH' }, { tool: 'read', thought: 'The spray', path: 'spray.js' }] },
+      { calls: [{ tool: 'read', thought: 'Its test', path: 'test/spray.test.js' }] },
+      { content: 'It stops at **4**: I’ll make it 6.', calls: [{ tool: 'plan', thought: 'The plan', steps: ['Raise the reach', 'Look at it'], now: 1 }, { tool: 'edit', thought: 'Reach 6 blocks', path: 'spray.js', old: 'SPRAY_REACH = 4', new: 'SPRAY_REACH = 6' }] },
+      { calls: [{ tool: 'test', thought: 'Still passing', path: 'test/spray.test.js' }] },
+      { calls: [{ tool: 'look', thought: 'A friend splashed', script: "shot('near'); shot('far');" }, { tool: 'plan', thought: 'Looked', now: 2 }] },
+      { calls: [{ tool: 'done', thought: 'Finished', title: 'Make the spray reach 6 blocks', summary: '- `spray.js`: the reach is **6**.' }] },
+    ],
+    8: [{ calls: [{ tool: 'read', thought: 'The pets', path: 'pets.js' }] }, 'wait', { content: 'Thanks: I will add a tag test too.', calls: [{ tool: 'read', thought: 'Again', path: 'pets.js' }] }],
+  };
+  const llm = {
+    name: 'Z.ai',
+    model: 'glm-5.4',
+    problem: async () => '',
+    models: async () => ['glm-5.4'],
+    sees: () => true,
+    chat: () => new Promise(() => {}),
+    act: async (messages, tools, trace, opts) => {
+      const n = Number(/issue #(\d+)/.exec(messages[1].content)[1]);
+      const k = messages.filter((m) => m.role === 'assistant').length;
+      let answer = SCRIPT[n][k];
+      if (answer === 'wait') {
+        const w = ctb.company.workers.find((x) => x.issue?.number === n);
+        while (!w.agent?.inbox.length && !opts.signal.aborted) await delay(100);
+        answer = { calls: [{ tool: 'diff', thought: 'So far' }] };
+      }
+      // Past its script: thinking until stopped.
+      if (!answer) await new Promise((done, fail) => opts.signal.addEventListener('abort', () => fail(opts.signal.reason)));
+      const calls = answer.calls.map(({ tool, ...args }, j) => ({ id: `call_${n}_${k}_${j}`, name: tool, args }));
+      Object.assign(trace, { model: 'glm-5.4', raw: JSON.stringify({ content: answer.content ?? '', tool_calls: [] }), reasoning: `Thinking about #${n}.`, finish: 'tool_calls', zai: { promptTokens: 1000, tokens: 50, cachedTokens: 800, reasoningTokens: 10 } });
+      return { content: answer.content ?? '', reasoning: `Thinking about #${n}.`, calls };
+    },
+  };
+  const store = await new KeeperStore(dir).open();
+  await writeFile(join(dir, 'ctb.json'), JSON.stringify({ on: true, workers: 2, propose: false }));
+  ctb = new CtbControl({ dir, repoDir: repo, llm, github, env: {}, looker, log: () => {} });
+  await ctb.start();
+  const games = createGameServer({ log: () => {}, admin: adminHandler({ store, ctb }) });
+  await new Promise((done) => games.listen(0, '127.0.0.1', done));
+  const admin = `http://127.0.0.1:${games.address().port}/admin/`;
+  const context = await browser.createBrowserContext();
+  try {
+    const runOf = async (n) => (await ctb.status()).runs.find((r) => r.issue?.number === n);
+    for (const end = Date.now() + 60000 * SLOW; !((await runOf(7))?.endedAt && (await runOf(8))?.steps >= 1); await delay(100)) assert.ok(Date.now() < end, 'Ada done and Ben at work');
+    const ada = (await runOf(7)).id;
+    const ben = (await runOf(8)).id;
+    const page = await context.newPage();
+    page.on('pageerror', (error) => pageErrors.push(`admin: ${error.message}`));
+    page.on('dialog', (d) => d.accept());
+    await page.setViewport({ width: 1280, height: 800 });
+    await page.goto(`${admin}#ctb/runs/${ada}`);
+    await until(page, () => document.querySelector('.cc-end.ok') && [...document.querySelectorAll('.cc-pic img')].every((i) => i.complete && i.naturalWidth > 0));
+    // The list: both sessions, one done and one going on.
+    assert.deepEqual(await page.$$eval('.cc-item', (els) => els.map((el) => [el.dataset.id, el.querySelector('.cc-dot').className])), [[ben, 'cc-dot run'], [ada, 'cc-dot ok']]);
+    assert.equal(await page.$eval('.cc-head .cc-pill', (el) => el.textContent), 'Done');
+    // The task as the first message, in markdown; the looking about in one line.
+    assert.equal(await page.$eval('.cc-user strong', (el) => el.textContent), '4 blocks');
+    assert.equal(await page.$eval('.cc-group .cc-verb', (el) => el.textContent), 'Read 2 files, searched 1 pattern');
+    // An edit opens to its diff; the test passed; a look's pictures in line, and big on a click.
+    const rows = await page.$$eval('.cc-tool', (els) => els.map((el) => `${el.querySelector('.cc-verb')?.textContent} ${el.querySelector('.cc-meta')?.textContent ?? ''}`));
+    for (const row of ['Edit +1−1', 'Test ✓ 1 passed', 'Look 2 pictures']) assert.ok(rows.some((r) => r.replace(/\s+/g, '') === row.replace(/\s+/g, '')), `${row} in ${rows}`);
+    await page.$$eval('.cc-tool', (els) => els.find((el) => el.querySelector('.cc-verb').textContent === 'Edit').querySelector('summary').click());
+    await until(page, () => document.querySelector('.cc-line.add'));
+    assert.deepEqual(await page.$$eval('.cc-line.add, .cc-line.del', (els) => els.map((el) => [el.className, el.textContent.includes('SPRAY_REACH')])), [['cc-line del', true], ['cc-line add', true]]);
+    assert.deepEqual(await page.$$eval('.cc-pic', (els) => els.map((el) => el.textContent)), ['near', 'far']);
+    await page.click('.cc-pic');
+    await until(page, () => document.querySelector('dialog.cc-light[open] img')?.naturalWidth > 0);
+    await page.keyboard.press('Escape');
+    await until(page, () => !document.querySelector('dialog.cc-light[open]'));
+    // Its summary, the pull request, the plan done, and the files changed beside it.
+    assert.equal(await page.$eval('.cc-final strong', (el) => el.textContent), '6');
+    assert.equal(await page.$eval('.cc-end.ok a', (el) => el.href), 'https://github.com/ctbot000/toy/pull/501');
+    assert.match(await page.$eval('.cc-plan summary', (el) => el.textContent), /all 2 steps/);
+    await page.$$eval('.cc-head-actions button', (els) => els.find((el) => el.textContent.startsWith('Changes')).click());
+    await until(page, () => document.querySelector('.cc-pane:not([hidden]) .cc-file'));
+    assert.match(await page.$eval('.cc-pane .cc-file', (el) => el.textContent), /spray\.js\s*\+1\s*−1/);
+
+    // The one going on: a message waits for the worker's next answer, is read
+    // and answered; then it is stopped, and says so.
+    await page.goto(`${admin}#ctb/runs/${ben}`);
+    await until(page, () => !document.querySelector('.cc-working').hidden && document.querySelector('.cc-head .cc-pill').textContent.includes('Working'));
+    await page.type('.cc-composer textarea', 'Add a test for the tag too.');
+    await page.keyboard.press('Enter');
+    await until(page, () => document.querySelector('.cc-user.queued')?.textContent.includes('Add a test for the tag too.'));
+    assert.equal(await page.$eval('.cc-composer textarea', (el) => el.value), '');
+    await until(page, () => !document.querySelector('.cc-user.queued') && document.querySelector('.cc-user.mine') && document.querySelector('.cc-log').textContent.includes('I will add a tag test too'));
+    await page.click('.cc-stop');
+    await until(page, () => document.querySelector('.cc-end.cut')?.textContent.includes('Stopped from the admin page.'));
+    assert.equal(await page.$eval('.cc-head .cc-pill', (el) => el.textContent), 'Stopped');
+    assert.equal(await page.$eval('.cc-composer', (el) => el.checkVisibility()), false, 'nothing more to say to it');
+    await page.close();
+
+    // A phone: the list first, then a session, and back.
+    const phone = await context.newPage();
+    phone.on('pageerror', (error) => pageErrors.push(`admin: ${error.message}`));
+    await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+    await phone.goto(`${admin}#ctb/runs`);
+    await until(phone, () => document.querySelector('.cc-item')?.checkVisibility());
+    assert.equal(await phone.$eval('.cc-main', (el) => el.checkVisibility()), false);
+    await phone.tap(`.cc-item[data-id="${ada}"]`);
+    await until(phone, () => document.querySelector('.cc-end.ok')?.checkVisibility() && !document.querySelector('.cc-side').checkVisibility());
+    await phone.tap('.cc-back');
+    await until(phone, () => document.querySelector('.cc-side').checkVisibility() && !document.querySelector('.cc-main').checkVisibility());
+  } finally {
+    await context.close();
+    await ctb.stop();
+    await games.shutdown();
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
 });
 
 test('the ?ctb link opens the CTB island without a login peer to peer too, as on GitHub Pages, through the keeper’s list', { skip }, async () => {

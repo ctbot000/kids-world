@@ -1,0 +1,2 @@
+/*! jsdiff 9.0.0 | BSD-3-Clause License | https://github.com/kpdecker/jsdiff */
+export function convertChangesToXML(n){const t=[];for(let r=0;r<n.length;r++){const o=n[r];o.added?t.push("<ins>"):o.removed&&t.push("<del>"),t.push(e(o.value)),o.added?t.push("</ins>"):o.removed&&t.push("</del>")}return t.join("")}function e(e){let n=e;return n=n.replace(/&/g,"&amp;"),n=n.replace(/</g,"&lt;"),n=n.replace(/>/g,"&gt;"),n=n.replace(/"/g,"&quot;"),n}

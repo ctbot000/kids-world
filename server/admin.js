@@ -43,6 +43,7 @@ const PAGES = {
   '/admin/admin.css': 'admin.css',
   '/admin/tv.js': 'tv.js',
   '/admin/ctb.js': 'ctb.js',
+  '/admin/ctb-sessions.js': 'ctb-sessions.js',
   '/admin/tabs.js': 'tabs.js',
   '/admin/islands.js': 'islands.js',
   '/admin/isle.js': 'isle.js',
@@ -144,15 +145,33 @@ async function friendApiFor(friend, req, res, rest) {
 // { title, body } for a new task (a GitHub issue), POST /proposals/<n>/approve
 // or /reject, POST /propose for a worker to propose a task now, and POST
 // /check to look at GitHub and the model again. GET /runs/<id> is one of
-// the workers' run logs (ctb-runs.js) whole, and /runs/<id>.txt the same as
-// a plain-text transcript, to download.
+// the workers' run logs (ctb-runs.js), whole or (?from=n) its events from
+// the n-th on, with how it goes now while a worker is on it; /runs/<id>.txt
+// the same as a plain-text transcript, to download; and
+// /runs/<id>/pictures/<file> a picture kept with it. POST /runs/<id>/message
+// { text } sends the worker on that task a word, and /runs/<id>/stop stops it.
 async function ctbApiFor(ctb, req, res, rest) {
   if (!ctb) return json(res, 404, { error: 'CTB does not run here.' });
   try {
+    const picture = /^\/runs\/([\w-]+)\/pictures\/(p\d+\.(?:jpg|png))$/.exec(rest);
+    if (picture) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+      const file = await ctb.picture(picture[1], picture[2]);
+      // Never changed once saved.
+      return file ? sendFile(req, res, file, { 'Cache-Control': 'private, max-age=31536000, immutable' }) : json(res, 404, { error: 'No such picture.' });
+    }
+    const act = /^\/runs\/([\w-]+)\/(message|stop)$/.exec(rest);
+    if (act) {
+      if (req.method !== 'POST') return res.writeHead(405, { Allow: 'POST' }).end();
+      if (act[2] === 'stop') return json(res, 200, { live: ctb.halt(act[1]) });
+      const body = await readJson(req, 64 * 1024);
+      return json(res, 200, { live: ctb.say(act[1], body?.text) });
+    }
     if (rest.startsWith('/runs/')) {
       if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
       const run = /^\/runs\/([\w-]+?)(\.txt)?$/.exec(rest);
-      const found = run && (await ctb.run(run[1], { text: Boolean(run[2]) }));
+      const from = Math.max(0, Number.parseInt(new URL(req.url, 'http://localhost').searchParams.get('from') ?? '0', 10) || 0);
+      const found = run && (await ctb.run(run[1], { text: Boolean(run[2]), from }));
       if (!found) return json(res, 404, { error: 'No such run.' });
       if (!run[2]) return json(res, 200, found);
       return res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="ctb-run-${run[1]}.txt"` }).end(found);

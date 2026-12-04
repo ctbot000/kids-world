@@ -22,7 +22,7 @@ import { adminHandler } from '../server/admin.js';
 import { Agent, inside, layoutOf, TOOLS } from '../server/ctb-agent.js';
 import { LABELS, repoOf } from '../server/ctb-github.js';
 import { deskSpots, GROUNDS, GUIDE, ISLAND_NAME, Office, OFFICE_VERSION, officeCells, workerName } from '../server/ctb-office.js';
-import { RUNS_DIR, Runs, transcript } from '../server/ctb-runs.js';
+import { PICTURES_KEPT, RUNS_DIR, Runs, transcript } from '../server/ctb-runs.js';
 import { changeSettings, Company, CtbControl, defaultSettings, islandWho, proposalBody, pullBody, scoreFrom, strayFile } from '../server/ctb.js';
 import { KeeperStore } from '../server/keeper.js';
 import { createGameServer } from '../server/server.js';
@@ -801,6 +801,197 @@ test('run logs: written as they go, read back after a restart, the newest kept, 
   await runs.start({ kind: 'proposal', k: 2, worker: 'Cleo 💼', model: 'glm', messages: [] });
   assert.equal(runs.list().length, 2);
   assert.equal(await runs.read(a.summary.id), null);
+});
+
+test('run logs keep the pictures a step gave back as files beside the log, up to a limit, named in it, and gone with it', async () => {
+  const dir = await tempDir();
+  const runs = new Runs({ dir, kept: 1 });
+  const run = await runs.start({ kind: 'task', k: 0, worker: 'Ada 💼', model: 'glm', issue: { number: 4, title: 'Fix it', url: 'u' }, messages: [] });
+  const { id } = run.summary;
+  const jpeg = Buffer.from('ffd8ffe000104a464946', 'hex');
+  const png = Buffer.from('89504e470d0a1a0a', 'hex');
+  const url = (type, data) => `data:image/${type};base64,${data.toString('base64')}`;
+  await run.pictures(3, { tool: 'look', id: 'call_3_0', script: 'shot("near")' }, [
+    { name: 'near', url: url('jpeg', jpeg) },
+    { name: 'far', url: url('png', png) },
+    // Not a picture it keeps: named only.
+    { name: 'odd', url: 'https://example.com/odd.jpg' },
+  ]);
+  const { at, ...event } = run.events.at(-1);
+  assert.deepEqual(event, { type: 'pictures', n: 3, id: 'call_3_0', tool: 'look', pictures: [{ name: 'near', file: 'p1.jpg', bytes: jpeg.length }, { name: 'far', file: 'p2.png', bytes: png.length }, { name: 'odd', file: null, bytes: 0 }] });
+  assert.equal(run.summary.pictures, 2);
+  assert.deepEqual(await readFile(await runs.picture(id, 'p1.jpg')), jpeg);
+  assert.deepEqual(await readFile(await runs.picture(id, 'p2.png')), png);
+  for (const [run, file] of [[id, 'p3.jpg'], [id, '../x.jpg'], [id, 'p1.gif'], ['../ctb', 'p1.jpg']]) assert.equal(await runs.picture(run, file), null, `${run}/${file}`);
+  assert.match(transcript(await runs.read(id)), /\n===== step 3: pictures from look =====\n1\. near: p1\.jpg, 0 KB\n2\. far: p2\.png, 0 KB\n3\. odd: not kept\n/);
+
+  // Past the limit, a run's pictures are only named.
+  await run.pictures(4, { tool: 'read', id: 'call_4_0' }, Array.from({ length: PICTURES_KEPT }, (_, k) => ({ name: `s${k}`, url: url('jpeg', jpeg) })));
+  const named = run.events.at(-1).pictures;
+  assert.equal(named.filter((p) => p.file).length, PICTURES_KEPT - 2);
+  assert.deepEqual(named.slice(-3).map((p) => p.file), [`p${PICTURES_KEPT}.jpg`, null, null]);
+  assert.equal(run.summary.pictures, PICTURES_KEPT);
+
+  // After a restart, from the log; and gone, folder and all, with the run.
+  await run.end({ ok: true });
+  const again = await new Runs({ dir, kept: 1 }).load();
+  assert.equal((await again.read(id)).summary.pictures, PICTURES_KEPT);
+  assert.ok(await again.picture(id, `p${PICTURES_KEPT}.jpg`));
+  await again.start({ kind: 'idea', k: 1, worker: 'Ben 💼', model: 'glm', messages: [] });
+  assert.equal(await again.read(id), null);
+  assert.equal(await stat(join(dir, RUNS_DIR, id)).catch(() => null), null, 'its pictures too');
+});
+
+test('the agent reads a message from the admin page before its next answer, has it again on a resume, hands on pictures it cannot see, and stops at once', async () => {
+  const { repo } = await project();
+  const task = { number: 7, title: 'add subtracts', body: 'Fix it.' };
+  const told = [];
+  const handed = [];
+  const looker = async () => ({ text: 'Looked in 9 s.', pictures: [{ name: 'near', url: 'data:image/jpeg;base64,/9j/' }] });
+  let agent;
+  const llm = scripted((messages) => {
+    const answered = messages.filter((m) => m.role === 'assistant').length;
+    if (answered === 0) {
+      // Sent while it thinks over its first answer.
+      assert.equal(agent.hear('  Please add a test too.  '), 1);
+      assert.equal(agent.hear(' \n '), 1, 'nothing to send');
+      agent.hear('And keep it short.');
+      return { thought: 'see it', tool: 'look', script: 'shot("near")' };
+    }
+    if (answered === 1) return { thought: 'answer it', tool: 'read', path: 'add.js' };
+    return null;
+  });
+  agent = new Agent({ llm, root: repo, name: 'Ada', task, looker, sees: false, onResult: (n, step, result) => told.push({ type: 'step', n, step, result }), onPictures: (n, step, pictures) => handed.push({ n, tool: step.tool, names: pictures.map((p) => p.name) }) });
+  assert.equal((await agent.run()).why, 'nothing left to try');
+  assert.match(llm.sent[0].messages[0].content, /Now and then a message comes between your steps from the person who runs CTB/);
+  // Its pictures go on to the run log, though the model is not shown them.
+  assert.deepEqual(handed, [{ n: 1, tool: 'look', names: ['near'] }]);
+  const second = llm.sent[1].messages;
+  assert.match(second.at(-2).content, /^Result of look:\nLooked in 9 s\.\n\(Your model cannot see pictures/);
+  const heard = 'A message from the person who runs CTB, sent while you work:\n\nPlease add a test too.\n\nAnd keep it short.\n\nAnswer what it asks in the words of your next answer, alongside its calls, and do what it says as part of this task.';
+  assert.deepEqual(second.at(-1), { role: 'user', content: heard });
+  assert.deepEqual(agent.inbox, []);
+  assert.deepEqual(told.find((e) => e.step.tool === 'message').step, { tool: 'message', text: 'Please add a test too.\n\nAnd keep it short.' });
+  // After a restart, given back where it came.
+  const again = new Agent({ llm: scripted([]), root: repo, name: 'Ada', task, sees: false });
+  again.resume(told);
+  assert.deepEqual(again.sent().slice(2, 6).map((m) => m.role), ['assistant', 'tool', 'user', 'assistant']);
+  assert.equal(again.sent()[4].content, heard);
+
+  // Stopped while the model thinks: the answer awaited is cut short, and no step comes after.
+  let signal = null;
+  const thinking = new Agent({ llm: { model: 'stand-in', act: (messages, tools, trace, opts) => new Promise((done, fail) => ((signal = opts.signal), signal.addEventListener('abort', () => fail(signal.reason)))) }, root: repo, name: 'Ada', task });
+  const going = thinking.run();
+  await eventually(() => signal);
+  thinking.stop();
+  assert.deepEqual(await going, { ok: false, why: 'stopped from the admin page', halted: true, steps: 0 });
+  assert.equal(signal.aborted, true);
+
+  // Stopped while its tests run: they are cut short too.
+  await writeFile(join(repo, 'test/slow.test.js'), "import { test } from 'node:test';\ntest('slow', () => new Promise((done) => setTimeout(done, 20000)));\n");
+  const results = [];
+  const testing = new Agent({ llm: scripted(() => (setTimeout(() => testing.stop(), 1500), { thought: 'test it', tool: 'test', path: 'test/slow.test.js' })), root: repo, name: 'Ada', task, onResult: (n, step, result) => results.push(result) });
+  const t0 = Date.now();
+  assert.equal((await testing.run()).halted, true);
+  assert.ok(Date.now() - t0 < 12000, `stopped after ${Date.now() - t0} ms`);
+  assert.match(results[0], /^Result of test:\nStopped from the admin page before it finished\./);
+});
+
+test('the admin page follows a task as it goes, from where it last read, sends its worker a message, shows its pictures, and stops it', async () => {
+  const { dir, origin, repo } = await project();
+  const store = await new KeeperStore(join(dir, 'keep')).open();
+  await mkdir(store.dir, { recursive: true });
+  await writeFile(join(store.dir, 'ctb.json'), JSON.stringify({ on: true, workers: 1, propose: false }));
+  const github = hub([issue(7, 'add subtracts', 'Fix it.')]);
+  const jpeg = Buffer.from('ffd8ffe000104a464946', 'hex');
+  const looker = async () => ({ text: 'Looked in 9 s.', pictures: [{ name: 'near', url: `data:image/jpeg;base64,${jpeg.toString('base64')}` }] });
+  // The model looks and makes the change, then thinks until let go; then
+  // it reads the message and thinks for good, until stopped.
+  const until = (signal, done = new Promise(() => {})) => new Promise((ok, fail) => (signal.addEventListener('abort', () => fail(signal.reason)), done.then(ok)));
+  let letGo;
+  const goes = new Promise((done) => (letGo = done));
+  let waiting = 0;
+  let heard = null;
+  const llm = {
+    ...scripted([]),
+    sees: () => true,
+    chat: () => new Promise(() => {}),
+    act: async (messages, tools, trace, opts) => {
+      const answered = messages.filter((m) => m.role === 'assistant').length;
+      if (answered === 0) return answerOf({ thought: 'see it', tool: 'look', script: 'shot("near")' }, 1);
+      if (answered === 1) return answerOf({ thought: 'fix it', tool: 'edit', path: 'add.js', old: 'a - b', new: 'a + b' }, 2);
+      waiting = answered;
+      if (answered === 2) return until(opts.signal, goes.then(() => answerOf({ thought: 'again', tool: 'read', path: 'add.js' }, 3)));
+      heard = messages.at(-1);
+      return until(opts.signal);
+    },
+  };
+  const ctb = new CtbControl({ dir: store.dir, repoDir: repo, llm, github, env: {}, looker, log: () => {} });
+  await ctb.start();
+  after(() => ctb.stop());
+  const web = createGameServer({ log: () => {}, admin: adminHandler({ store, ctb }) });
+  after(() => web.close());
+  await new Promise((done) => web.listen(0, '127.0.0.1', done));
+  const base = `http://127.0.0.1:${web.address().port}/admin/api/ctb/runs`;
+  const get = async (path) => (await fetch(`${base}${path}`)).json();
+  const post = (path, body) => fetch(`${base}${path}`, { method: 'POST', headers: { 'X-Kids-World-Admin': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+
+  await eventually(() => waiting === 2);
+  const { id } = (await ctb.status()).runs.find((r) => r.kind === 'task');
+  // The run whole, with how it goes now; then only what came after a point.
+  const whole = await get(`/${id}`);
+  assert.equal(whole.from, 0);
+  assert.equal(whole.summary.steps, 2);
+  assert.match(whole.live.doing, /#7/);
+  assert.deepEqual({ ...whole.live, doing: '' }, { doing: '', step: 2, of: 100, queued: [], stopping: false });
+  const later = await get(`/${id}?from=3`);
+  assert.equal(later.from, 3);
+  assert.deepEqual(later.events, whole.events.slice(3));
+  assert.deepEqual((await get(`/${id}?from=-5`)).events, whole.events, 'from the start');
+
+  // The look's picture, kept and served.
+  assert.deepEqual(whole.events.find((e) => e.type === 'pictures').pictures, [{ name: 'near', file: 'p1.jpg', bytes: jpeg.length }]);
+  const picture = await fetch(`${base}/${id}/pictures/p1.jpg`);
+  assert.equal(picture.status, 200);
+  assert.equal(picture.headers.get('content-type'), 'image/jpeg');
+  assert.match(picture.headers.get('cache-control'), /immutable/);
+  assert.deepEqual(Buffer.from(await picture.arrayBuffer()), jpeg);
+  for (const bad of ['p2.jpg', 'p1.gif', '..%2Fctb.json']) assert.equal((await fetch(`${base}/${id}/pictures/${bad}`)).status, 404, bad);
+
+  // A message: checked, waiting, then given to the model before its next answer.
+  assert.equal((await post(`/${id}/message`, { text: '  ' })).status, 400);
+  assert.equal((await post(`/${id}/message`, { text: 'x'.repeat(4001) })).status, 400);
+  assert.equal((await post('/nope/message', { text: 'Hi' })).status, 400, 'no task going on there');
+  assert.equal((await fetch(`${base}/${id}/message`, { method: 'POST', body: '{"text":"Hi"}' })).status, 403, 'needs the admin header');
+  const sent = await post(`/${id}/message`, { text: ' Please add a test too. ' });
+  assert.equal(sent.status, 200);
+  assert.deepEqual((await sent.json()).live.queued, ['Please add a test too.']);
+  letGo();
+  await eventually(() => heard);
+  assert.equal(heard.role, 'user');
+  assert.match(heard.content, /^A message from the person who runs CTB, sent while you work:\n\nPlease add a test too\.\n\n/);
+  const read = await get(`/${id}`);
+  assert.deepEqual(read.live.queued, []);
+  assert.deepEqual(read.events.find((e) => e.type === 'step' && e.step.tool === 'message').step, { tool: 'message', text: 'Please add a test too.' });
+
+  // Stopped, with a message still waiting: it ends stuck, its work kept on its branch.
+  await post(`/${id}/message`, { text: 'One more thing.' });
+  const stopping = await post(`/${id}/stop`);
+  assert.equal(stopping.status, 200);
+  assert.equal((await stopping.json()).live.stopping, true);
+  const ended = await eventually(async () => {
+    const run = await get(`/${id}`);
+    return run.summary.endedAt && run;
+  });
+  assert.equal(ended.live, null);
+  assert.equal(ended.summary.halted, true);
+  assert.deepEqual(ended.events.at(-1), { type: 'end', at: ended.summary.endedAt, ok: false, why: 'Stopped from the admin page.', url: '', halted: true });
+  assert.ok(ended.events.some((e) => e.type === 'note' && e.text === 'Not given to the model, as the task ended before its next answer: One more thing.'));
+  assert.ok(github.issues[0].labels.includes(LABELS.stuck));
+  assert.match(github.comments.at(-1).body, /could not finish this:\n\nStopped from the admin page\.\n\nThe work so far is kept on the branch `ctb\/issue-7`/);
+  assert.match(git(origin, 'show', 'ctb/issue-7:add.js'), /a \+ b/);
+  assert.equal((await post(`/${id}/stop`)).status, 400, 'over');
+  assert.equal((await post(`/${id}/message`, { text: 'Hi' })).status, 400, 'over');
 });
 
 test('a score is added up from its parts, each kept to its range, and shown with what made it', () => {

@@ -27,7 +27,7 @@ import { mkdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/p
 import { dirname, join } from 'node:path';
 import { langOf } from '../public/js/shared/words.js';
 import { cleanScore, REPORT_TEXT_MAX, USERNAME_MAX, usernameKey, WISH_TEXT_MAX } from '../public/js/shared/keeper.js';
-import { Agent, layoutOf, MAX_STEPS, testEnv } from './ctb-agent.js';
+import { Agent, layoutOf, MAX_STEPS, MESSAGE_MAX, testEnv } from './ctb-agent.js';
 import { Runs, transcript } from './ctb-runs.js';
 import { GitHub, LABELS, repoOf } from './ctb-github.js';
 import { MAX_WORKERS, STAFF, workerName } from './ctb-office.js';
@@ -65,6 +65,8 @@ const RUNS_SHOWN = 40;
 export const CARRY_ONS = 2;
 // The subject of a commit keeping a task's unfinished work on its branch.
 const KEPT_SUBJECT = 'Work so far on';
+// Why a task stopped from the admin page (Company halt) ended.
+const HALTED = 'Stopped from the admin page.';
 const MAX_PROPOSALS = 3;
 const HISTORY = 80;
 const STEPS_KEPT = 30;
@@ -111,9 +113,9 @@ export function changeSettings(settings, change) {
 }
 
 // A command's output; throws with what it said when it fails.
-export function sh(file, args, { cwd, timeout = 120000, env = process.env } = {}) {
+export function sh(file, args, { cwd, timeout = 120000, env = process.env, signal } = {}) {
   return new Promise((done, fail) => {
-    execFile(file, args, { cwd, timeout, env, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(file, args, { cwd, timeout, env, signal, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) {
         const e = new Error(`${file} ${args[0]}: ${(stderr || stdout || error.message).trim().split('\n').slice(-3).join(' ')}`);
         e.output = `${stdout}${stderr}`;
@@ -278,8 +280,10 @@ const bugIn = (body) => /🐞 A problem found by \*\*/u.test(String(body ?? ''))
 // The workers and their work. llm: what they think with (llm.js), its model
 // picked by the settings, or defaultModel (the llm's own) until one is. office: the CTB island, or null.
 export class Company extends EventEmitter {
-  constructor({ llm, github, repoDir, workDir, office = null, settings, defaultModel = llm.model, log = (text) => console.log(text), now = Date.now, git = (args, opts) => sh('git', args, opts), node = process.execPath, onUsage = () => {}, proposedAt = 0, onProposed = () => {}, wishes = null, runs = null }) {
+  constructor({ llm, github, repoDir, workDir, office = null, settings, defaultModel = llm.model, log = (text) => console.log(text), now = Date.now, git = (args, opts) => sh('git', args, opts), node = process.execPath, onUsage = () => {}, proposedAt = 0, onProposed = () => {}, wishes = null, runs = null, looker = undefined }) {
     super();
+    // The workers' look at the game (ctb-look.js), unless a test brings its own.
+    this.looker = looker;
     this.llm = llm;
     this.github = github;
     this.repoDir = repoDir;
@@ -527,14 +531,19 @@ export class Company extends EventEmitter {
         onUsage: (entries) => this.onUsage(entries),
         onCall: (call) => run?.call(call),
         onResult: (k, step, content) => run?.step(k, step, content),
+        onPictures: (k, step, pictures) => run?.pictures(k, step, pictures),
         stopped: () => this.stopped,
+        ...(this.looker ? { looker: this.looker } : {}),
       });
+      // For the admin page to send it a word, or stop it (say, halt).
+      w.agent = agent;
       if (resumed) {
         if (resumed.task) agent.messages[1].content = resumed.task;
         agent.changed = new Set(earlier.changed);
         agent.resume(resumed.steps);
       }
       run = await this.startRun({ kind: 'task', w, model, issue, messages: agent.messages.slice(0, 2), resumed: resumed?.id });
+      w.run = run;
       if (resumed) run?.note(`Carrying on from run ${resumed.id}, which the server stopping cut off: its ${agent.steps} steps are given back to the model, and its working copy is as it left it${earlier.changed.length ? ` (changed: ${earlier.changed.join(', ')})` : ''}.`);
       else if (earlier.changed.length) run?.note(`Carrying on from work kept from an earlier try: ${earlier.changed.join(', ')}.`);
       if (earlier.fresh) run?.note(earlier.fresh);
@@ -547,8 +556,8 @@ export class Company extends EventEmitter {
         // back to the worker to fix, a couple of times.
         for (let round = 0; result.ok && round <= GATE_ROUNDS; round++) {
           this.tell(w, `#${n}: running all the unit tests`);
-          const failed = await this.gate(dir);
-          if (!failed) break;
+          const failed = await this.gate(dir, agent.halt.signal);
+          if (!failed || agent.halt.signal.aborted) break;
           if (round === GATE_ROUNDS) {
             result = { ok: false, why: `the unit tests still fail:\n\n\`\`\`\n${failed.slice(-3000)}\n\`\`\`` };
             break;
@@ -556,7 +565,7 @@ export class Company extends EventEmitter {
           agent.extend(GATE_STEPS, 'gate', `All the unit tests were run, and some fail. Fix them, then finish again.\n${failed.slice(-8000)}`);
           result = await agent.run();
         }
-        if (result.ok || !result.outOfSteps || this.stopped || carried >= CARRY_ONS || !agent.changed.size) break;
+        if (result.ok || !result.outOfSteps || this.stopped || agent.halt.signal.aborted || carried >= CARRY_ONS || !agent.changed.size) break;
         carried++;
         this.log(`CTB: ${w.name} ran out of steps on #${n}; carrying on with ${MAX_STEPS} more (${carried} of ${CARRY_ONS}).`);
         this.tell(w, `#${n}: out of steps, carrying on`, `#${n} is big! I'll carry on with it.`);
@@ -570,6 +579,8 @@ export class Company extends EventEmitter {
         const note = await agent.handoff();
         if (note) result.why = `${result.why}\n\n${note}`;
       }
+      // Stopped from the admin page, even with the unit tests passing after it.
+      if (agent.halt.signal.aborted) result = { ok: false, why: HALTED, steps: agent.steps };
       if (!result.ok) throw Object.assign(new Error(result.why), { stuck: true, steps: result.steps });
       this.tell(w, `#${n}: opening a pull request`);
       const url = await this.publish({ dir, branch, issue, result, w, model });
@@ -583,12 +594,13 @@ export class Company extends EventEmitter {
       this.log(`CTB: ${w.name} opened ${url} for #${n} (${result.steps} steps).`);
     } catch (error) {
       w.stuck++;
-      outcome = { ok: false, why: error.message };
+      outcome = { ok: false, why: error.message, halted: error.message === HALTED };
       // What it changed is kept on its branch, for the next try to carry on from.
       kept = this.stopped ? false : await this.keep({ dir, branch, issue, w, why: error.message }).catch((e) => (this.log(`CTB: the work on #${n} could not be kept (${e.message}).`), false));
       if (!this.stopped) w.owns = null;
       this.log(`CTB: ${w.name} could not finish #${n}: ${error.message.split('\n')[0]}`);
-      this.tell(w, `Stuck on #${n}`, `I got stuck on #${n}. A grown-up will have a look.`);
+      if (error.message === HALTED) this.tell(w, `Stopped on #${n}`, `I stopped working on #${n}, as I was asked.`);
+      else this.tell(w, `Stuck on #${n}`, `I got stuck on #${n}. A grown-up will have a look.`);
       if (!this.stopped) {
         await this.github.label(n, { add: [LABELS.stuck], remove: [LABELS.working] }).catch(() => {});
         await this.github.comment(n, `${w.name} at CTB could not finish this${error.stuck ? '' : ' (something went wrong)'}:\n\n${error.message}\n\n${kept ? `The work so far is kept on the branch \`${branch}\`, and the next try carries on from it. ` : ''}Remove the “${LABELS.stuck}” label to have the workers try again.`).catch(() => {});
@@ -596,6 +608,10 @@ export class Company extends EventEmitter {
         await this.github.label(n, { remove: [LABELS.working] }).catch(() => {});
       }
     } finally {
+      const unread = w.agent?.inbox.splice(0) ?? [];
+      if (unread.length) await run?.note(`Not given to the model, as the task ended before its next answer: ${unread.join('\n\n')}`);
+      w.agent = null;
+      w.run = null;
       // Stopped, its worktree stays for the next start to carry on in.
       await run?.end(this.stopped ? { ok: false, why: 'The server stopped in the middle of it.', stopped: true } : (outcome ?? { ok: false, why: 'stopped' }));
       if (!this.stopped) await this.cleanUp(dir, branch);
@@ -719,13 +735,14 @@ export class Company extends EventEmitter {
     await this.git(['branch', '-D', branch], { cwd: this.repoDir }).catch(() => {});
   }
 
-  // The unit tests (not the end-to-end ones): '' when they pass, or their output.
-  async gate(dir) {
+  // The unit tests (not the end-to-end ones): '' when they pass, or their
+  // output; cut short when signal aborts (the task stopped from the admin page).
+  async gate(dir, signal) {
     const files = (await this.git(['ls-files', 'test/*.test.js'], { cwd: dir }))
       .split('\n')
       .filter((f) => f && !f.endsWith('e2e.test.js'));
     try {
-      await sh(this.node, ['--test', '--test-force-exit', '--test-timeout=180000', ...files], { cwd: dir, timeout: GATE_MS, env: testEnv() });
+      await sh(this.node, ['--test', '--test-force-exit', '--test-timeout=180000', ...files], { cwd: dir, timeout: GATE_MS, env: testEnv(), signal });
       return '';
     } catch (error) {
       return error.output || error.message;
@@ -1065,6 +1082,48 @@ export class Company extends EventEmitter {
     await this.refresh();
   }
 
+  // The worker on the task of run id, while it works on it, or null.
+  working(id) {
+    return this.workers.find((w) => w.agent && w.run?.summary.id === id) ?? null;
+  }
+
+  // How the task of run id goes now, for the admin page: what its worker is
+  // doing, the step it is on and the steps it has, the messages waiting for
+  // its next answer, and whether it was told to stop; null once it is over.
+  live(id) {
+    const w = this.working(id);
+    if (!w) return null;
+    return { doing: w.doing, step: w.agent.steps, of: w.agent.maxSteps, queued: [...w.agent.inbox], stopping: w.agent.halt.signal.aborted };
+  }
+
+  // A message from the admin page for the worker on run id's task, given to
+  // its model before the next answer, as a person reads one between steps.
+  say(id, text) {
+    const w = this.working(id);
+    const words = typeof text === 'string' ? text.trim() : '';
+    if (!w) throw new KeepError('ctb-not-working', 'That task is not being worked on now.');
+    if (!words) throw new KeepError('ctb-no-message', 'Write something to send.');
+    if (words.length > MESSAGE_MAX) throw new KeepError('ctb-long-message', `A message is at most ${MESSAGE_MAX} characters.`);
+    if (w.agent.halt.signal.aborted) throw new KeepError('ctb-stopping', 'That task is stopping.');
+    w.agent.hear(words);
+    this.log(`CTB: a message for ${w.name} on #${w.issue.number}.`);
+    this.emit('change');
+    return this.live(id);
+  }
+
+  // The worker on run id's task stopped at once, from the admin page: the
+  // task ends stuck, its work kept on its branch for the next try.
+  halt(id) {
+    const w = this.working(id);
+    if (!w) throw new KeepError('ctb-not-working', 'That task is not being worked on now.');
+    if (!w.agent.halt.signal.aborted) {
+      w.agent.stop();
+      this.log(`CTB: ${w.name} was stopped on #${w.issue.number} from the admin page.`);
+      this.tell(w, `#${w.issue.number}: stopping`);
+    }
+    return this.live(id);
+  }
+
   status() {
     return {
       repo: this.github.repo,
@@ -1087,9 +1146,10 @@ export class Company extends EventEmitter {
 }
 
 // CTB as the admin page runs it: its settings, saved in ctb.json, and its
-// island, workers and token tally. make* are for tests.
+// island, workers and token tally. make* and looker (the workers' look,
+// ctb-look.js) are for tests.
 export class CtbControl {
-  constructor({ dir, repoDir, llm, rooms = null, keeper = null, rtc = null, server = null, iceServers = [], friendName = () => '', env = process.env, now = Date.now, github = null, makeOffice = null, git = undefined, log = (text) => console.log(text) }) {
+  constructor({ dir, repoDir, llm, rooms = null, keeper = null, rtc = null, server = null, iceServers = [], friendName = () => '', env = process.env, now = Date.now, github = null, makeOffice = null, git = undefined, looker = undefined, log = (text) => console.log(text) }) {
     this.file = join(dir, SETTINGS_FILE);
     this.usage = new TokenUsage(join(dir, USAGE_FILE), now);
     this.islandFile = join(dir, ISLAND_FILE);
@@ -1113,6 +1173,7 @@ export class CtbControl {
     this.github = github;
     this.makeOffice = makeOffice;
     this.git = git;
+    this.looker = looker;
     this.log = log;
     this.company = null;
     this.office = null;
@@ -1152,6 +1213,7 @@ export class CtbControl {
       // way to answer them.
       wishes: this.keeper ? { list: () => this.keeper.store.wishes(), answer: (id, a) => this.keeper.answerWish(id, a), stage: (id, s) => this.keeper.stageWish(id, s), report: async (id) => (await this.keeper.store.reports()).find((r) => r.id === id) ?? null, picture: (id) => this.keeper.store.reportPicture(id) } : null,
       ...(this.git ? { git: this.git } : {}),
+      ...(this.looker ? { looker: this.looker } : {}),
     });
     if (this.rooms) {
       const { Office } = await import('./ctb-office.js');
@@ -1253,10 +1315,28 @@ export class CtbControl {
     };
   }
 
-  // One run log whole ({ summary, events }), or as a plain-text transcript; null when there is none.
-  async run(id, { text = false } = {}) {
+  // One run log ({ summary, events }, the events from the from-th on, and
+  // live, how it goes now while a worker is on it), or as a plain-text
+  // transcript; null when there is none.
+  async run(id, { text = false, from = 0 } = {}) {
     const run = await this.runs.read(id);
-    return run && text ? transcript(run) : run;
+    if (!run) return null;
+    if (text) return transcript(run);
+    return { summary: run.summary, from, events: run.events.slice(from), live: this.company?.live(id) ?? null };
+  }
+
+  // A picture kept with a run: its file's path, or null.
+  picture(id, file) {
+    return this.runs.picture(id, file);
+  }
+
+  // A word for the worker on a run's task, and stopping it (Company say, halt).
+  say(id, text) {
+    return this.need().say(id, text);
+  }
+
+  halt(id) {
+    return this.need().halt(id);
   }
 
   // The admin page's actions; each needs CTB running.
