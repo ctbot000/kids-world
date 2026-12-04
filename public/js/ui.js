@@ -25,7 +25,7 @@ import { isNight } from './shared/env.js';
 import { prettyCode } from './shared/codes.js';
 import { STICKER_XP } from './shared/levels.js';
 import { boardsOf } from './shared/ranking.js';
-import { CLOTHES, fixPrice, GEAR, isBroken, levelDoes, lookWithGear, nextLevel, POTION, SEED_PACK, seedPrice, sellPrice, statsOf, usesLeft, WEAPONS, wearing, wornWeapon } from './shared/shop.js';
+import { CLOTHES, canPay, diamondsIn, fixPrice, GEAR, isBroken, levelDoes, lookWithGear, nextLevel, POTION, priceTag, SEED_PACK, seedPrice, sellPrice, statsOf, stillToFind, usesLeft, WEAPONS, wearing, wornWeapon } from './shared/shop.js';
 import { STAMPS } from './shared/stamps.js';
 import { PASSWORD_MAX, PASSWORD_MIN, passwordProblem, REPORT_TEXT_MAX, TELL_US_LEVEL, USERNAME_MAX, USERNAME_MIN, usernameProblem, WISH_TEXT_MAX } from './shared/keeper.js';
 import { ACCESSORIES, ANIMALS, CHAT_MAX, cleanChat, cleanIslandName, cleanLook, cleanName, EMOTES, BODIES, buildOf, FACES, FUR_COLORS, GENDERS, GROWN_UP, HAIR_COLORS, HAIRS, HATS, headOf, HEADS, heightOf, HEIGHTS, ISLAND_NAME_MAX, isPerson, isValidName, langOf, lookHair, lookIcon, lookTall, NAME_MAX, PET_COATS, petKind, PETS, PHRASES, randomPetName, SHIRT_COLORS, SKIN_TONES, STICKERS as STICKER_EMOJI, randomIslandName, randomName } from './shared/words.js';
@@ -2384,7 +2384,8 @@ export class UI {
           );
         };
         const draw = () => {
-          coins.textContent = `🪙 ${p.data.coins.toLocaleString()}`;
+          // The diamonds too, while the next weapon is the one paid in them.
+          coins.textContent = `🪙 ${p.data.coins.toLocaleString()}${nextLevel(p.data.gear, 'weapon')?.diamonds ? ` · 💎 ${diamondsIn(p.data)}` : ''}`;
           const b = p.basket;
           const have = B.COLLECTABLES.filter((c) => b[c.key] > 0);
           sell.replaceChildren(
@@ -2433,10 +2434,10 @@ export class UI {
                   'div',
                   { class: 'shop-buttons' },
                   next
-                    ? button(`${owned ? 'Upgrade to' : 'Buy'} ${next.icon} ${next.name} (🪙 ${next.price})`, buy, p.data.coins < next.price)
+                    ? button(`${owned ? 'Upgrade to' : 'Buy'} ${next.icon} ${next.name} (${priceTag(next)})`, buy, !canPay(p.data, next))
                     : h('span', { class: 'muted' }, '🏅 The best there is!'),
                 ),
-                next && p.data.coins < next.price ? h('span', { class: 'muted' }, `${next.price - p.data.coins} more coins to go!`) : null,
+                next && !canPay(p.data, next) ? h('span', { class: 'muted' }, `${stillToFind(p.data, next)} more ${next.diamonds ? '💎 diamonds' : 'coins'} to go!`) : null,
                 g.key === 'weapon' ? fixes() : null,
               );
             }),

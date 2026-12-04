@@ -604,7 +604,8 @@ export class Sound {
       }
       // A swing landing (opts.kind, what swung): first a crack too short to have
       // a pitch, the edge of the blow; under it a fist's thump, a toy sword's
-      // crisp thwack, the Star Hammer's great boom and the Lava Blade's thwack
+      // crisp thwack, the Star Hammer's great boom (the Diamond Hammer's too,
+      // with a ring of crystal over it) and the Lava Blade's thwack
       // with a hiss after; then what it landed on (opts.on): a clang off armor,
       // a crunch off stone, or a squelch out of jelly. opts.near: how close, 1
       // right there. opts.chain: how many blows in a row, each a note higher
@@ -615,10 +616,11 @@ export class Sound {
         const chain = Math.max(0, (opts.chain ?? 1) - 1);
         const up = 2 ** (MAJOR[Math.min(chain, MAJOR.length - 1)] / 12);
         this.noise(0.014, { type: 'highpass', freq: 2800, gain: 0.5 * near, attack: 0.001 });
-        if (kind === 'hammer' || kind === 'king') {
+        if (kind === 'hammer' || kind === 'diamondhammer' || kind === 'king') {
           this.tone(170 * r(), { decay: 0.34, gain: 0.7 * near, slide: 44, slideTime: 0.26, attack: 0.002 });
           this.noise(0.17, { type: 'lowpass', freq: 1500, sweep: 220, gain: 0.5 * near });
           this.tone(NOTE(84) * r(), { at: 0.01, decay: 0.32, gain: 0.05 * near, type: 'triangle' });
+          if (kind === 'diamondhammer') this.tone(NOTE(96) * r(), { at: 0.02, decay: 0.4, gain: 0.07 * near, type: 'sine' });
         } else if (kind === 'sword' || kind === 'lavablade') {
           this.noise(0.08, { type: 'bandpass', freq: 3000, sweep: 1000, q: 1.2, gain: 0.42 * near });
           this.tone(300 * r(), { decay: 0.12, gain: 0.36 * near, type: 'triangle', slide: 110, slideTime: 0.1 });

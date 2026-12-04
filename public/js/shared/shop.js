@@ -98,8 +98,13 @@ export const GEAR = [
     // Saves keep the weapons as how many levels you have (gear.weapon), so
     // a new one goes on the end: put in between, it would turn everyone's
     // saved weapons into others. The Bomb Rod and the Toy Bow come after the
-    // Lava Blade for that. The mightiest are the last five, each harder than
-    // anything before it and with a way of its own: chain, how many more
+    // Lava Blade for that. The one put in between is the Diamond Hammer,
+    // worth what the Thunder Spear and the Galaxy Blade are: a save from
+    // before it is moved along one (LADDER, cleanGear). It is the one gear
+    // not paid in coins: diamonds (how many), taken from the basket; its
+    // price is what they would sell for, for the shop's fixes. The mightiest
+    // are the last five, each harder than anything before it and with a way
+    // of its own: chain, how many more
     // monsters its bolt leaps on to (room.js boltOn); spin, it bops all the
     // way round you (game.js attack); beam, it goes through all in a line
     // (game.js attack); blast, how far round where it lands it bops (room.js
@@ -112,6 +117,7 @@ export const GEAR = [
       { key: 'bombrod', name: 'Bomb Rod', icon: '💣', price: 450, power: 2, push: 9, reach: 3.7, king: 1, uses: 70, does: 'Lobs a small bomb a few steps ahead: its pop bops every monster in the blast and shakes jewels out of gem rocks, without digging the ground.' },
       { key: 'bow', name: 'Toy Bow', icon: '🏹', price: 500, power: 3, reach: 3.8, king: 2, uses: 90, does: 'Shoots a suction-cup arrow at the monster in front of you: one pops it from a long way off, and a boss feels it twice.' },
       { key: 'thunderspear', name: 'Thunder Spear', icon: '⚡', price: 800, power: 5, push: 12, reach: 2.6, king: 4, uses: 130, chain: 3, does: 'Stabs a bolt of lightning into the monster in front of you, and it leaps on to three more nearby: five hearts off each, and a boss feels it four times over.' },
+      { key: 'diamondhammer', name: 'Diamond Hammer', icon: '💎', price: 1000, diamonds: 20, power: 3, push: 11, reach: 0.6, king: 3, uses: 150, does: 'One bop pops a monster right in front of you, and a boss feels every bop three times over. Paid for with 💎 diamonds, not coins!' },
       { key: 'galaxyblade', name: 'Galaxy Blade', icon: '🌌', price: 1200, power: 7, push: 13, reach: 2.2, king: 5, uses: 150, spin: true, does: 'Spin right round in a whirl of stars and bop every monster all round you: seven hearts off each, and a boss feels it five times over.' },
       { key: 'rainbowray', name: 'Rainbow Ray', icon: '🌈', price: 1800, power: 8, reach: 6.3, king: 6, uses: 110, beam: true, does: 'Fires a rainbow beam further than anything else, straight through every monster in a line: eight hearts off each, and a boss feels it six times over.' },
       { key: 'meteorstaff', name: 'Meteor Staff', icon: '☄️', price: 2500, power: 12, push: 14, reach: 4.4, king: 7, uses: 90, blast: 3.6, does: 'Calls a meteor down out of the sky a few steps ahead: twelve hearts off everything in its huge blast, jewels shaken out of gem rocks, and the ground never dug. A boss feels it seven times over.' },
@@ -179,10 +185,26 @@ export const cleanKeys = (n) => (Number.isInteger(n) && n > 0 ? Math.min(KEYS_MA
 // What a level of gear does, for the shop.
 export const levelDoes = (level) => level.does ?? `${Math.round((level.boost - 1) * 100)}% faster.`;
 
+// What a level costs, as the shop says it: 💎 diamonds out of the basket
+// (level.diamonds: the Diamond Hammer, the one gear not paid in coins) or 🪙
+// coins; whether you can pay for it (data: a profile's), and how much of what
+// it costs is still to find.
+export const priceTag = (level) => (level.diamonds ? `💎 ${level.diamonds}` : `🪙 ${level.price}`);
+export const diamondsIn = (data) => data.basket?.diamond ?? 0;
+export const canPay = (data, level) => (level.diamonds ? diamondsIn(data) >= level.diamonds : data.coins >= level.price);
+export const stillToFind = (data, level) => (level.diamonds ? level.diamonds - diamondsIn(data) : level.price - data.coins);
+
 // The toy weapons: carried in your hand, so they are part of the look the
 // island sees (look.weapon, by key; see words.js cleanLook), which is how
 // the host knows how hard and how far you bop (room.js) and friends see it.
 export const WEAPONS = GEAR.find((g) => g.key === 'weapon').levels;
+// Which order of the weapons saves are written with. The Diamond Hammer went
+// in between (level LADDER_FROM on) where a new weapon never went before, so
+// gear.weapon and gear.pick.weapon count one level fewer in a save from before
+// it (cleanGear moves them along); ladder, kept with the gear, says which.
+export const LADDER = 2;
+const LADDER_FROM = WEAPONS.findIndex((w) => w.key === 'diamondhammer') + 1;
+const alongLadder = (n, of) => (of < LADDER && n >= LADDER_FROM ? n + 1 : n);
 // How long the Bomb Rod's little bomb takes from the throw to where it lands
 // and pops, from the moment it leaves the hand (ms).
 export const ROD_LOB_MS = 550;
@@ -226,7 +248,8 @@ export const skatesOf = (key) => GEAR[2].levels.find((l) => l.key === key) ?? nu
 // Toy weapons wear out: each swing that lands wears the one in your hand a
 // little (gear.wear, by its key: the swings used), and after its uses it
 // breaks. A broken one stays yours, but cannot be held until the shop fixes
-// it (fixPrice), for less than a new one would cost.
+// it (fixPrice), for less than a new one would cost — in coins, the Diamond
+// Hammer's too (its price is what its diamonds sell for).
 export const usesLeft = (gear, w) => Math.max(0, w.uses - (gear?.wear?.[w.key] ?? 0));
 export const isBroken = (gear, w) => usesLeft(gear, w) === 0;
 export const fixPrice = (gear, w) => {
@@ -263,13 +286,15 @@ export const gearKind = (key) => GEAR.find((g) => g.key === key) ?? null;
 // (souls.js).
 export function cleanGear(raw) {
   const p = raw && typeof raw === 'object' ? raw : {};
-  const out = { off: {}, pick: {} };
+  // The weapons as they were counted when this was saved (LADDER).
+  const of = Number.isInteger(p.ladder) ? p.ladder : 1;
+  const out = { off: {}, pick: {}, ladder: LADDER };
   for (const g of GEAR) {
-    const n = p[g.key];
+    const n = g.key === 'weapon' ? alongLadder(p[g.key], of) : p[g.key];
     out[g.key] = Number.isInteger(n) && n > 0 ? Math.min(g.levels.length, n) : 0;
     if (p.off?.[g.key] === true) out.off[g.key] = true;
   }
-  const pick = Number.isInteger(p.pick?.weapon) ? p.pick.weapon : 0;
+  const pick = alongLadder(Number.isInteger(p.pick?.weapon) ? p.pick.weapon : 0, of);
   out.pick.weapon = pick >= 1 && pick <= out.weapon ? pick : 0;
   out.wear = {};
   for (const w of WEAPONS.slice(0, out.weapon)) {

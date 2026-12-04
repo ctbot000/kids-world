@@ -222,6 +222,8 @@ const SLASHES = {
   punch: { color: '#ffe27a', y: 0.95 },
   sword: { color: '#4fc3ff', y: 0.95 },
   hammer: { color: '#ffc21a', y: 1.25, upright: true },
+  // The Diamond Hammer's: the Star Hammer's swing, in icy blue.
+  diamondhammer: { color: '#9fe8ff', y: 1.25, upright: true },
   lavablade: { color: '#ff6a1f', y: 0.95 },
   // The King Punch: a wider, golden shockwave all round in front.
   king: { color: '#ffd84d', y: 0.9, wide: true },
@@ -241,6 +243,8 @@ const IMPACTS = {
   punch: { color: SLASHES.punch.color, stop: 70, kick: 0.012, roll: 0.005, zoom: 0.018, burst: 0.85, buzz: 14, words: ['POW!', 'BAM!', 'BOP!'] },
   sword: { color: SLASHES.sword.color, stop: 85, kick: 0.015, roll: 0.008, zoom: 0.022, burst: 1, buzz: 16, words: ['THWACK!', 'SMACK!'] },
   hammer: { color: SLASHES.hammer.color, stop: 140, kick: 0.012, down: 0.024, roll: 0.012, zoom: 0.035, burst: 1.35, buzz: 40, words: ['BONK!', 'WHAM!'], thud: true, lines: true },
+  // The Diamond Hammer lands as its weight says: a little harder than the Star Hammer's.
+  diamondhammer: { color: SLASHES.diamondhammer.color, stop: 145, kick: 0.012, down: 0.026, roll: 0.012, zoom: 0.036, burst: 1.4, buzz: 42, words: ['BONK!', 'WHAM!', 'CRACK!'], thud: true, lines: true },
   lavablade: { color: SLASHES.lavablade.color, stop: 110, kick: 0.022, down: 0.006, roll: 0.012, zoom: 0.03, burst: 1.25, buzz: 28, words: ['SIZZLE!', 'FWOOM!'], embers: true },
   // A King Punch lands harder than any toy weapon.
   king: { color: SLASHES.king.color, stop: 170, kick: 0.03, down: 0.012, roll: 0.016, zoom: 0.05, burst: 1.6, buzz: 50, words: ['KAPOW!'], lines: true },

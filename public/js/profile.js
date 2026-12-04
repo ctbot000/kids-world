@@ -11,7 +11,7 @@ import { addToGallery, cleanGallery, removeFromGallery } from './shared/drawing.
 import { drawToy, GASHA_PRICE, MONSTER_FIGURES, MONSTER_PRICE, TOY_MAX, TOYS, toysFound } from './shared/gashapon.js';
 import { mergeProfiles } from './shared/keeper.js';
 import { progressOf } from './shared/levels.js';
-import { CLOTHES, cleanCoins, cleanGear, cleanTames, cleanKeys, cleanPotions, COINS_MAX, KEYS_MAX, fixPrice, ISLAND_PRICE, isBroken, lookWithGear, nextLevel, POTION, sale, SEED_PACK, seedPrice, usesLeft, WEAPONS, weaponOf, wornWeapon } from './shared/shop.js';
+import { CLOTHES, canPay, cleanCoins, cleanGear, cleanTames, cleanKeys, cleanPotions, COINS_MAX, KEYS_MAX, fixPrice, ISLAND_PRICE, isBroken, lookWithGear, nextLevel, POTION, sale, SEED_PACK, seedPrice, usesLeft, WEAPONS, weaponOf, wornWeapon } from './shared/shop.js';
 import { buying, companiesHeld, marketsHeld, oldSharesPaid, selling, splitting } from './shared/stocks.js';
 import { canForge, drawPart, forge, fuse, MELT_COINS, meltPart, partsFound, pickedSoul, SOUL_KEY, soulsIn, soulWeapon, split, takePart, tradeParts, winSoul } from './shared/souls.js';
 import { cleanGive } from './shared/trades.js';
@@ -194,8 +194,10 @@ export class Profile extends EventTarget {
 
   buy(kind) {
     const next = nextLevel(this.data.gear, kind);
-    if (!next || this.data.coins < next.price) return false;
-    this.data.coins -= next.price;
+    if (!next || !canPay(this.data, next)) return false;
+    // The Diamond Hammer is paid for with diamonds out of the basket; the rest with coins.
+    if (next.diamonds) this.data.basket.diamond -= next.diamonds;
+    else this.data.coins -= next.price;
     this.data.gear[kind] = next.level;
     delete this.data.gear.off[kind];
     // New skates go on in place of your shoes, and new shoes of your skates.

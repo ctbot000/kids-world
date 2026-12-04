@@ -71,7 +71,7 @@ export const BEASTS = {
     cross: { walk: 1.7, run: 6, jump: 8 },
     march: 2.4,
     marchHearts: 2,
-    weak: ['hammer'],
+    weak: ['hammer', 'diamondhammer'],
     coins: 2,
     // Its last heart gone, it lies in a heap this long, and any blow pops it for
     // good; left alone, up it gets again with this share of its hearts.
