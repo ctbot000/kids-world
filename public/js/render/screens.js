@@ -100,7 +100,7 @@ export class Screens {
 }
 
 // The colour of a step's line, by the tool it took.
-export const TOOL_COLORS = { list: '#7cc4ff', read: '#7cc4ff', search: '#c3a6ff', write: '#9be38a', edit: '#9be38a', test: '#ffd166', diff: '#f78fb3', done: '#5fe08a', give_up: '#ff8a7a' };
+export const TOOL_COLORS = { list: '#7cc4ff', read: '#7cc4ff', search: '#c3a6ff', write: '#9be38a', edit: '#9be38a', test: '#ffd166', diff: '#f78fb3', plan: '#ffb86b', done: '#5fe08a', give_up: '#ff8a7a' };
 
 // Text cut to fit `width` on the canvas, with an ellipsis.
 function fit(ctx, text, width) {

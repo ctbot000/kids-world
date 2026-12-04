@@ -27,7 +27,7 @@ import { mkdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/p
 import { dirname, join } from 'node:path';
 import { langOf } from '../public/js/shared/words.js';
 import { cleanScore, REPORT_TEXT_MAX, USERNAME_MAX, usernameKey, WISH_TEXT_MAX } from '../public/js/shared/keeper.js';
-import { Agent, layoutOf, testEnv } from './ctb-agent.js';
+import { Agent, layoutOf, MAX_STEPS, testEnv } from './ctb-agent.js';
 import { Runs, transcript } from './ctb-runs.js';
 import { GitHub, LABELS, repoOf } from './ctb-github.js';
 import { MAX_WORKERS, STAFF, workerName } from './ctb-office.js';
@@ -60,10 +60,8 @@ const SCREEN_THOUGHT = 240;
 const SCREEN_TITLE = 120;
 // How many run logs the admin page lists.
 const RUNS_SHOWN = 40;
-// How a run that ran out of steps and carries on in the next try ends its why.
-const CARRIED = /\(Carried on in the next try, \d+ of \d+\.\)$/;
-// How many more tries a task that ran out of steps gets at once, carrying
-// on from the work kept, before it is marked stuck for a person to look at.
+// How many times a task out of steps gets as many again, its conversation
+// kept, before it is marked stuck for a person to look at.
 export const CARRY_ONS = 2;
 // The subject of a commit keeping a task's unfinished work on its branch.
 const KEPT_SUBJECT = 'Work so far on';
@@ -338,7 +336,7 @@ export class Company extends EventEmitter {
   async start() {
     await this.check();
     // Tasks a worker was on when this last stopped go back on the board, each
-    // for the same worker to carry on with, as is one it ran out of steps on.
+    // for the same worker to carry on with.
     if (!this.problem) {
       for (const t of this.tasks) {
         const k = this.ownerOf(t.number);
@@ -356,10 +354,10 @@ export class Company extends EventEmitter {
   }
 
   // The worker (k) whose unfinished task n is, from its last run: one the
-  // server stopping cut off, or that ran out of steps to carry on; or null.
+  // server stopping cut off; or null.
   ownerOf(n) {
     const last = this.runs?.list().find((r) => r.kind === 'task' && r.issue?.number === n);
-    return last && (last.stopped || CARRIED.test(last.why)) ? last.k : null;
+    return last?.stopped ? last.k : null;
   }
 
   // '' when GitHub, git and the model are there, or what is wrong.
@@ -395,9 +393,8 @@ export class Company extends EventEmitter {
   }
 
   // Free workers take the oldest tasks nobody is on, each finishing its own
-  // first: a task it ran out of steps on, or that a restart cut off, is its
-  // to carry on, and nobody else's. With nothing to do, one proposes
-  // something now and then.
+  // first: a task a restart cut off is its to carry on, and nobody else's.
+  // With nothing to do, one proposes something now and then.
   poll() {
     if (this.polling || this.stopped || !this.settings.on) return this.polling;
     this.polling = (async () => {
@@ -475,6 +472,7 @@ export class Company extends EventEmitter {
     const what = {
       list: `looking in ${step.path || 'the project'}`,
       read: `reading ${step.path}`,
+      plan: Array.isArray(step.steps) ? `on step ${Number.isInteger(step.now) ? step.now : 1} of ${step.steps.length} of the plan` : 'making a plan',
       search: `searching for “${String(step.query ?? '').slice(0, 40)}”`,
       write: `writing ${step.path}`,
       edit: `editing ${step.path}`,
@@ -540,18 +538,29 @@ export class Company extends EventEmitter {
       else if (earlier.changed.length) run?.note(`Carrying on from work kept from an earlier try: ${earlier.changed.join(', ')}.`);
       if (earlier.fresh) run?.note(earlier.fresh);
       let result = await agent.run();
-      // The unit tests, all of them, before a pull request: a failure goes
-      // back to the worker to fix, a couple of times.
-      for (let round = 0; result.ok && round <= GATE_ROUNDS; round++) {
-        this.tell(w, `#${n}: running all the unit tests`);
-        const failed = await this.gate(dir);
-        if (!failed) break;
-        if (round === GATE_ROUNDS) {
-          result = { ok: false, why: `the unit tests still fail:\n\n\`\`\`\n${failed.slice(-3000)}\n\`\`\`` };
-          break;
+      // Out of steps with something changed: as many again, the
+      // conversation kept, a couple of times (counting those before a restart).
+      let carried = resumed ? resumed.steps.filter((e) => e.step?.tool === 'carry').length : 0;
+      for (;;) {
+        // The unit tests, all of them, before a pull request: a failure goes
+        // back to the worker to fix, a couple of times.
+        for (let round = 0; result.ok && round <= GATE_ROUNDS; round++) {
+          this.tell(w, `#${n}: running all the unit tests`);
+          const failed = await this.gate(dir);
+          if (!failed) break;
+          if (round === GATE_ROUNDS) {
+            result = { ok: false, why: `the unit tests still fail:\n\n\`\`\`\n${failed.slice(-3000)}\n\`\`\`` };
+            break;
+          }
+          agent.extend(GATE_STEPS, 'gate', `All the unit tests were run, and some fail. Fix them, then finish again.\n${failed.slice(-8000)}`);
+          result = await agent.run();
         }
-        agent.tell({ tool: 'gate' }, `All the unit tests were run, and some fail. Fix them, then finish again.\n${failed.slice(-8000)}`);
-        agent.maxSteps = agent.steps + GATE_STEPS;
+        if (result.ok || !result.outOfSteps || this.stopped || carried >= CARRY_ONS || !agent.changed.size) break;
+        carried++;
+        this.log(`CTB: ${w.name} ran out of steps on #${n}; carrying on with ${MAX_STEPS} more (${carried} of ${CARRY_ONS}).`);
+        this.tell(w, `#${n}: out of steps, carrying on`, `#${n} is big! I'll carry on with it.`);
+        await agent.carryOn(MAX_STEPS);
+        run?.note(`Out of steps at step ${agent.steps}: ${MAX_STEPS} more given, the conversation kept (${carried} of ${CARRY_ONS}).`);
         result = await agent.run();
       }
       if (!result.ok && result.outOfSteps) {
@@ -560,7 +569,7 @@ export class Company extends EventEmitter {
         const note = await agent.handoff();
         if (note) result.why = `${result.why}\n\n${note}`;
       }
-      if (!result.ok) throw Object.assign(new Error(result.why), { stuck: true, steps: result.steps, outOfSteps: Boolean(result.outOfSteps) });
+      if (!result.ok) throw Object.assign(new Error(result.why), { stuck: true, steps: result.steps });
       this.tell(w, `#${n}: opening a pull request`);
       const url = await this.publish({ dir, branch, issue, result, w, model });
       await this.github.label(n, { add: [LABELS.pr], remove: [LABELS.working] });
@@ -576,16 +585,6 @@ export class Company extends EventEmitter {
       outcome = { ok: false, why: error.message };
       // What it changed is kept on its branch, for the next try to carry on from.
       kept = this.stopped ? false : await this.keep({ dir, branch, issue, w, why: error.message }).catch((e) => (this.log(`CTB: the work on #${n} could not be kept (${e.message}).`), false));
-      // Out of steps with work kept: the next try is taken at once, a few times.
-      const tries = kept ? await this.tries(dir, n) : 0;
-      if (!this.stopped && error.outOfSteps && kept && tries <= CARRY_ONS) {
-        outcome.why = `${error.message}\n\n(Carried on in the next try, ${tries + 1} of ${CARRY_ONS + 1}.)`;
-        this.log(`CTB: ${w.name} ran out of steps on #${n}; the next try carries on (${tries + 1} of ${CARRY_ONS + 1}).`);
-        this.tell(w, `#${n}: out of steps, carrying on`, `#${n} is big! I'll carry on with it.`);
-        await this.github.label(n, { remove: [LABELS.working] }).catch(() => {});
-        await this.github.comment(n, `${w.name} at CTB ran out of steps on this, try ${tries} of ${CARRY_ONS + 1}:\n\n${error.message}\n\nThe work so far is kept on the branch \`${branch}\`, and the next try carries on from it now.`).catch(() => {});
-        return;
-      }
       if (!this.stopped) w.owns = null;
       this.log(`CTB: ${w.name} could not finish #${n}: ${error.message.split('\n')[0]}`);
       this.tell(w, `Stuck on #${n}`, `I got stuck on #${n}. A grown-up will have a look.`);
@@ -688,12 +687,6 @@ export class Company extends EventEmitter {
     await this.git(['push', '--quiet', '--force', 'origin', `HEAD:refs/heads/${branch}`], { cwd: dir });
     this.log(`CTB: ${w.name}'s work on #${issue.number} is kept on ${branch}.`);
     return true;
-  }
-
-  // How many tries at task n kept their work on its branch (this one too).
-  async tries(dir, n) {
-    const subjects = (await this.git(['log', '--format=%s', 'origin/main..HEAD'], { cwd: dir }).catch(() => '')).split('\n');
-    return subjects.filter((l) => l === `${KEPT_SUBJECT} #${n}`).length;
   }
 
   // What is changed in a worktree and not committed, but its node_modules.

@@ -229,6 +229,37 @@ test('the agent keeps what it read in view, says so when asked again, and is pus
   assert.match(said[6], /Step 7 of 10: 3 left\. Finish with done if the change is whole and its tests pass; if not, use them on it: what you have changed is kept/);
 });
 
+test('the agent keeps a plan, shown the step of it it is on after each result, and given back after a restart', async () => {
+  const { repo } = await project();
+  const task = { number: 7, title: 'add subtracts', body: 'Fix it.' };
+  const steps = ['Find add', 'Fix add', 'Test it'];
+  const llm = scripted([
+    [{ thought: 'plan', tool: 'plan', steps, now: 1 }, { thought: 'find', tool: 'search', query: 'a - b' }],
+    [{ thought: 'on', tool: 'plan', now: 2 }, { thought: 'fix', tool: 'edit', path: 'add.js', old: 'a - b', new: 'a + b' }],
+    { thought: 'no steps', tool: 'plan', steps: [], now: 1 },
+    { thought: 'later', tool: 'plan', steps: ['...'], now: 1 },
+    ...Array.from({ length: 14 }, () => ({ thought: 'test', tool: 'test', path: 'test/add.test.js' })),
+  ]);
+  const agent = new Agent({ llm, root: repo, name: 'Ada', task });
+  await agent.run();
+  const results = agent.messages.filter((m) => m.role === 'tool').map((m) => m.content);
+  assert.equal(results[0], 'Result of plan:\nNoted: step 1 of 3, “Find add”.');
+  assert.match(results[1], /^Result of search:\nadd\.js:1:export const add = \(a, b\) => a - b;\n\(Step 1 of 100\. Your plan: step 1 of 3, “Find add”\.\)$/);
+  assert.match(results[3], /^Result of edit:\nEdited add\.js at line 1\.\n\(Step 2 of 100\. Your plan: step 2 of 3, “Fix add”\.\)$/);
+  assert.equal(results[4], 'Result of plan:\nError: plan needs steps, a short line each.\n(Step 3 of 100. Your plan: step 2 of 3, “Fix add”.)', 'the plan as it was');
+  assert.match(results[5], /^Result of plan:\nError: write each step out in words\./);
+  assert.match(results[17], /\(Step 16 of 100\. Your plan: step 2 of 3, “Fix add”\.\)$/);
+  assert.match(results[18], /\(Step 17 of 100\. Your plan: step 2 of 3, “Fix add” \(since step 2: move it on with plan when you start the next one\)\.\)$/);
+  // After a restart: the plan, and how far the steps go after a carry-on.
+  const again = new Agent({ llm: scripted([]), root: repo, name: 'Ada', task });
+  again.resume([
+    { type: 'step', n: 1, step: { thought: 'plan', tool: 'plan', steps: ['Find add', 'Fix add'], now: 2, id: 'c1' }, result: 'Result of plan:\nNoted: step 2 of 2, “Fix add”.' },
+    { type: 'step', n: 1, step: { tool: 'carry', until: 101 }, result: 'You get 100 more steps to finish, with everything above.' },
+  ]);
+  assert.deepEqual([again.plan, again.from, again.maxSteps], [{ steps: ['Find add', 'Fix add'], now: 2, at: 1 }, 1, 101]);
+  assert.equal(again.sent().at(-1).content, 'You get 100 more steps to finish, with everything above.');
+});
+
 test('a try carrying on from kept work is pushed to make a change of its own, as a first try is', async () => {
   const { repo } = await project();
   const task = { number: 7, title: 'add subtracts', body: 'Fix it.' };
@@ -244,6 +275,18 @@ test('a try carrying on from kept work is pushed to make a change of its own, as
   resumed.resume([{ type: 'step', n: 1, step: { thought: 'fix', tool: 'edit', path: 'add.js', old: 'a - b', new: 'a + b' }, result: 'Result of edit:\nEdited add.js at line 1.' }]);
   await resumed.run();
   assert.ok(resumed.messages.filter((m) => m.result).every((m) => !/nothing changed|No more looking around/.test(m.content)));
+  // Out of steps and given as many again: where it is in its own words,
+  // and the pushes counted from the new steps.
+  const more = new Agent({ llm: scripted((messages) => (messages.at(-1).content.startsWith('You are out of steps for now') ? { summary: 'Looked around.' } : look)), root: repo, name: 'Ada', task, maxSteps: 10, changed: ['mul.js'] });
+  assert.equal((await more.run()).outOfSteps, true);
+  await more.carryOn();
+  await more.run();
+  const later = more.messages.filter((m) => m.result).map((m) => m.content);
+  assert.equal(later[10], 'You get 10 more steps to finish, with everything above. Where you are, as you said just now:\n\nLooked around.\n\nCarry on from there.');
+  assert.match(later[13], /\(Step 13 of 20\.\)$/);
+  assert.match(later[14], /\(Step 14 of 20, and nothing changed in this try yet: stop looking around/);
+  assert.match(later[16], /^Result of list:\nREADME\.md/);
+  assert.match(later[17], /^Result of list:\nNo more looking around until you have changed something/);
 });
 
 test('the agent takes several tools in one answer, each result answering its own call, and asks again when it calls none', async () => {
@@ -282,7 +325,7 @@ test('the agent takes several tools in one answer, each result answering its own
   assert.match(sent[11].content, /^Not done: you finished with an earlier call in this answer\.\n\(Step 3 of 100\.\)$/);
 });
 
-test('the agent says at once when a file will not load, refuses arguments that are not JSON, searches by pattern, and reads long lines in parts', async () => {
+test('the agent says at once when a file will not load, refuses arguments that are not JSON, searches by pattern (as written when that is no pattern or matches nothing, with the lines after each match), and reads long lines in parts', async () => {
   const { repo } = await project();
   await writeFile(join(repo, 'long.txt'), `${'a'.repeat(30000)}\n${'b'.repeat(30000)}\n${'c'.repeat(50000)}\n`);
   const llm = scripted([
@@ -290,14 +333,20 @@ test('the agent says at once when a file will not load, refuses arguments that a
     { thought: 'mend it', tool: 'edit', path: 'add.js', old: "() => 'King's'", new: '(a, b) => a + b' },
     { thought: 'settings', tool: 'write', path: 'conf.json', content: '{"a": 1,}' },
     { thought: 'half a call', tool: 'read', bad: '{"path": "add.js"' },
-    { thought: 'pattern', tool: 'search', query: 'a\\s*\\+\\s*b', regex: true },
+    { thought: 'pattern', tool: 'search', query: 'a\\s*\\+\\s*b' },
     { thought: 'any case', tool: 'search', query: 'EXPORT CONST', ignore_case: true },
-    { thought: 'exactly', tool: 'search', query: 'a\\s*\\+' },
-    { thought: 'bad pattern', tool: 'search', query: '(', regex: true },
+    { thought: 'exactly', tool: 'search', query: 'a\\s*\\+', exact: true },
+    { thought: 'no pattern', tool: 'search', query: 'add(' },
     { thought: 'long', tool: 'read', path: 'long.txt' },
     { thought: 'on', tool: 'read', path: 'long.txt', from: 2 },
     { thought: 'longest', tool: 'read', path: 'long.txt', from: 3 },
     { thought: 'past the end', tool: 'read', path: 'long.txt', from: 9 },
+    { thought: 'as written', tool: 'search', query: 'a + b' },
+    { thought: 'nowhere', tool: 'search', query: 'nope(' },
+    { thought: 'either', tool: 'search', query: 'node:test|strict', path: 'test/add.test.js' },
+    { thought: 'and after', tool: 'search', query: 'node:test', path: 'test', after: 2 },
+    { thought: 'which file', tool: 'read', from: 1 },
+    { thought: 'a folder', tool: 'read', path: 'test' },
   ]);
   const agent = new Agent({ llm, root: repo, name: 'Ada', task: { number: 7, title: 'add subtracts', body: 'Fix it.' } });
   await agent.run();
@@ -309,12 +358,18 @@ test('the agent says at once when a file will not load, refuses arguments that a
   assert.match(results[3], /^Error: the arguments were not one JSON object, so nothing was done\. Call read again with them as one\./);
   assert.match(results[4], /^Result of search:\nadd\.js:1:export const add = \(a, b\) => a \+ b;/);
   assert.match(results[5], /add\.js:1:export const add/);
-  assert.match(results[6], /^Result of search:\nNo matches\. The query has a backslash and was looked for exactly as written: give regex true/, 'exact text unless asked for a pattern');
-  assert.match(results[7], /^Result of search:\nError: /);
+  assert.match(results[6], /^Result of search:\nNo matches\.\n/, 'the text as written when asked so');
+  assert.match(results[7], /^Result of search:\n\(That is no pattern, so it was looked for exactly as written\.\)\ntest\/add\.test\.js:4:test\('adds', \(\) => assert\.equal\(add\(2, 2\), 4\)\);/);
   assert.match(results[8], /^Result of read:\nlong\.txt \(lines 1-1 of 4; the rest did not fit, so read on from line 2\)\n1\ta{30000}\n/);
   assert.match(results[9], /^Result of read:\nlong\.txt \(lines 2-2 of 4; the rest did not fit, so read on from line 3\)\n2\tb{30000}\n/);
   assert.match(results[10], /^Result of read:\nlong\.txt \(lines 3-3 of 4; the rest did not fit, so read on from line 4\)\n3\tc{39998} … \(10002 more characters of this line cut\)/);
   assert.match(results[11], /^Result of read:\nError: long\.txt has 4 lines\./);
+  assert.match(results[12], /^Result of search:\n\(Nothing matches that as a pattern; these lines have it exactly as written\.\)\nadd\.js:1:export const add = \(a, b\) => a \+ b;\n/);
+  assert.match(results[13], /^Result of search:\nNo matches: that is no pattern \(.+\), and nothing has it exactly as written either\.\n/);
+  assert.match(results[14], /^Result of search:\ntest\/add\.test\.js:1:import assert from 'node:assert\/strict';\ntest\/add\.test\.js:2:import \{ test \} from 'node:test';\n/);
+  assert.match(results[15], /^Result of search:\ntest\/add\.test\.js\n2:import \{ test \} from 'node:test';\n3-import \{ add \} from '\.\.\/add\.js';\n4-test\('adds'.*\n\(Step 16 of 100\.\)$/);
+  assert.match(results[16], /^Result of read:\nError: read needs path, the file\.\n/);
+  assert.match(results[17], /^Result of read:\nError: test is a folder: list it, or read a file in it\.\n/);
 });
 
 test('the agent runs tests by name, the end-to-end ones only so, and says when a name matches none', async () => {
@@ -537,63 +592,54 @@ test('a task not finished keeps its work on its branch, the next try carries on 
   assert.deepEqual(company.status().workers[0].steps.length > 0, true);
 });
 
-test('a try out of steps leaves a note with its work, and the next try is taken at once, a few times before it is stuck', async () => {
+test('a task out of steps gets as many again, its conversation kept, a couple of times, and is then stuck with a note for the next try', async () => {
   const { dir, origin, repo } = await project();
   const github = hub([issue(16, 'add a multiply', 'And fix add.'), issue(17, 'never ends', '')]);
-  const tasks = [];
+  const taken = [];
+  let given = null;
   const llm = scripted((messages) => {
     const task = messages[1].content;
     const last = messages.at(-1).content;
-    if (last.startsWith('You are out of steps.')) return { summary: task.includes('#16') ? 'Done: mul.js. Left: fix add in add.js.' : 'Nothing much.' };
+    if (last.startsWith('You are out of steps for now')) return { summary: task.includes('#16') ? 'Done: mul.js. Left: fix add in add.js.' : 'Still looking.' };
+    if (last.startsWith('You are out of steps.')) return { summary: 'Nothing much.' };
     const n = messages.filter((m) => m.role === 'assistant').length;
-    if (n === 0) tasks.push(task);
-    if (task.includes('#17')) return n === 0 ? { thought: 'a file', tool: 'write', path: `try-${tasks.filter((t) => t.includes('#17')).length}.txt`, content: 'x\n' } : { thought: 'look', tool: 'list', path: '' };
-    if (!task.includes('An earlier try')) return n === 0 ? { thought: 'mul first', tool: 'write', path: 'mul.js', content: 'export const mul = (a, b) => a * b;\n' } : { thought: 'look', tool: 'list', path: '' };
-    if (n === 0) return { thought: 'fix add', tool: 'edit', path: 'add.js', old: 'a - b', new: 'a + b' };
+    if (n === 0) taken.push(Number(task.match(/#(\d+)/)[1]));
+    if (task.includes('#17')) return n === 0 ? { thought: 'a file', tool: 'write', path: 'try.txt', content: 'x\n' } : { thought: 'look', tool: 'list', path: '' };
+    const more = messages.findLastIndex((m) => m.role === 'user' && m.content.startsWith('You get 100 more steps'));
+    if (more < 0) return n === 0 ? { thought: 'mul first', tool: 'write', path: 'mul.js', content: 'export const mul = (a, b) => a * b;\n' } : { thought: 'look', tool: 'list', path: '' };
+    if (more === messages.length - 1) {
+      given = messages;
+      return { thought: 'fix add', tool: 'edit', path: 'add.js', old: 'a - b', new: 'a + b' };
+    }
     return { thought: 'done', tool: 'done', title: 'Add mul and fix add', summary: 'Both.' };
   });
-  const company = new Company({ llm, github, repoDir: repo, workDir: join(dir, 'work'), settings: { ...defaultSettings({}), workers: 1, propose: false }, log: () => {} });
+  const runs = await new Runs({ dir: await tempDir() }).load();
+  const company = new Company({ llm, github, repoDir: repo, workDir: join(dir, 'work'), settings: { ...defaultSettings({}), workers: 1, propose: false }, log: () => {}, runs });
   await company.start();
   after(() => company.stop());
   await eventually(() => github.pullsMade.length === 1 && github.issues[1].labels.includes(LABELS.stuck) && !company.workers[0].issue, 120000);
+  assert.deepEqual(taken, [16, 17], 'each taken once, and #16 finished before #17');
+  const [last, first] = runs.list(0);
 
-  // #16: out of steps once, carried on at once with its note, and finished.
-  assert.ok(!github.issues[0].labels.includes(LABELS.stuck));
-  assert.ok(github.comments.some((c) => c.n === 16 && /ran out of steps on this, try 1 of 3:\n\nran out of steps \(100\)\n\nDone: mul\.js\. Left: fix add in add\.js\.\n\nThe work so far is kept on the branch `ctb\/issue-16`, and the next try carries on from it now\./.test(c.body)));
-  assert.match(tasks.find((t) => t.includes('#16') && t.includes('An earlier try')), /What that try said when it stopped:\n\nran out of steps \(100\)\n\nDone: mul\.js\. Left: fix add in add\.js\./);
+  // #16: out of steps once, then 100 more with all it had done still in
+  // view and where it got to in its own words, and finished in the same run.
+  assert.equal(given.filter((m) => m.role === 'assistant').length, 100);
+  assert.equal(given[2].tool_calls[0].function.name, 'write', 'its first step still there');
+  assert.equal(given.at(-1).content, 'You get 100 more steps to finish, with everything above. Where you are, as you said just now:\n\nDone: mul.js. Left: fix add in add.js.\n\nCarry on from there.');
+  assert.deepEqual([first.issue.number, first.ok, first.steps], [16, true, 102]);
+  const run = await runs.read(first.id);
+  assert.deepEqual(run.events.filter((e) => e.type === 'step' && e.step.tool === 'carry').map((e) => [e.n, e.step.until]), [[100, 200]]);
+  assert.ok(run.events.some((e) => e.type === 'note' && e.text === 'Out of steps at step 100: 100 more given, the conversation kept (1 of 2).'));
+  assert.ok(!github.comments.some((c) => c.n === 16 && /out of steps/.test(c.body)), 'nothing for GitHub until it is done');
   assert.equal(git(origin, 'diff', '--name-only', 'main', 'ctb/issue-16'), 'add.js\nmul.js');
-  // #17: three tries out of steps, then stuck for a person to look at, all three tries' work kept.
-  assert.equal(tasks.filter((t) => t.includes('#17')).length, 3);
-  assert.equal(git(origin, 'log', '--format=%s', 'main..ctb/issue-17'), 'Work so far on #17\nWork so far on #17\nWork so far on #17');
-  assert.ok(github.comments.some((c) => c.n === 17 && /could not finish this:\n\nran out of steps \(100\)\n\nNothing much\./.test(c.body)));
-});
 
-test('a worker finishes its own task before taking another, even one waiting longer', async () => {
-  const { dir, repo } = await project();
-  const github = hub([issue(20, 'add a multiply', 'And fix add.')]);
-  const taken = [];
-  const llm = scripted((messages) => {
-    const task = messages[1].content;
-    const last = messages.at(-1).content;
-    if (last.startsWith('You are out of steps.')) return { summary: 'Done: mul.js. Left: fix add.' };
-    const n = messages.filter((m) => m.role === 'assistant').length;
-    if (n === 0) {
-      taken.push(Number(task.match(/#(\d+)/)[1]));
-      // While #20 is under way, an older task turns up on the board (its
-      // proposal approved, say), ahead of it.
-      if (taken.length === 1) github.issues.unshift(issue(19, 'older', ''));
-    }
-    if (task.includes('#19')) return { thought: 'no', tool: 'give_up', summary: 'not now' };
-    if (!task.includes('An earlier try')) return n === 0 ? { thought: 'mul first', tool: 'write', path: 'mul.js', content: 'export const mul = (a, b) => a * b;\n' } : { thought: 'look', tool: 'list', path: '' };
-    if (n === 0) return { thought: 'fix add', tool: 'edit', path: 'add.js', old: 'a - b', new: 'a + b' };
-    return { thought: 'done', tool: 'done', title: 'Add mul and fix add', summary: 'Both.' };
-  });
-  const company = new Company({ llm, github, repoDir: repo, workDir: join(dir, 'work'), settings: { ...defaultSettings({}), workers: 1, propose: false }, log: () => {} });
-  await company.start();
-  after(() => company.stop());
-  await eventually(() => github.pullsMade.length === 1 && taken.includes(19) && !company.workers[0].issue, 120000);
-  assert.deepEqual(taken, [20, 20, 19], 'out of steps on #20, Ada carried on with it before the older #19');
-  assert.equal(company.workers[0].owns, null, 'and is free again');
+  // #17: out of steps three times, then stuck for a person to look at,
+  // its work kept with its note for whoever tries next.
+  assert.deepEqual([last.issue.number, last.ok, last.steps], [17, false, 300]);
+  assert.equal(last.why, 'ran out of steps (300)\n\nNothing much.');
+  assert.deepEqual((await runs.read(last.id)).events.filter((e) => e.type === 'step' && e.step.tool === 'carry').map((e) => [e.n, e.step.until]), [[100, 200], [200, 300]]);
+  assert.equal(git(origin, 'log', '--format=%s|%b', 'main..ctb/issue-17'), 'Work so far on #17|ran out of steps (300)\n\nNothing much.');
+  assert.ok(github.comments.some((c) => c.n === 17 && /could not finish this:\n\nran out of steps \(300\)\n\nNothing much\./.test(c.body)));
 });
 
 test('a task a restart cuts off carries on where it was, worktree and conversation and all', async () => {

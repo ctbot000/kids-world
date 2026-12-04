@@ -4,17 +4,17 @@
 // a step at a time. It calls its tools natively (llm.act): each answer, a
 // step, is its thinking and one tool call or several, and its thinking goes
 // back to it with the results, so it keeps its plan from one step to the
-// next. The tools: list, read, search, write, edit, test, diff, and done or
-// give_up at the end. Every path stays inside the worktree, the only command
-// it can run is node's test runner on a test file there (the end-to-end
-// tests a name at a time), and a JavaScript or JSON file it writes or edits
-// is checked for syntax errors at once.
+// next. The tools: plan, list, read, search, write, edit, test, diff, and
+// done or give_up at the end. Every path stays inside the worktree, the only
+// command it can run is node's test runner on a test file there (the
+// end-to-end tests a name at a time), and a JavaScript or JSON file it
+// writes or edits is checked for syntax errors at once.
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-export const TOOLS = ['list', 'read', 'search', 'write', 'edit', 'test', 'diff', 'done', 'give_up'];
+export const TOOLS = ['plan', 'list', 'read', 'search', 'write', 'edit', 'test', 'diff', 'done', 'give_up'];
 
 // Steps for one task, a step being one answer from the model, however many
 // tools it calls in it. A change across a few big files took a worker more
@@ -29,6 +29,10 @@ const LOOK_UNTIL = 0.6;
 const LOOKING = new Set(['list', 'read', 'search']);
 // What a worker out of steps is asked for, for the next try to carry on from.
 const HANDOFF = 'You are out of steps. What you have changed is kept, and the next try carries on from it, starting with only the task and what you write now. Write that note: what is done (files and what each change does), what is left to do, and anything to check or fix first (a test not yet run, an edit that may be wrong). Plain, short lines, at most 15, as your answer in words: call no tool.';
+// What a worker out of steps that gets more (carryOn) is asked for first:
+// where it is, in its own words, near the end of the conversation, as the
+// older results in it are cut short.
+const TAKE_STOCK = 'You are out of steps for now, and get as many again to finish, with everything above kept. First take stock, to keep your bearings: what is done (files and what each change does), what is left to do, and anything to check or fix first (a test not yet run, an edit that may be wrong). Plain, short lines, at most 15, as your answer in words: call no tool.';
 const HANDOFF_MAX = 3000;
 // The model's failures in a row (an empty answer now and then) a task survives.
 const FAILURES = 5;
@@ -60,6 +64,16 @@ const KEEP_TO = 0.6;
 // (what is given back must be as it came).
 const THINK_CHARS = 80000;
 const SEARCH_HITS = 100;
+// The most lines a search shows after each match.
+const AFTER_MAX = 30;
+// A query with these in means something else as a pattern than as text.
+const PATTERN_CHARS = /[\\^$.|?*+()[\]{}]/;
+// The most steps in a plan, and characters in one; and how many steps the
+// plan may stay where it is before the model is reminded to move it on (a
+// worker planned five and did them all on the first).
+const PLAN_STEPS = 20;
+const PLAN_STEP_MAX = 200;
+const PLAN_STALE = 15;
 const TEST_MS = 6 * 60000;
 // The end-to-end tests: real Chrome pages playing the game, far too many to
 // run at once, so a name at a time, given longer. On a Mac they run kept
@@ -90,15 +104,16 @@ const tool = (name, description, properties = {}, required = []) => ({
 const str = (description) => ({ type: 'string', description });
 
 export const TOOL_DEFS = [
+  tool('plan', `Your plan for the task: its steps in order, a short line each, and the one you are on, which is shown after every result. Make it once you know where the change goes; as you start each next step, call it again with now alone (the steps are kept). Call it in the same answer as other calls, never on its own.`, { steps: { type: 'array', items: { type: 'string' }, description: `The steps, in order, each written out (at most ${PLAN_STEPS}); leave them out to keep the ones you have.` }, now: { type: 'integer', description: 'The step you are on now, counting from 1.' } }, ['now']),
   tool('list', 'The files and folders in a folder of the project.', { path: str('The folder; "" for the top.') }),
   tool('read', `A file's lines, numbered: up to ${READ_LINES} at a time, fewer when they are long (about ${READ_MAX / 1000},000 characters). What you read stays above: read each part once and go back to it there.`, { path: str('The file.'), from: { type: 'integer', description: 'The first line, counting from 1.' }, to: { type: 'integer', description: 'The last line.' } }, ['path']),
-  tool('search', `Lines containing a text, in a file or a folder or everywhere (up to ${SEARCH_HITS} shown).`, { query: str('What to find: the text exactly as written, or with regex a Perl regular expression.'), path: str('A file or folder to look in; leave it out for everywhere.'), regex: { type: 'boolean', description: 'query is a Perl regular expression, such as "stepBombs\\s*\\(".' }, ignore_case: { type: 'boolean', description: 'Capital and small letters alike.' } }, ['query']),
+  tool('search', `Lines matching a Perl regular expression, in a file or a folder or everywhere (up to ${SEARCH_HITS} shown): "spray|splash" finds either word, "stepBombs\\s*\\(" a call. Escape . ( ) [ ] { } + * ? | ^ $ \\ to find them as written, or give exact. A query that is no pattern, or that matches nothing as one, is looked for exactly as written.`, { query: str('What to find: a regular expression, or with exact the text as written.'), path: str('A file or folder to look in; leave it out for everywhere.'), after: { type: 'integer', description: `Lines to show after each match too (up to ${AFTER_MAX}): enough to see a function or a block whole without reading the file.` }, exact: { type: 'boolean', description: 'Look for query exactly as written, not as a pattern.' }, ignore_case: { type: 'boolean', description: 'Capital and small letters alike.' } }, ['query']),
   tool('write', 'A new file, or a whole file replaced; prefer edit for an existing file. A JavaScript or JSON file is checked as it is written, and you are told of a syntax error.', { path: str('The file.'), content: str('All of it.') }, ['path', 'content']),
   tool('edit', 'Replace the text old, which must appear exactly once in the file (copy it exactly, with its indentation), with new. A JavaScript or JSON file is checked after the edit, and you are told of a syntax error.', { path: str('The file.'), old: str('The text there now.'), new: str('The text to put there instead.') }, ['path', 'old', 'new']),
   tool('test', `Run one test file in test/ with node --test, such as test/school.test.js: run the tests for what you changed. ${E2E} plays the game in real Chrome pages and is far too long to run whole: give name to run only the tests whose titles contain it, and touch to play them as on a touch screen.`, { path: str('The test file.'), name: str(`Part of the titles of the tests to run (for ${E2E}, needed).`), touch: { type: 'boolean', description: `For ${E2E}: as on a touch screen, with no mouse.` } }, ['path']),
   tool('diff', 'What you have changed so far.'),
   tool('done', 'Finished: the change is whole and the tests you ran pass. All the unit tests are run then, and any that fail come back to you.', { title: str('The pull request title: short, imperative.'), summary: str('What you changed and how you tested it, in Markdown.') }, ['title', 'summary']),
-  tool('give_up', 'The task cannot be done at all (unclear, or impossible). Not for running short of steps: when they run out, what you have changed is kept, and the next try carries on from it.', { summary: str('Why it cannot be done.') }, ['summary']),
+  tool('give_up', 'The task cannot be done at all (unclear, or impossible). Not for running short of steps: when they run out, what you have changed is kept, and the work carries on from it.', { summary: str('Why it cannot be done.') }, ['summary']),
 ];
 
 // Today's date in Korea, where the game's news is dated.
@@ -110,7 +125,8 @@ export const today = (now = Date.now()) => new Date(now + 9 * 3600000).toISOStri
 export function systemPrompt({ name, company = 'CTB', project = 'kids-world', layout = '', date = today() }) {
   return [
     `You are ${name}, a software engineer at ${company}, a company that builds ${project}: a 3D block-building island game for kids, played together in the browser, with pets and animals to ride and adventures with monsters to bop (three.js, plain ES modules, no build step; a Node server in server/; tests with node:test in test/).`,
-    'You are given one task, a GitHub issue. Do it by changing the code in your working copy with your tools, then call done. Each answer of yours is a step: call one tool in it, or several at once when they do not depend on each other (reading a few files, say). Look before you change: read the code around a change, and find how the game already does something like it, to do it the same way.',
+    'You are given one task, a GitHub issue. Do it by changing the code in your working copy with your tools, then call done. Each answer of yours is a step, and steps run out: put every call that does not wait on the result of another into one answer (three searches at once, or a search and two reads).',
+    'Work in this order. Find where the change goes, and how the game already does something like it, to do it the same way: search before you read, several names at once (a pattern such as "spray|splash"), with after to see the lines below each match, then read only the parts you need. Make a plan with plan, a short line a step. Make the change as soon as you know where it goes (a small first version if need be, then build on it), run its tests, fix what fails, and call done. What you have read stays above: go back to it there rather than reading it again.',
     'Rules: match the style, naming and comment density of the code around a change (comments in plain words saying what and why). Keep the change focused on the task, and leave alone what it does not ask to change. Never edit package-lock.json, public/vendor/ or public/keeper.json. A file you add only to try something out (a scratch test) is no part of the change: when you are done with it, write it empty, and it is left out; any file named with scratch or debug in test/ is left out too. Do not finish before the tests you ran pass.',
     'What reviews of earlier pull requests found missing most often, so check each one:',
     '- A player must get to it in play. Follow the path from the key or button (ui.js, main.js) through game.js and the message to room.js and the sims, and look for guards that already rule the case out (riding, say). A unit test that sets a state up by hand, or calls a room method directly, proves that method, not that a player gets there: test the way play goes, at its pace (a player’s moves reach the room about every 100 ms, out of step with its ticks).',
@@ -197,6 +213,12 @@ export class Agent {
     this.name = name;
     this.task = task;
     this.maxSteps = maxSteps;
+    // The steps a try gets, and where this stretch of them started: as many
+    // again come after the first when a big task carries on (carryOn), and
+    // a few more when the unit tests fail after done (extend). The pushes
+    // to get on with the change go by the stretch.
+    this.budget = maxSteps;
+    this.from = 0;
     this.onStep = onStep;
     this.onUsage = onUsage;
     this.onCall = onCall;
@@ -227,6 +249,8 @@ export class Agent {
     this.made = new Set();
     // Reads whose lines are still in view: { path, start, end, step, message }.
     this.reads = [];
+    // The model's plan ({ steps, now, at: the step it was last set }), or null.
+    this.plan = null;
   }
 
   // The conversation as the model is sent it, in the API's own shape: the
@@ -273,8 +297,11 @@ export class Agent {
     let at = null;
     for (const e of steps) {
       const step = e.step && typeof e.step === 'object' ? e.step : {};
-      if (step.tool === 'gate') {
+      // The steps given after the unit tests failed, or to carry on with:
+      // given again as they were.
+      if (step.tool === 'gate' || step.tool === 'carry') {
         this.messages.push({ role: 'user', content: e.result, result: true });
+        if (Number.isInteger(step.until)) [this.from, this.maxSteps] = [this.steps, step.until];
         answer = null;
         continue;
       }
@@ -293,8 +320,9 @@ export class Agent {
       }
       const { tool: name, id, ...args } = step;
       const call = { id: typeof id === 'string' && id ? id : `call_${this.steps}_${answer.calls.length}`, name, args };
-      // What it changed before the restart is this try's own.
+      // What it changed before the restart is this try's own, and its plan still its plan.
       if (/^Result of (write:\nWrote|edit:\nEdited) /.test(e.result)) this.made.add(this.span(step.path).path);
+      if (name === 'plan' && /^Result of plan:\nNoted/.test(e.result)) this.planned(args.steps, args.now);
       answer.calls.push(call);
       this.messages.push({ role: 'tool', id: call.id, content: e.result, result: true });
     }
@@ -360,14 +388,34 @@ export class Agent {
     return { path: rel, start, end: Math.min(Number.isInteger(to) && to >= start ? to : start + READ_LINES - 1, start + READ_LINES - 1) };
   }
 
-  // What a result says after it: the step, and a push to get on with it
-  // once NUDGE_AT of the steps are gone with nothing changed, or to finish
-  // near the end.
+  // What a result says after it: the step, the step of the plan it is on,
+  // and a push to get on with it once NUDGE_AT of this stretch's steps are
+  // gone with nothing changed, or to finish near the end.
   footer() {
     const left = this.maxSteps - this.steps;
-    if (left <= 5) return `\n(Step ${this.steps} of ${this.maxSteps}: ${left} left. Finish with done if the change is whole and its tests pass; if not, use them on it: what you have changed is kept, and the next try carries on from it.)`;
-    if (!this.made.size && this.steps >= this.maxSteps * NUDGE_AT) return `\n(Step ${this.steps} of ${this.maxSteps}, and nothing changed${this.changed.size ? ' in this try' : ''} yet: stop looking around and make the change now, a small first version if need be.)`;
-    return `\n(Step ${this.steps} of ${this.maxSteps}.)`;
+    const p = this.plan;
+    const plan = p ? ` Your plan: step ${p.now} of ${p.steps.length}, “${p.steps[p.now - 1]}”${this.steps - p.at >= PLAN_STALE ? ` (since step ${p.at}: move it on with plan when you start the next one)` : ''}.` : '';
+    if (left <= 5) return `\n(Step ${this.steps} of ${this.maxSteps}: ${left} left. Finish with done if the change is whole and its tests pass; if not, use them on it: what you have changed is kept, and the work carries on from it.${plan})`;
+    if (!this.made.size && this.steps - this.from >= (this.maxSteps - this.from) * NUDGE_AT) return `\n(Step ${this.steps} of ${this.maxSteps}, and nothing changed${this.changed.size ? ' in this try' : ''} yet: stop looking around and make the change now, a small first version if need be.${plan})`;
+    return `\n(Step ${this.steps} of ${this.maxSteps}.${plan})`;
+  }
+
+  // More steps for the conversation to go on with, told to the model as a
+  // word from outside, the step they now go to kept with it in the run log
+  // (so a restart gives them back as they were): why, 'gate' (the unit
+  // tests failing after done) or 'carry' (carryOn).
+  extend(steps, why, content) {
+    [this.from, this.maxSteps] = [this.steps, this.steps + steps];
+    return this.tell({ tool: why, until: this.maxSteps }, content);
+  }
+
+  // Out of steps on a big task, as many again, the conversation and all
+  // kept, as a person keeps going on a big change rather than starting over:
+  // first where it is, in its own words, as older results above are cut
+  // short.
+  async carryOn(steps = this.budget) {
+    const note = await this.handoff(TAKE_STOCK);
+    return this.extend(steps, 'carry', `You get ${steps} more steps to finish, with everything above.${note ? ` Where you are, as you said just now:\n\n${note}\n\nCarry on from there.` : ' Carry on from where you are.'}`);
   }
 
   async run() {
@@ -433,7 +481,7 @@ export class Agent {
         }
         let result;
         const seen = step.tool === 'read' ? this.seenAt(step.path, step.from, step.to) : 0;
-        const enough = LOOKING.has(step.tool) && !this.made.size && this.steps > this.maxSteps * LOOK_UNTIL;
+        const enough = LOOKING.has(step.tool) && !this.made.size && this.steps - this.from > (this.maxSteps - this.from) * LOOK_UNTIL;
         this.cutRead = false;
         try {
           if (enough) result = 'No more looking around until you have changed something: you have read enough. Make the change now with edit or write, a small first version if need be, from what is above; or give_up and say why.';
@@ -458,13 +506,14 @@ export class Agent {
   }
 
   // Out of steps: a note from the model for whoever carries on — what is
-  // done, what is left, what to check first. '' when it gives none.
-  async handoff() {
+  // done, what is left, what to check first — or, asked so, for itself
+  // (carryOn). '' when it gives none.
+  async handoff(ask = HANDOFF) {
     const trace = {};
     const t0 = Date.now();
     let error = null;
     try {
-      const answer = await this.llm.act([...this.sent(), { role: 'user', content: HANDOFF }], TOOL_DEFS, trace, LLM_OPTS);
+      const answer = await this.llm.act([...this.sent(), { role: 'user', content: ask }], TOOL_DEFS, trace, LLM_OPTS);
       // Words, as asked; or, calling a tool all the same, what it summed up there.
       const note = String(answer?.content ?? '').trim() || String(answer?.calls?.find((c) => typeof c.args?.summary === 'string')?.args.summary ?? '').trim();
       return note.slice(0, HANDOFF_MAX);
@@ -479,13 +528,18 @@ export class Agent {
 
   // What a tool gives back, in words for the model.
   async use(step) {
+    // A worker once read three files with no path, and was told only that
+    // the top folder cannot be read.
+    if (['read', 'write', 'edit'].includes(step.tool) && !String(step.path ?? '').trim()) return `Error: ${step.tool} needs path, the file.`;
     switch (step.tool) {
+      case 'plan':
+        return this.planned(step.steps, step.now);
       case 'list':
         return this.list(step.path);
       case 'read':
         return this.read(step.path, step.from, step.to);
       case 'search':
-        return this.search(step.query, step.path, { regex: step.regex === true, ignoreCase: step.ignore_case === true });
+        return this.search(step.query, step.path, { exact: step.exact === true || step.regex === false, after: step.after, ignoreCase: step.ignore_case === true });
       case 'write':
         return this.write(step.path, step.content);
       case 'edit':
@@ -516,7 +570,9 @@ export class Agent {
   // single line longer than all of that is cut, and the read marked so
   // (cutRead), as it is not all in view.
   async read(path, from, to) {
-    const lines = (await readFile(await this.file(path), 'utf8')).split('\n');
+    const full = await this.file(path);
+    if ((await stat(full)).isDirectory()) return `Error: ${path} is a folder: list it, or read a file in it.`;
+    const lines = (await readFile(full, 'utf8')).split('\n');
     const start = Math.max(1, Number.isInteger(from) ? from : 1);
     if (start > lines.length) return `Error: ${path} has ${lines.length} lines.`;
     const last = Math.min(lines.length, Number.isInteger(to) && to >= start ? to : start + READ_LINES - 1, start + READ_LINES - 1);
@@ -538,16 +594,53 @@ export class Agent {
     return `${path} (lines ${start}-${end} of ${lines.length}${more})\n${out.join('\n')}`;
   }
 
-  async search(query, path = '', { regex = false, ignoreCase = false } = {}) {
+  // The plan as the model gave it, kept for the footer, or why not: steps
+  // left out move the plan on, the steps kept.
+  planned(steps, now) {
+    const list = steps === undefined && this.plan ? this.plan.steps : Array.isArray(steps) ? steps.map((s) => String(s ?? '').trim()).filter(Boolean) : [];
+    if (!list.length) return 'Error: plan needs steps, a short line each.';
+    if (list.length > PLAN_STEPS) return `Error: at most ${PLAN_STEPS} steps; put small ones together.`;
+    // A worker's first plan once was ["..."].
+    if (list.some((s) => !/\p{L}/u.test(s))) return 'Error: write each step out in words.';
+    const on = Number.isInteger(now) ? Math.min(Math.max(now, 1), list.length) : 1;
+    this.plan = { steps: list.map((s) => (s.length > PLAN_STEP_MAX ? `${s.slice(0, PLAN_STEP_MAX)}…` : s)), now: on, at: this.steps };
+    return `Noted: step ${on} of ${list.length}, “${this.plan.steps[on - 1]}”.`;
+  }
+
+  // Lines matching a pattern (Perl's), or the text as written: as written
+  // too when it is no pattern git can read, or matches nothing as one (a
+  // worker meaning a call wrote toast\( so, and one meaning either name
+  // a|b, when the search took the text as written unless told otherwise).
+  // With after, the lines below each match, under each file's name.
+  async search(query, path = '', { exact = false, after = 0, ignoreCase = false } = {}) {
     if (!query) return 'Error: search needs a query.';
-    const where = path ? await this.file(path) : this.root;
-    const { code, out } = await run('git', ['grep', '-n', '-I', regex ? '-P' : '-F', ...(ignoreCase ? ['-i'] : []), '--untracked', '-e', query, '--', relative(this.root, where) || '.'], { cwd: this.root });
+    const where = relative(this.root, path ? await this.file(path) : this.root) || '.';
+    const below = Number.isInteger(after) ? Math.min(Math.max(after, 0), AFTER_MAX) : 0;
+    const grep = (plain) => run('git', ['grep', '-n', '-I', plain ? '-F' : '-P', ...(ignoreCase ? ['-i'] : []), ...(below ? ['--heading', '-A', String(below)] : []), '--untracked', '-e', query, '--', where], { cwd: this.root });
+    let { code, out } = await grep(exact);
+    let said = '';
     // git grep says 1 for no matches, more for a mistake (a bad pattern, say).
+    if (!exact && code !== 0 && PATTERN_CHARS.test(query)) {
+      const plain = await grep(true);
+      if (plain.code === 0) {
+        said = code === 1 ? '(Nothing matches that as a pattern; these lines have it exactly as written.)\n' : '(That is no pattern, so it was looked for exactly as written.)\n';
+        ({ code, out } = plain);
+      } else if (code > 1) return `No matches: that is no pattern (${out.trim().split('\n')[0].replace(/^fatal: /, '')}), and nothing has it exactly as written either.`;
+    }
     if (code > 1) return `Error: ${out.trim().split('\n').slice(0, 3).join(' ')}`;
-    const hits = out.split('\n').filter(Boolean);
-    // A pattern sent as plain text (a worker searched toast\( twice so).
-    if (!hits.length) return `No matches.${!regex && query.includes('\\') ? ' The query has a backslash and was looked for exactly as written: give regex true to search with it as a pattern.' : ''}`;
-    return `${hits.slice(0, SEARCH_HITS).map((l) => cut(l, 300)).join('\n')}${hits.length > SEARCH_HITS ? `\n… and ${hits.length - SEARCH_HITS} more matches` : ''}`;
+    const lines = out.split('\n').filter(Boolean);
+    if (!lines.length) return 'No matches.';
+    // A match is a line of its own, or, with after, one numbered n: (the
+    // lines after it n-, files' names and -- between).
+    const isMatch = below ? (l) => /^\d+:/.test(l) : () => true;
+    const shown = [];
+    let matches = 0;
+    for (const l of lines) {
+      if (isMatch(l) && ++matches > SEARCH_HITS) continue;
+      if (matches <= SEARCH_HITS) shown.push(cut(l, 300));
+    }
+    while (below && shown.length && !/^\d+[:-]/.test(shown.at(-1))) shown.pop();
+    return `${said}${shown.join('\n')}${matches > SEARCH_HITS ? `\n… and ${matches - SEARCH_HITS} more matches` : ''}`;
   }
 
   // What is wrong with a JavaScript or JSON file just written: '' when
