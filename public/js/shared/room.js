@@ -4123,8 +4123,9 @@ export class Room {
   // ------------------------------------------------ dishes
 
   // Food set on a dish, or taken off it (dish.js), by someone standing at
-  // it: kept, and passed on to everyone else. `food` is the pieces on it
-  // after the change, [] when the last is taken off.
+  // it — or a piece a pet of theirs ate (pets.js, pet: true): kept, and
+  // passed on to everyone else. `food` is the pieces on it after the
+  // change, [] when the last is taken off.
   dish(conn, p, msg) {
     const at = msg.at;
     if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isInteger) || !isDish(this.world.get(...at))) return;
@@ -4151,7 +4152,8 @@ export class Room {
     else this.dishes.delete(k);
     // To everyone, whoever did it too: it is when the island says so that
     // their basket gives the piece up, or gets it back (game.js dishHeard).
-    this.broadcast({ t: 'dish', pid: p.id, at, food });
+    // A pet's bite says so with pet set, and no basket to change.
+    this.broadcast({ t: 'dish', pid: p.id, at, food, ...(msg.pet === true && p.look?.pet ? { pet: true } : {}) });
     this.changed();
   }
 

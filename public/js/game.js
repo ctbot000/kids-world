@@ -1715,11 +1715,16 @@ export class Game extends EventTarget {
     const cam = this.renderer.camera.position;
     const now = performance.now();
     const fx = this.renderer.effects;
+    // The dishes with food on them, for the pets to find their dinner (pets.js).
+    const dishes = this.dishList();
     for (const pet of this.pets.values()) {
       const owner = this.petOwner(pet.pid);
       if (!owner) continue;
       const sim = pet.sim;
-      const ev = stepPet(this.world, sim, owner, dt, { night });
+      const ev = stepPet(this.world, sim, owner, dt, { night, dishes });
+      // A piece off a dish: only its owner's page tells the island, so one
+      // bite is one piece off the plate for everyone (petEat).
+      if (ev.eat && pet.pid === this.pid) this.petEat(ev.eat);
       // Curled up in its bed it stays put: nothing shoves it out.
       const abed = sim.mode === 'bed' && sim.state === 'sleep';
       if (!abed && !sim.info.flies && sim.mode !== 'ride' && keepApart(this.world, sim.body, this.standing(`pet${pet.pid}`), `pet${pet.pid}`)) [sim.x, sim.z] = [sim.body.x, sim.body.z];
@@ -4999,14 +5004,48 @@ export class Game extends EventTarget {
     this.emit('dish');
   }
 
+  // The dishes with food on them, as this page sees them, for a pet to find
+  // its dinner (pets.js stepPet). None where the table cannot be laid at all.
+  dishList() {
+    if (this.staysAsMade) return null;
+    return [...this.renderer.terrain.dishFood].map(([key, food]) => {
+      const [x, y, z] = key.split(',').map(Number);
+      return { x, y, z, food };
+    });
+  }
+
+  // A pet of yours ate a piece off a dish (pets.js ev.eat): a dish message
+  // like your own, with pet set — the island takes the piece off the plate
+  // for everyone, and nothing comes back to your basket, for the pet ate it.
+  petEat(eat) {
+    const was = this.dishFood(eat.x, eat.y, eat.z);
+    const i = was.indexOf(eat.piece);
+    if (i < 0) return;
+    this.send({ t: 'dish', at: [eat.x, eat.y, eat.z], food: was.filter((_, n) => n !== i), pet: true });
+  }
+
+  // A pet ate a piece off the dish at (x, y, z) (the island's word, dish
+  // msg.pet): it munches where it stands, with hearts, for everyone there.
+  petAte(x, y, z, pid) {
+    const pet = this.pets.get(pid);
+    if (!pet) return;
+    if (pet.sim.mode !== 'ride') startTrick(pet.sim, 'eat');
+    const p = pet.model.group.position;
+    this.renderer.effects.hearts(p.x, p.y + pet.model.height, p.z, 4);
+    if (this.near(p.x, p.y, p.z, 20)) this.sound.play('yum');
+  }
+
   // A dish changed, by whoever: drawn so. If it was you, the piece put on
-  // leaves your basket, or the one taken off goes in it.
+  // leaves your basket, or the one taken off goes in it — unless a pet ate
+  // it (msg.pet): then it munches, with hearts.
   dishHeard(msg) {
     const [x, y, z] = msg.at;
     const was = this.dishFood(x, y, z);
     const food = Array.isArray(msg.food) ? msg.food : [];
     this.renderer.terrain.setDish(x, y, z, food);
-    if (msg.pid === this.pid) {
+    if (msg.pet) {
+      this.petAte(x, y, z, msg.pid);
+    } else if (msg.pid === this.pid) {
       const left = [...was];
       for (const key of food) {
         const i = left.indexOf(key);

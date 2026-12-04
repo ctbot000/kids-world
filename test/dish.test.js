@@ -125,3 +125,25 @@ test('nobody lays the table on an island that stays as it is', () => {
   assert.equal(b.all('dish').length, 0);
   assert.ok(a.all('notice').some((m) => /no laying the table/.test(m.text)));
 });
+
+test('a pet eating a piece off a dish comes off it for everyone, with no basket to change', () => {
+  const { room, a, b, pid, p, x, y, z } = island();
+  room.receive(a, { t: 'dish', at: [x, y, z], food: ['apple'] });
+  room.receive(a, { t: 'dish', at: [x, y, z], food: ['apple', 'apple'] });
+  // A pet of theirs eats one (pets.js, game.js petEat): the piece is off the
+  // plate for everyone, said with pet so nobody’s basket is in it.
+  p.look.pet = { kind: 'puppy', coat: 'brown', name: 'Biscuit' };
+  room.receive(a, { t: 'dish', at: [x, y, z], food: ['apple'], pet: true });
+  assert.deepEqual(b.all('dish').at(-1), { t: 'dish', pid, at: [x, y, z], food: ['apple'], pet: true });
+  assert.deepEqual(room.packDishes(), [[x, y, z, ['apple']]]);
+  // Someone with no pet says so, and it is just a piece taken (pet left off).
+  p.look.pet = null;
+  room.receive(a, { t: 'dish', at: [x, y, z], food: [], pet: true });
+  assert.deepEqual(b.all('dish').at(-1), { t: 'dish', pid, at: [x, y, z], food: [] });
+  assert.equal(room.packDishes().length, 0, 'the plate is empty, and saved so');
+  // Only ever one piece at a time, pet or no pet.
+  room.receive(a, { t: 'dish', at: [x, y, z], food: ['apple', 'fish'] });
+  room.receive(a, { t: 'dish', at: [x, y, z], food: [], pet: true });
+  assert.equal(b.all('dish').length, 4, 'none of those');
+});
+
