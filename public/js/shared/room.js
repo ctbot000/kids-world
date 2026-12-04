@@ -1532,9 +1532,14 @@ export class Room {
   }
 
   // Someone petting a player's pet, or giving it a fruit, for everyone to
-  // see. Pets are no island's: every page moves them itself (pets.js), so
-  // this is all the island hears of them.
+  // see; or its owner's page telling of its dinner (petDinner). Pets are no
+  // island's: every page moves them itself (pets.js), so this is all the
+  // island hears of them.
   petOp(p, msg) {
+    if (msg.op === 'dinner' || msg.op === 'eat') {
+      this.petDinner(p, msg);
+      return;
+    }
     const owner = this.players.get(msg.pid);
     if (!owner?.online || !owner.look?.pet) return;
     if (msg.op === 'feed' && B.isFood(msg.fruit)) this.broadcast({ t: 'pfx', pid: owner.id, by: p.id, fx: 'yum', fruit: msg.fruit });
@@ -4124,7 +4129,8 @@ export class Room {
 
   // Food set on a dish, or taken off it (dish.js), by someone standing at
   // it: kept, and passed on to everyone else. `food` is the pieces on it
-  // after the change, [] when the last is taken off.
+  // after the change, [] when the last is taken off. (A pet's bite is
+  // petDinner's.)
   dish(conn, p, msg) {
     const at = msg.at;
     if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isInteger) || !isDish(this.world.get(...at))) return;
@@ -4152,6 +4158,30 @@ export class Room {
     // To everyone, whoever did it too: it is when the island says so that
     // their basket gives the piece up, or gets it back (game.js dishHeard).
     this.broadcast({ t: 'dish', pid: p.id, at, food });
+    this.changed();
+  }
+
+  // A pet's dinner (pets.js), as its owner's page tells it, standing near
+  // the dish: where it is off to (op dinner), for everyone's page to send it
+  // there too, and then its bite (op eat) — one piece off the plate, the one
+  // it went for if still there, taken by the island itself, so nothing comes
+  // to or from a basket (pet: true).
+  petDinner(p, msg) {
+    const at = msg.at;
+    if (!p.look?.pet || !Array.isArray(at) || at.length !== 3 || !at.every(Number.isInteger) || !isDish(this.world.get(...at))) return;
+    if (Math.hypot(p.s[0] - at[0] - 0.5, p.s[2] - at[2] - 0.5) > REACH + 1 || Math.abs(p.s[1] - at[1]) > 4) return;
+    const k = this.world.index(...at);
+    const was = this.dishes.get(k)?.food ?? [];
+    if (!was.length) return;
+    if (msg.op === 'dinner') {
+      this.broadcast({ t: 'pfx', pid: p.id, by: p.id, fx: 'dinner', at });
+      return;
+    }
+    const i = Math.max(0, was.indexOf(msg.piece));
+    const food = was.filter((_, n) => n !== i);
+    if (food.length) this.dishes.set(k, { x: at[0], y: at[1], z: at[2], food });
+    else this.dishes.delete(k);
+    this.broadcast({ t: 'dish', pid: p.id, at, food, pet: true });
     this.changed();
   }
 

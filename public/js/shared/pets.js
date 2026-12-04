@@ -11,7 +11,9 @@
 // tit) flies round you and sits on your head when you stand still; a baby
 // dragon flies round you and lands beside you. Left far behind, or stuck,
 // a pet pops over to you. And it does tricks: whatever you do (a wave, a
-// dance), it does too.
+// dance), it does too. A dish with food on it (shared/dish.js) near where
+// you settle has it walking over to eat a piece, then leaving dishes alone
+// a while.
 //
 // Everything is timed by the steps it is given, never by the clock, so a
 // test stepping time along sees what a player would.
@@ -91,6 +93,18 @@ const BED_REMEMBER = 1;
 // A bed it got stuck on its way to (a wall in the way) is given up on for
 // this long, and it sleeps beside you instead.
 const BED_GIVE_UP = 30;
+// Dinner: a dish with food on it (shared/dish.js) this near where you have
+// settled has it walking over for a piece, and after eating one it leaves
+// dishes alone this long — a plate of three lasts a while. (Within the
+// island's reach of you too, room.js petDinner, so its bite is allowed; you
+// walking further off than DISH_RANGE + 1 before it gets there calls it
+// off.) A dish it cannot get to is given up on for this long, like a bed.
+// Sent to a dish by its owner's page (sendToDish), it waits at the plate
+// this long at most for the island's word that it ate (dinnerServed).
+const DISH_RANGE = 3;
+const DISH_AGAIN = 180;
+const DISH_GIVE_UP = 30;
+const DISH_WAIT = 6;
 
 // What a pet does when its owner does something (an emote), and how long
 // each trick takes.
@@ -160,6 +174,11 @@ export function makePet(kind, x, y, z, { yaw = 0, seed = 1 } = {}) {
     // you), looked for anew once in a while.
     bed: null,
     bedLeft: 0,
+    // The dish it is off to, or munching at (shared/dish.js): { x, y, z,
+    // piece, spot, eat }, and how long before it looks at dishes again (full,
+    // after a piece).
+    dish: null,
+    dishLeft: 0,
     rng: new Rng(seed),
   };
 }
@@ -192,10 +211,16 @@ export const petPose = (pet) => pet.trick || pet.state;
 // { x, y, z, yaw, speed, moving, flying, swimming, riding (what they ride,
 // or ''), head (the top of their head over their feet), headTaken (a
 // flying friend sits there), pose (posing while you choose how you look) }.
+// `dishes` is the dishes with food on them as this page sees them (game.js
+// dishList), for dinner: a walking pet settled near one walks over and eats
+// a piece. Only its owner's page picks that dish (picks); every other page
+// sends it to the one picked (sendToDish), so all see the same dinner.
 // Returns what happened: popped (over to you: why, as far, stuck, lost,
 // moved (you went a long way at once) or pose), splashed (into the water),
-// boarded (up onto your ride) and alighted (down off it).
-export function stepPet(world, pet, owner, dt, { night = false } = {}) {
+// boarded (up onto your ride), alighted (down off it), dinner (off to a
+// dish it picked: { x, y, z }), eat (a piece off it: { x, y, z, piece }) and
+// munch (at the plate at last, munching the piece the island said it ate).
+export function stepPet(world, pet, owner, dt, { night = false, dishes = null, picks = true } = {}) {
   const ev = { popped: false, splashed: false, boarded: false, alighted: false };
   pet.time += dt;
   // Its owner's last word, now repeated (a parrot's hearsay) — unless it has
@@ -213,18 +238,45 @@ export function stepPet(world, pet, owner, dt, { night = false } = {}) {
   const jumped = pet.last && Math.hypot(owner.x - pet.last.x, owner.y - pet.last.y, owner.z - pet.last.z) > 8;
   pet.last = { x: owner.x, y: owner.y, z: owner.z };
   if (jumped && pet.mode !== 'ride') {
+    // (Its dinner is forgotten: you are somewhere else now.)
+    pet.dish = null;
     if (pet.info.flies) popFlyer(world, pet, owner, ev, 'moved');
     else popTo(world, pet, owner, ev, 'moved');
     return ev;
   }
   if (pet.info.flies) stepFlyer(world, pet, owner, dt, night, ev);
-  else stepWalker(world, pet, owner, dt, night, ev);
+  else stepWalker(world, pet, owner, dt, night, ev, dishes, picks);
   return ev;
+}
+
+// A dinner its owner's page picked for it (stepPet's ev.dinner, told by the
+// island): off to that dish on this page too, to wait at the plate for
+// the island's word that it ate (dinnerServed). Pets that fly, ride along
+// or sleep in their bed have no dinner.
+export function sendToDish(world, pet, [x, y, z]) {
+  if (pet.info.flies || pet.mode === 'ride' || pet.mode === 'bed') return;
+  const spot = dishSpot(world, pet, { x, y, z }, pet.body);
+  if (spot) Object.assign(pet, { dish: { x, y, z, piece: null, spot, waited: 0 }, mode: 'dinner' });
+}
+
+// The island says it ate a piece (game.js petAte): it munches now, done
+// when the munch is — or, on its way to the plate still, when it gets there
+// (stepPet's ev.munch). Whether it munches now.
+export function dinnerServed(pet) {
+  if (pet.mode === 'ride') return false;
+  const dish = pet.dish;
+  if (dish && !dish.eat && Math.hypot(dish.spot.x - pet.body.x, dish.spot.z - pet.body.z) >= 0.4) {
+    dish.served = true;
+    return false;
+  }
+  if (pet.trick !== 'eat') startTrick(pet, 'eat');
+  if (dish) dish.eat = true;
+  return true;
 }
 
 // ------------------------------------------------ walking pets
 
-function stepWalker(world, pet, owner, dt, night, ev) {
+function stepWalker(world, pet, owner, dt, night, ev, dishes, picks) {
   const b = pet.body;
   // On a ride: up behind you, wherever it goes (the page puts it on the
   // animal or in the vehicle), until you get off; then down beside you.
@@ -262,14 +314,18 @@ function stepWalker(world, pet, owner, dt, night, ev) {
       pet.bed = null;
       pet.bedLeft = BED_GIVE_UP;
     }
+    if (pet.mode === 'dinner') {
+      pet.dish = null;
+      pet.dishLeft = DISH_GIVE_UP;
+    }
     popTo(world, pet, owner, ev, d > POP ? 'far' : 'stuck');
     return;
   }
   // Somewhere it cannot get any nearer to you, standing still, for a while:
   // over to you. (Behind you on the move it only keeps up, and off to its
-  // bed, or asleep in it, it is meant to be away from you.)
+  // bed, or asleep in it, or at its dinner, it is meant to be away from you.)
   const away = d + (above ? Math.abs(dy) : 0);
-  if (away > NEAR && pet.still > 0.5 && pet.mode !== 'bed') {
+  if (away > NEAR && pet.still > 0.5 && pet.mode !== 'bed' && pet.mode !== 'dinner') {
     if (away < pet.best - 0.3) {
       pet.best = away;
       pet.lost = 0;
@@ -348,27 +404,77 @@ function stepWalker(world, pet, owner, dt, night, ev) {
       pet.mode = 'follow';
       pet.rest = 0;
     }
-    if (!tricking && going && !(owner.flying && d < NEAR)) {
-      pet.mode = 'follow';
-      pet.rest = 0;
-      target = trailTarget(pet, owner);
-      fast = d > RUN_AT || owner.speed > 5.5;
-    } else if (!tricking && !owner.moving) {
-      // Settling beside you: on whichever side it is already, or in front
-      // of you to pose.
-      if (pet.mode === 'follow') {
-        pet.mode = 'rest';
-        pet.settle = 0;
-        const sx = Math.cos(owner.yaw);
-        const sz = -Math.sin(owner.yaw);
-        pet.side = (b.x - owner.x) * sx + (b.z - owner.z) * sz >= 0 ? 1 : -1;
+    // Dinner: a dish with food on it near where you have settled, and it
+    // with nothing better to do, has it walking over and eating one piece
+    // (ev.dinner and ev.eat: its owner's page tells the island, which takes
+    // the piece off for everyone, game.js petDinner). Then it leaves dishes
+    // alone for DISH_AGAIN. Only its owner's page picks the dish (picks):
+    // a friend's page draws you from snapshots a moment behind, and on its
+    // own would pick another time or none, so there the pet goes where the
+    // island says (sendToDish) and munches when it says it ate
+    // (dinnerServed). The dishes are as this page sees them, so food taken
+    // off, or the dish picked up, ends it — unless the piece was its own.
+    pet.dishLeft -= dt;
+    const dish = pet.dish;
+    if (dish) {
+      const at = (dishes ?? []).find((d) => d.x === dish.x && d.y === dish.y && d.z === dish.z);
+      const gone = picks && !dish.eat && Math.hypot(owner.x - dish.x - 0.5, owner.z - dish.z - 0.5) > DISH_RANGE + 1;
+      if ((!at?.food?.length && !dish.eat && !dish.served) || gone) {
+        endDish(pet);
+      } else if (dish.eat) {
+        // Munching at the plate; done when the trick is.
+        target = null;
+        if (!pet.trickLeft) endDish(pet);
+      } else {
+        pet.mode = 'dinner';
+        target = dish.spot;
+        // Right up at the rim, its nose over the plate; or near enough, a
+        // moment on, when something (you, standing by) keeps it from it.
+        const off = Math.hypot(dish.spot.x - b.x, dish.spot.z - b.z);
+        dish.close = off < 0.4 ? (dish.close ?? 0) + dt : 0;
+        const there = off < 0.15 || dish.close > 0.6;
+        if (there) target = null;
+        // A moment behind its owner's page, a friend's page has it run there.
+        else if (!picks && off > 1) fast = true;
+        if (there && (picks || dish.served)) {
+          dish.eat = true;
+          startTrick(pet, 'eat');
+          if (picks) {
+            pet.dishLeft = DISH_AGAIN;
+            ev.eat = { x: dish.x, y: dish.y, z: dish.z, piece: dish.piece };
+          } else ev.munch = true;
+        } else if (!picks && (there || dish.served) && (dish.waited += dt) > DISH_WAIT) {
+          // No word from the island, or no getting there: back to you.
+          endDish(pet);
+        }
       }
-      pet.settle = (pet.settle ?? 0) + dt;
-      const spot = posing ? poseSpot(owner) : heelSpot(owner, pet.side);
-      // (Posing, it shuffles over as you turn about.)
-      if (Math.hypot(spot.x - b.x, spot.z - b.z) > 0.25 && (posing || pet.settle < 2)) target = spot;
-    } else if (!tricking) {
-      pet.mode = 'follow';
+    } else if (picks && pet.dishLeft <= 0 && !owner.moving && !posing && !tricking && pet.mode !== 'bed' && !b.inWater) {
+      pet.dish = dishNear(world, dishes, owner, pet);
+      if (pet.dish) ev.dinner = { x: pet.dish.x, y: pet.dish.y, z: pet.dish.z };
+    }
+    if (!pet.dish) {
+      if (!tricking && going && !(owner.flying && d < NEAR)) {
+        pet.mode = 'follow';
+        pet.rest = 0;
+        target = trailTarget(pet, owner);
+        fast = d > RUN_AT || owner.speed > 5.5;
+      } else if (!tricking && !owner.moving) {
+        // Settling beside you: on whichever side it is already, or in front
+        // of you to pose.
+        if (pet.mode === 'follow') {
+          pet.mode = 'rest';
+          pet.settle = 0;
+          const sx = Math.cos(owner.yaw);
+          const sz = -Math.sin(owner.yaw);
+          pet.side = (b.x - owner.x) * sx + (b.z - owner.z) * sz >= 0 ? 1 : -1;
+        }
+        pet.settle = (pet.settle ?? 0) + dt;
+        const spot = posing ? poseSpot(owner) : heelSpot(owner, pet.side);
+        // (Posing, it shuffles over as you turn about.)
+        if (Math.hypot(spot.x - b.x, spot.z - b.z) > 0.25 && (posing || pet.settle < 2)) target = spot;
+      } else if (!tricking) {
+        pet.mode = 'follow';
+      }
     }
   }
   move(world, pet, owner, target, fast, dt, ev);
@@ -380,10 +486,60 @@ function stepWalker(world, pet, owner, dt, night, ev) {
     if (speed > 0.3) pet.yaw = turn(pet.yaw, Math.atan2(b.vx, b.vz), dt * 10);
   } else {
     rest(pet, owner, dt, night);
+    // At its dinner, it looks into the plate.
+    if (pet.dish && (pet.dish.eat || pet.dish.waited)) pet.yaw = turn(pet.yaw, Math.atan2(pet.dish.x + 0.5 - b.x, pet.dish.z + 0.5 - b.z), dt * 8);
   }
   pet.x = b.x;
   pet.y = b.y;
   pet.z = b.z;
+}
+
+// The dish it will have dinner from: the nearest one with food on it (the
+// dishes this page sees, stepPet) within DISH_RANGE of where you have
+// settled, at about its own height, with where it stands to eat. Null
+// without one.
+function dishNear(world, dishes, owner, pet) {
+  const b = pet.body;
+  let best = null;
+  let bestD = DISH_RANGE;
+  for (const d of dishes ?? []) {
+    if (!d?.food?.length || Math.abs(d.y - b.y) > 1.2) continue;
+    const dist = Math.hypot(d.x + 0.5 - owner.x, d.z + 0.5 - owner.z);
+    if (dist >= bestD) continue;
+    const spot = dishSpot(world, pet, d, b);
+    if (!spot) continue;
+    bestD = dist;
+    best = { x: d.x, y: d.y, z: d.z, piece: d.food[0], spot };
+  }
+  return best;
+}
+
+// Where it stands to eat from the dish at cell (x, y, z): right up against
+// a side of the dish's block, square to it, its nose over the plate — the
+// side nearest where it comes from first, then the others, wherever it fits
+// (the dish is a solid block, so it cannot stand in it). Null if nowhere.
+function dishSpot(world, pet, d, from) {
+  const r = 0.5 + pet.info.radius + 0.04;
+  const [cx, cz] = [d.x + 0.5, d.z + 0.5];
+  const ways = [
+    { x: cx + r, z: cz },
+    { x: cx - r, z: cz },
+    { x: cx, z: cz + r },
+    { x: cx, z: cz - r },
+  ].sort((p, q) => Math.hypot(p.x - from.x, p.z - from.z) - Math.hypot(q.x - from.x, q.z - from.z));
+  for (const w of ways) {
+    const at = fitAt(world, pet, w.x, w.z, d.y, 2);
+    if (at) return at;
+  }
+  return null;
+}
+
+// Dinner over (the plate empty, you walked off, the munching done): back to
+// following you.
+function endDish(pet) {
+  pet.dish = null;
+  pet.mode = 'follow';
+  pet.rest = 0;
 }
 
 // Sitting by you, looking up at you (or out with you, posing), and glancing

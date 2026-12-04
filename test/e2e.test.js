@@ -11433,6 +11433,121 @@ test('a dish: 🍽️ Dish (Q) beside it opens its window, food tapped from the 
   await page.browserContext().close();
 });
 
+test('a pet eats from a dish you put down: it walks over for a piece with hearts, the plate shows it gone to a friend at the same moment, and it does not eat again right away', { skip }, async () => {
+  const a = await openPlayer(p2p(), { name: 'Kind Owl', look: { animal: 'bear', fur: 'brown', shirt: 2, hat: 'none', pet: { kind: 'puppy', coat: 'brown', name: 'Biscuit' } } });
+  await makeIsland(a, { online: true, theme: 'Flat Land' });
+  const pid = await a.evaluate(() => window.kidsWorld.game.pid);
+  await until(a, (pid) => window.kidsWorld.game.pets.get(pid)?.kind === 'puppy', pid);
+  // A dish a couple of blocks from where you stand, on level ground, with
+  // nothing about to come between the pet and its dinner.
+  const at = await a.evaluate(async () => {
+    const B = await import('/js/shared/blocks.js');
+    const kw = window.kidsWorld;
+    const room = kw.session.link.room;
+    const b = kw.game.me.body;
+    const z = Math.floor(b.z);
+    const ground = room.world.top(Math.floor(b.x), z);
+    let x = Math.floor(b.x) + 2;
+    while (x < Math.floor(b.x) + 40 && [0, -1, -2].some((d) => room.world.top(x + d, z) !== ground)) x++;
+    room.natureCell([x, ground + 1, z], B.DISH);
+    for (const c of [...room.critters.list]) {
+      if (Math.hypot(c.x - x, c.z - z) < 16) {
+        room.critters.remove(c.id);
+        room.broadcast({ t: 'cdel', id: c.id, by: 0 });
+      }
+    }
+    return { x, y: ground + 1, z, id: B.DISH };
+  });
+  await until(a, (at) => window.kidsWorld.game.world.get(at.x, at.y, at.z) === at.id, at);
+  // You settle a couple of steps from it, two apples in your basket.
+  await a.evaluate((at) => {
+    const kw = window.kidsWorld;
+    kw.profile.addToBasket('apple', 2);
+    Object.assign(kw.game.me.body, { x: at.x - 1.8, y: at.y, z: at.z + 0.5, vx: 0, vy: 0, vz: 0, flying: false });
+    kw.game.sendMove(true);
+    for (let i = 0; i < 90; i++) kw.step(1 / 60, 1);
+  }, at);
+
+  // A friend comes, sees the dish and the puppy, and watches for hearts.
+  const code = await a.evaluate(() => window.kidsWorld.game.code);
+  const b = await openPlayer(p2p(`&code=${code}`), { name: 'Merry Seal' });
+  await clickButton(b, 'go!', '#modal');
+  await inGame(b);
+  await until(b, (pid) => window.kidsWorld.game.pets.get(pid)?.name === 'Biscuit', pid);
+  for (const page of [a, b]) {
+    await page.evaluate((at) => {
+      window.dishHearts = [];
+      const fx = window.kidsWorld.renderer.effects;
+      const was = fx.hearts.bind(fx);
+      fx.hearts = (x, y, z, n) => {
+        window.dishHearts.push({ x, y, z, n });
+        return was(x, y, z, n);
+      };
+      // How near the puppy has come to the plate, frame by frame: the friend
+      // sees it walk over, whatever moment the test looks.
+      const g = window.kidsWorld.game;
+      const stepPets = g.updatePets.bind(g);
+      window.petBy = 99;
+      g.updatePets = (dt) => {
+        const pet = [...g.pets.values()][0];
+        if (pet) window.petBy = Math.min(window.petBy, Math.hypot(pet.sim.x - at.x - 0.5, pet.sim.z - at.z - 0.5));
+        return stepPets(dt);
+      };
+    }, at);
+  }
+  // Two apples go on the plate, out of your basket, and the friend sees them.
+  await a.evaluate((at) => window.kidsWorld.game.changeDish(at, { put: 'apple' }), at);
+  await until(a, () => window.kidsWorld.profile.basket.apple === 1);
+  await a.evaluate((at) => window.kidsWorld.game.changeDish(at, { put: 'apple' }), at);
+  await until(a, () => window.kidsWorld.profile.basket.apple === 0);
+  await until(a, (at) => window.kidsWorld.game.renderer.terrain.dishFood.get(`${at.x},${at.y},${at.z}`)?.length === 2, at);
+  await until(b, (at) => window.kidsWorld.game.dishFood(at.x, at.y, at.z).length === 2, at);
+
+  // Standing there, the puppy walks over and eats one apple. The friend's
+  // page, backgrounded in the test's browser, is stepped here in real time —
+  // as a friend's page on screen steps itself — so its puppy, sent to the
+  // dish by the island (pfx dinner), walks over too.
+  await b.evaluate(async () => {
+    for (let i = 0; i < 600 && window.petBy > 1.2; i++) {
+      window.kidsWorld.step(1 / 60, 1);
+      await new Promise((done) => setTimeout(done, 15));
+    }
+  });
+  await until(a, (at) => window.kidsWorld.game.dishFood(at.x, at.y, at.z).length === 1, at);
+  const near = (page) => page.evaluate((at) => {
+    const g = window.kidsWorld.game;
+    const pet = [...g.pets.values()].find((p) => p.name === 'Biscuit');
+    return {
+      dish: g.dishFood(at.x, at.y, at.z),
+      hearts: window.dishHearts.filter((h) => Math.hypot(h.x - at.x - 0.5, h.z - at.z - 0.5) < 3),
+      petBy: window.petBy,
+      dishLeft: pet?.sim.dishLeft,
+    };
+  }, at);
+  const mine = await near(a);
+  const theirs = await near(b);
+  assert.deepEqual(mine.dish, ['apple'], 'the owner sees the plate with one left');
+  assert.deepEqual(theirs.dish, ['apple'], 'and the friend at the same moment');
+  assert.ok(mine.hearts.length, 'hearts over the puppy, for the owner');
+  assert.ok(theirs.hearts.length, 'and for the friend too');
+  assert.ok(theirs.petBy < 1.5, `the friend sees the puppy at the plate, ${theirs.petBy.toFixed(2)} from its middle at the nearest`);
+  assert.ok((mine.dishLeft ?? 0) > 150, `it leaves dishes alone for minutes yet, ${Math.round(mine.dishLeft)}s`);
+
+  // Not a second piece right away, ten seconds on — for the friend's page as
+  // well, stepped on.
+  await a.evaluate(() => window.kidsWorld.step(1 / 60, 600));
+  await b.evaluate(() => window.kidsWorld.step(1 / 60, 600));
+  assert.deepEqual(await a.evaluate((at) => window.kidsWorld.game.dishFood(at.x, at.y, at.z), at), ['apple'], 'one apple still');
+  assert.deepEqual(await b.evaluate((at) => window.kidsWorld.game.dishFood(at.x, at.y, at.z), at), ['apple'], 'for the friend too');
+  // Picking the dish up gives back only the apple still on it.
+  await a.evaluate((at) => window.kidsWorld.game.edit('pick', [at.x, at.y, at.z, 0]), at);
+  await until(a, () => window.kidsWorld.profile.basket.apple === 1);
+  await until(a, () => window.kidsWorld.session.link.room.packDishes().length === 0);
+  assert.deepEqual(pageErrors, []);
+  await a.browserContext().close();
+  await b.browserContext().close();
+});
+
 test('a Grow Island: land bought a block at a time, a friend carried along as the world grows west, and the toy box priced and one at a time', { skip }, async () => {
   const host = await openPlayer(p2p(), { name: 'Sunny Otter' });
   await makeIsland(host, { online: true, theme: 'Grow Island' });
