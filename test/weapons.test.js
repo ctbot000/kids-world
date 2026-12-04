@@ -1,16 +1,17 @@
-// The mightiest toy weapons (shared/shop.js), at the host and in the hand: each
-// harder than everything before it, and each with a way of its own. A Thunder
-// Spear's bolt leaping on from what it stabs, a Galaxy Blade's spin, a Rainbow
-// Ray reaching furthest, a Meteor Staff's meteor on everything in its blast,
-// and a King's Punch Glove whose charged punch is a shockwave round everything
-// in front of you.
+// The mightiest toy weapons (shared/shop.js), at the host and in the hand: the
+// dearest, each harder than everything cheaper, and each with a way of its own. A Thunder
+// Spear's bolt leaping on from what it stabs, a Diamond Hammer bopping as the
+// Star Hammer does, a Galaxy Blade's spin, a Rainbow Ray reaching furthest, a
+// Meteor Staff's meteor on everything in its blast, and a King's Punch Glove
+// whose charged punch is a shockwave round everything in front of you.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as B from '../public/js/shared/blocks.js';
+import { weakTo } from '../public/js/shared/beasts.js';
 import { DRAGON_HEARTS } from '../public/js/shared/dragon.js';
 import { ARM_REACH, BOP_SLACK, KING_REACH, MONSTER_BODY } from '../public/js/shared/monsters.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
-import { cleanGear, lookWithGear, METEOR_FALL_MS, nextLevel, WEAPONS, weaponOf, wornWeapon } from '../public/js/shared/shop.js';
+import { cleanGear, lookWithGear, METEOR_FALL_MS, WEAPONS, weaponOf, wornWeapon } from '../public/js/shared/shop.js';
 import { cleanLook } from '../public/js/shared/words.js';
 import { World } from '../public/js/shared/world.js';
 import { Avatar, SWINGS, swingPose } from '../public/js/render/avatar.js';
@@ -47,33 +48,52 @@ function meadow(weapon) {
   return { room, time, w, c, x, z, monster, pid: c.all('welcome')[0].you };
 }
 
-test('the mightiest go last, each dearer and harder than everything before it, so saved weapons stay what they were', () => {
+test('the shop has the weapons by price, and the mightiest, the dearest, each hit harder than everything cheaper but the Diamond Hammer', () => {
   assert.deepEqual(
     WEAPONS.map((w) => w.key),
-    ['sword', 'blaster', 'hammer', 'lavablade', 'bombrod', 'bow', 'thunderspear', 'galaxyblade', 'rainbowray', 'meteorstaff', 'punchglove'],
+    ['sword', 'blaster', 'hammer', 'lavablade', 'bombrod', 'bow', 'thunderspear', 'diamondhammer', 'galaxyblade', 'rainbowray', 'meteorstaff', 'punchglove'],
   );
-  for (const [i, w] of WEAPONS.entries()) {
+  for (const [i, w] of WEAPONS.entries()) if (i) assert.ok(w.price > WEAPONS[i - 1].price, `${w.name} dearer than the ${WEAPONS[i - 1].name}`);
+  // From the Thunder Spear on, each harder than everything cheaper, but the
+  // Diamond Hammer: a Star Hammer paid for in diamonds, which goes by what
+  // they would sell for.
+  const plain = WEAPONS.filter((w) => w.key !== 'diamondhammer');
+  for (const [i, w] of plain.entries()) {
     if (i < 6) continue;
     // The King's Punch Glove's bop is seven hearts, like a Galaxy Blade's; its
     // charge is what makes it the mightiest.
     const hit = w.shock ?? w.power;
-    for (const before of WEAPONS.slice(0, i)) {
-      assert.ok(w.price > before.price, `${w.name} dearer than the ${before.name}`);
+    for (const before of plain.slice(0, i)) {
       assert.ok(hit > before.power, `${w.name} hits harder than the ${before.name}`);
       assert.ok(w.king > before.king, `a boss feels the ${w.name} more than the ${before.name}`);
     }
     assert.ok(w.does.length > 20 && w.icon && w.uses > 0, w.name);
   }
-  // Bought one after another, and each in the look friends and the island see.
+  // The Diamond Hammer: as hard and as far as the Star Hammer, a boss feels
+  // it three times over, and it lasts as long as the longest of them.
+  const gem = weaponOf('diamondhammer');
+  const star = weaponOf('hammer');
+  assert.equal(gem.diamonds, 20);
+  assert.deepEqual([gem.power, gem.push, gem.reach], [star.power, star.push, star.reach]);
+  assert.equal(gem.king, 3);
+  assert.equal(gem.uses, Math.max(...WEAPONS.map((w) => w.uses)));
+  // Each had on its own is the one in your hand, and in the look friends and
+  // the island see.
   const look = { ...LOOK };
-  for (const [i, w] of WEAPONS.entries()) {
-    assert.equal(nextLevel(cleanGear({ weapon: i }), 'weapon').key, w.key);
-    assert.equal(wornWeapon(cleanGear({ weapon: i + 1 })).key, w.key);
-    assert.equal(cleanLook(lookWithGear(look, cleanGear({ weapon: i + 1 }))).weapon, w.key);
+  for (const w of WEAPONS) {
+    const gear = cleanGear({ weapons: [w.key] });
+    assert.equal(wornWeapon(gear).key, w.key);
+    assert.equal(cleanLook(lookWithGear(look, gear)).weapon, w.key);
   }
-  assert.equal(nextLevel(cleanGear({ weapon: WEAPONS.length }), 'weapon'), null, 'the King\'s Punch Glove is the best there is');
-  // A Lava Blade picked before they came is still what is in your hand.
-  assert.equal(wornWeapon(cleanGear({ weapon: 10, pick: { weapon: 4 } })).key, 'lavablade');
+  // A Lava Blade picked is what is in your hand, whatever else you have.
+  assert.equal(wornWeapon(cleanGear({ weapons: WEAPONS.map((w) => w.key), pick: { weapon: 'lavablade' } })).key, 'lavablade');
+});
+
+test('the Diamond Hammer swings as the Star Hammer does, and Rattlebones is weak to it as to any hammer', () => {
+  assert.equal(SWINGS.diamondhammer, SWINGS.hammer, 'the same overhead swing');
+  for (const k of [0, 0.3, 0.5, 0.9]) assert.deepEqual(swingPose(SWINGS.diamondhammer, k), swingPose(SWINGS.hammer, k));
+  assert.equal(weakTo('rattle', 'diamondhammer'), 2);
+  assert.equal(weakTo('rattle', 'thunderspear'), 1);
 });
 
 test('a Thunder Spear\'s bolt leaps on from what it stabs to the nearest three, each taking its blow, as the stabber\'s', () => {

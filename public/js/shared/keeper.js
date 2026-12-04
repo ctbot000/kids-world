@@ -293,7 +293,10 @@ export function mergeProfiles(mine, theirs) {
   // The gallery as it was last changed, on whichever device: a picture taken
   // down on one stays down.
   const gallery = b.gallery.changedAt > a.gallery.changedAt ? b.gallery : a.gallery;
-  return { name: newer.name, look: newer.look, basket: newer.basket, coins: newer.coins, potions: newer.potions, keys: newer.keys, gkeys: newer.gkeys, gear: newer.gear, changedAt: newer.changedAt, stats, stickers, gallery };
+  // A toy weapon once had stays had (none is ever given up), even from a
+  // page from before they were kept by key, which knows only some of them.
+  const gear = cleanGear({ ...newer.gear, weapons: [...a.gear.weapons, ...b.gear.weapons] });
+  return { name: newer.name, look: newer.look, basket: newer.basket, coins: newer.coins, potions: newer.potions, keys: newer.keys, gkeys: newer.gkeys, gear, changedAt: newer.changedAt, stats, stickers, gallery };
 }
 
 // Stats that are the best there has ever been, not a count to add up.
@@ -303,8 +306,8 @@ const BEST_STATS = new Set(['highest', 'soulmax', 'byheart', 'typewpm', 'rainbes
 // as there, once, when you say it was you: every sticker either has earned
 // (dated the earlier day), the two baskets, their coins and what each has
 // done added up (the highest you flew, the facts known by heart and the
-// best typing, the higher of the two), and the better gear of each kind, and the clothes
-// and capsule toys of both, the dragons both tamed, the shares both own, the
+// best typing, the higher of the two), and the better gear of each kind, and the toy
+// weapons, clothes and capsule toys of both, the dragons both tamed, the shares both own, the
 // soul weapons and parts of both, and the pictures in both galleries.
 export function addProgress(player, guest) {
   const a = keptProfile(player);
@@ -316,7 +319,9 @@ export function addProgress(player, guest) {
   const basket = {};
   for (const [key, n] of Object.entries(a.basket)) basket[key] = Math.min(999, n + (b.basket[key] ?? 0));
   const gear = cleanGear(a.gear);
-  for (const key of ['shoes', 'wings', 'skates', 'weapon']) gear[key] = Math.max(gear[key], b.gear[key] ?? 0);
+  for (const key of ['shoes', 'wings', 'skates']) gear[key] = Math.max(gear[key], b.gear[key] ?? 0);
+  const weapons = cleanGear({ weapons: [...gear.weapons, ...b.gear.weapons] });
+  Object.assign(gear, { weapons: weapons.weapons, weapon: weapons.weapon });
   gear.clothes = cleanGear({ clothes: [...gear.clothes, ...b.gear.clothes] }).clothes;
   gear.toys = addToys(gear.toys, b.gear.toys);
   gear.tames = cleanTames(gear.tames + b.gear.tames);

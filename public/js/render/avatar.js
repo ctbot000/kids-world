@@ -216,6 +216,8 @@ export const SWINGS = {
     ],
   },
 };
+// The Diamond Hammer (shop.js) comes down just as the Star Hammer does.
+SWINGS.diamondhammer = SWINGS.hammer;
 // The swings of the soul weapons (shared/souls.js), by their forms.
 export const SOUL_SWINGS = {
   // Starfall: drawn right back over the shoulder in both hands, and a great
@@ -1895,6 +1897,9 @@ const GALAXY_BLADE = [[-0.07, 0], [0.07, 0], [0.092, 0.34], [0.074, 0.62], [0, 0
 // A little crown for the back of the King's Punch Glove, cut flat, pointing +y
 // from its foot at 0: three points on its band and jewels between them.
 const CROWN = [[-0.07, 0], [0.07, 0], [0.07, 0.07], [0.035, 0.045], [0, 0.085], [-0.035, 0.045], [-0.07, 0.07]];
+// A cut diamond's outline for the Diamond Hammer's head, cut flat: its table
+// on top, its point at the bottom.
+const DIAMOND_CUT = [[-0.038, 0.038], [0.038, 0.038], [0.06, 0], [0, -0.055], [-0.06, 0]];
 
 // A lump of space rock about 1 round, with lava glowing out of the cracks
 // between its dark chunks: the Meteor Staff's little one, and the meteor it
@@ -2013,6 +2018,35 @@ export function weapon(kind) {
       star.rotation.x = Math.PI / 2;
       head.add(star);
       g.add(head);
+      break;
+    }
+    case 'diamondhammer': {
+      // The Diamond Hammer: a silver handle with a gold band, and for a head
+      // a great crystal, pale blue and lit from within — six flat facets
+      // round it and a point at each end — with a 💎 cut on each face like
+      // a sticker. Held and swung as the Star Hammer is (SWINGS).
+      const crystal = toon('#9fe8ff', { emissive: 0.35 });
+      const head = new THREE.Group();
+      head.position.y = 0.4;
+      head.rotation.z = Math.PI / 2;
+      // A facet flat to each side, for the stickers.
+      head.add(
+        mesh(cylinder(0.11, 0.11, 0.2, 6), crystal, 0, 0, 0).rotateY(Math.PI / 6),
+        mesh(cone(0.11, 0.06, 6), crystal, 0, 0.13, 0).rotateY(Math.PI / 6),
+        mesh(cone(0.11, 0.06, 6), crystal, 0, -0.13, 0).rotateY(Math.PI / 6).rotateX(Math.PI),
+      );
+      for (const side of [-1, 1]) {
+        // Its point toward the hand, as a gem hangs.
+        const gem = mesh(flatShape('gem', DIAMOND_CUT, 0.012, 0.004), toon('#4fa8ff', { emissive: 0.5 }), 0, 0, side * 0.1);
+        gem.rotation.z = -Math.PI / 2;
+        head.add(gem);
+      }
+      g.add(
+        mesh(cylinder(0.026, 0.026, 0.42, 10), toon('#dbe6f3'), 0, 0.16, 0),
+        mesh(sphere(), toon('#ffcf3f'), 0, -0.055, 0, 0.035),
+        mesh(cylinder(0.04, 0.04, 0.05, 12), toon('#ffcf3f'), 0, 0.36, 0),
+        head,
+      );
       break;
     }
     case 'lavablade': {

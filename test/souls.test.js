@@ -20,7 +20,7 @@ import { dist3, dot } from '../public/js/shared/nod/shape.js';
 import { ARENA_KEYS, isNodKey, NOD_KEYS, nodKey, nodTheme, nodWorld } from '../public/js/shared/nod/worlds/index.js';
 import { ARM_REACH } from '../public/js/shared/monsters.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
-import { cleanGear, lookWithGear, nextLevel, WEAPONS, weaponOf, wornWeapon } from '../public/js/shared/shop.js';
+import { cleanGear, lookWithGear, WEAPONS, weaponOf, wornWeapon } from '../public/js/shared/shop.js';
 import * as S from '../public/js/shared/souls.js';
 import { STAT_KEYS, STICKERS } from '../public/js/shared/stickers.js';
 import { cleanLook } from '../public/js/shared/words.js';
@@ -55,8 +55,8 @@ test('eight of them, one for each episode, none of them in any shop, each of par
     assert.ok(S.whereFound(w).includes(`${stagesOf(w.episode)} stages`), S.whereFound(w));
     assert.ok(!WEAPONS.some((s) => s.key === w.key || s.name === w.name));
   }
-  // Nothing a shop sells ever comes to one.
-  for (let i = 0; i <= WEAPONS.length; i++) assert.ok(!nextLevel(cleanGear({ weapon: i }), 'weapon')?.soul);
+  // Nothing a shop sells is one.
+  assert.ok(WEAPONS.every((w) => !w.soul));
   const best = Math.max(...WEAPONS.map((w) => w.power));
   for (const k of S.SOUL_KEYS) {
     const spec = S.soulWeapon(key(k));
@@ -364,7 +364,7 @@ test('yours, on the isle: found, put together, won, combined, held and melted, e
     assert.ok(p.meltPart('star', 0) && p.data.coins === coins + S.MELT_COINS);
     assert.ok(p.forgeSoul('rainbow') && p.forgeSoul('star') && !p.forgeSoul('star'));
     assert.ok(!p.beatSoul('nod'));
-    p.data.gear.weapon = 2;
+    p.data.gear.weapons = ['sword', 'blaster'];
     assert.ok(p.beatSoul('rainbow'));
     assert.equal(wornWeapon(p.data.gear).name, 'Prisma', 'in your hand');
     assert.equal(p.useWeapon(), null, 'and it never wears');
@@ -373,7 +373,7 @@ test('yours, on the isle: found, put together, won, combined, held and melted, e
     // Round them all, with the button by the bop button.
     const round = Array.from({ length: 4 }, () => p.nextWeapon().name);
     assert.deepEqual(round, [WEAPONS[0].name, WEAPONS[1].name, 'Prisma', 'Starfall']);
-    assert.equal(p.pickWeapon(2).key, WEAPONS[1].key);
+    assert.equal(p.pickWeapon(WEAPONS[1].key).key, WEAPONS[1].key);
     assert.equal(p.data.gear.souls.pick, '');
     p.wear('weapon', false);
     assert.equal(wornWeapon(p.data.gear), null);

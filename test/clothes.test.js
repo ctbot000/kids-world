@@ -68,8 +68,8 @@ test('a guest\'s clothes join a login\'s', () => {
   const gear = addProgress({ gear: { weapon: 1, pick: { weapon: 1 }, clothes: ['robe'], outfit: 'robe' } }, { gear: { weapon: 3, clothes: ['cape', 'robe'] } }).gear;
   assert.deepEqual(gear.clothes, ['cape', 'robe']);
   assert.equal(gear.outfit, 'robe');
-  assert.equal(gear.weapon, 3);
-  assert.deepEqual(gear.pick, { weapon: 1 }, 'the pick left as it was');
+  assert.deepEqual(gear.weapons, ['sword', 'blaster', 'hammer'], 'the toy weapons of both, from saves of when they were bought one after another');
+  assert.deepEqual(gear.pick, { weapon: 'sword' }, 'the pick left as it was');
 });
 
 // How high a jump from flat ground goes, in the gear.

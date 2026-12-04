@@ -11,7 +11,7 @@ import { addToGallery, cleanGallery, removeFromGallery } from './shared/drawing.
 import { drawToy, GASHA_PRICE, MONSTER_FIGURES, MONSTER_PRICE, TOY_MAX, TOYS, toysFound } from './shared/gashapon.js';
 import { mergeProfiles } from './shared/keeper.js';
 import { progressOf } from './shared/levels.js';
-import { CLOTHES, cleanCoins, cleanGear, cleanTames, cleanKeys, cleanPotions, COINS_MAX, KEYS_MAX, fixPrice, ISLAND_PRICE, isBroken, lookWithGear, nextLevel, POTION, sale, SEED_PACK, seedPrice, usesLeft, WEAPONS, weaponOf, wornWeapon } from './shared/shop.js';
+import { CLOTHES, canPay, cleanCoins, cleanGear, cleanTames, cleanKeys, cleanPotions, COINS_MAX, KEYS_MAX, fixPrice, ISLAND_PRICE, isBroken, ladderOf, lookWithGear, nextLevel, ownedWeapons, ownsWeapon, POTION, sale, SEED_PACK, seedPrice, usesLeft, WEAPONS, weaponOf, wornWeapon } from './shared/shop.js';
 import { buying, companiesHeld, marketsHeld, oldSharesPaid, selling, splitting } from './shared/stocks.js';
 import { canForge, drawPart, forge, fuse, MELT_COINS, meltPart, partsFound, pickedSoul, SOUL_KEY, soulsIn, soulWeapon, split, takePart, tradeParts, winSoul } from './shared/souls.js';
 import { cleanGive } from './shared/trades.js';
@@ -201,12 +201,25 @@ export class Profile extends EventTarget {
     // New skates go on in place of your shoes, and new shoes of your skates.
     const other = { shoes: 'skates', skates: 'shoes' }[kind];
     if (other && this.data.gear[other]) this.data.gear.off[other] = true;
-    if (kind === 'weapon') delete this.data.gear.wear[next.key];
-    // A new weapon goes straight into your hand (choose another any time).
-    if (kind === 'weapon') {
-      this.data.gear.pick.weapon = next.level;
-      this.data.gear.souls.pick = '';
-    }
+    this.shopped();
+    return true;
+  }
+
+  // A toy weapon (shop.js WEAPONS), any you do not have yet: paid for in
+  // coins, or the Diamond Hammer in diamonds out of the basket, and straight
+  // into your hand (choose another any time).
+  buyWeapon(key) {
+    const w = WEAPONS.find((x) => x.key === key);
+    const g = this.data.gear;
+    if (!w || ownsWeapon(g, key) || !canPay(this.data, w)) return false;
+    if (w.diamonds) this.data.basket.diamond -= w.diamonds;
+    else this.data.coins -= w.price;
+    g.weapons = WEAPONS.filter((x) => x === w || ownsWeapon(g, x.key)).map((x) => x.key);
+    g.weapon = ladderOf(g.weapons);
+    delete g.wear[key];
+    g.pick.weapon = key;
+    g.souls.pick = '';
+    delete g.off.weapon;
     this.shopped();
     return true;
   }
@@ -472,7 +485,7 @@ export class Profile extends EventTarget {
   // Skates go on your feet in place of running shoes: putting one on takes
   // the other off.
   wear(kind, on) {
-    if (!this.data.gear[kind] && !(kind === 'weapon' && this.data.gear.souls.held.length)) return;
+    if (kind === 'weapon' ? !this.weapons.length : !this.data.gear[kind]) return;
     if (on) delete this.data.gear.off[kind];
     else this.data.gear.off[kind] = true;
     const other = { shoes: 'skates', skates: 'shoes' }[kind];
@@ -480,18 +493,18 @@ export class Profile extends EventTarget {
     this.shopped();
   }
 
-  // Which of the weapons you own is in your hand (level: 1 for the first,
-  // the Foam Sword). Any you like — a long reach or a hard hit — and friends
-  // see it in your hand at once. Returns the weapon, or null.
+  // Which of the weapons you own is in your hand (key: 'sword' for the Foam
+  // Sword). Any you like — a long reach or a hard hit — and friends see it
+  // in your hand at once. Returns the weapon, or null.
   // A broken one cannot be picked until it is fixed.
-  pickWeapon(level) {
-    if (!Number.isInteger(level) || level < 1 || level > this.data.gear.weapon) return null;
-    if (isBroken(this.data.gear, WEAPONS[level - 1])) return null;
-    this.data.gear.pick.weapon = level;
+  pickWeapon(key) {
+    const w = ownedWeapons(this.data.gear).find((x) => x.key === key);
+    if (!w || isBroken(this.data.gear, w)) return null;
+    this.data.gear.pick.weapon = key;
     this.data.gear.souls.pick = '';
     delete this.data.gear.off.weapon;
     this.shopped();
-    return WEAPONS[level - 1];
+    return w;
   }
 
   // The next of your weapons round: for N, flipping through them as it is
@@ -513,7 +526,7 @@ export class Profile extends EventTarget {
     for (let i = 1; i < all.length; i++) {
       const w = all[(from + i) % all.length];
       if (w.soul) return this.pickSoul(w.id);
-      if (!isBroken(g, w)) return this.pickWeapon(WEAPONS.indexOf(w) + 1);
+      if (!isBroken(g, w)) return this.pickWeapon(w.key);
     }
     return null;
   }
@@ -521,7 +534,7 @@ export class Profile extends EventTarget {
   // Every weapon you have to carry, the shop's first and then your soul weapons.
   get weapons() {
     const g = this.data.gear;
-    return [...WEAPONS.slice(0, g.weapon), ...g.souls.held.map((id) => soulWeapon(`${SOUL_KEY}${id}`))];
+    return [...ownedWeapons(g), ...g.souls.held.map((id) => soulWeapon(`${SOUL_KEY}${id}`))];
   }
 
   // A swing that landed, with the weapon in your hand: it wears a little.
@@ -558,7 +571,7 @@ export class Profile extends EventTarget {
   fixWeapon(key) {
     const w = weaponOf(key);
     const g = this.data.gear;
-    if (!w || WEAPONS.indexOf(w) >= g.weapon) return false;
+    if (!w || !ownsWeapon(g, key)) return false;
     const price = fixPrice(g, w);
     if (!price || this.data.coins < price) return false;
     this.data.coins -= price;

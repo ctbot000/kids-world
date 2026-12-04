@@ -1,12 +1,14 @@
 // The shop: a price for everything in the basket; gear in levels, each
-// dearer and faster than the last; gear kept as bought and tidied; you
-// faster on foot, in the water and in the air in it (and as fast as anyone
-// with it taken off); selling and buying through your profile; and coins
-// and gear kept at the keeper, merged from the device that changed them
-// last and added up when a guest's progress joins a login. Toy weapons: in
-// the look the island sees, only a real one and only while worn; popping a
-// blob in fewer taps and from further away at the host, King Grumble feeling
-// a Star Hammer's bops twice; and drawn in the hand.
+// dearer and faster than the last; toy weapons bought one by one, in any
+// order, and kept by name (old saves read); gear kept as bought and
+// tidied; you faster on foot, in the water and in the air in it (and as
+// fast as anyone with it taken off); selling and buying through your
+// profile; and coins and gear kept at the keeper, merged from the device
+// that changed them last and added up when a guest's progress joins a
+// login. Toy weapons: in the look the island sees, only a real one and
+// only while worn; popping a blob in fewer taps and from further away at
+// the host, King Grumble feeling a Star Hammer's bops twice; and drawn in
+// the hand.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as B from '../public/js/shared/blocks.js';
@@ -16,7 +18,7 @@ import { AdventureSim } from '../public/js/shared/adventure.js';
 import { ARM_REACH, BLOB_HEARTS, BOP_SLACK, HIT_MS, MONSTER_BODY } from '../public/js/shared/monsters.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import { STICKERS } from '../public/js/shared/stickers.js';
-import { cleanCoins, cleanGear, COINS_MAX, fixPrice, GEAR, gearMove, SKATE_GLIDE, isBroken, lookWithGear, nextLevel, sale, sellPrice, statsOf, usesLeft, WEAPONS, wearing, weaponOf, wornWeapon } from '../public/js/shared/shop.js';
+import { canPay, cleanCoins, cleanGear, COINS_MAX, fixPrice, GEAR, gearMove, isBroken, LEGACY_WEAPONS, lookWithGear, nextLevel, priceTag, sale, sellPrice, SKATE_GLIDE, statsOf, stillToFind, usesLeft, WEAPONS, wearing, weaponOf, wornWeapon } from '../public/js/shared/shop.js';
 import { emptySouls } from '../public/js/shared/souls.js';
 import { cleanLook } from '../public/js/shared/words.js';
 import { Avatar, SWINGS, swingPose } from '../public/js/render/avatar.js';
@@ -56,7 +58,7 @@ test('the shop buys everything that goes in the basket, a jewel for more than a 
 });
 
 test('each level of gear costs more and makes you faster than the one before', () => {
-  for (const g of GEAR.filter((k) => k.key !== 'weapon')) {
+  for (const g of GEAR) {
     assert.ok(g.levels.length >= 2);
     for (let i = 1; i < g.levels.length; i++) {
       assert.ok(g.levels[i].price > g.levels[i - 1].price, `${g.levels[i].name} costs more`);
@@ -67,14 +69,17 @@ test('each level of gear costs more and makes you faster than the one before', (
 });
 
 test('gear and coins are tidied: no levels that do not exist, no made-up kinds, no silly sums', () => {
-  assert.deepEqual(cleanGear(null), { off: {}, pick: { weapon: 0 }, shoes: 0, wings: 0, skates: 0, weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls() });
-  assert.deepEqual(cleanGear({ shoes: 99, wings: -1, cape: 2, off: { shoes: true, cape: true, wings: 'yes' } }), { off: { shoes: true }, pick: { weapon: 0 }, shoes: GEAR[0].levels.length, wings: 0, skates: 0, weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls() });
-  assert.deepEqual(cleanGear({ shoes: 1.5 }), { off: {}, pick: { weapon: 0 }, shoes: 0, wings: 0, skates: 0, weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls() });
+  assert.deepEqual(cleanGear(null), { off: {}, pick: { weapon: '' }, shoes: 0, wings: 0, skates: 0, weapons: [], weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls() });
+  assert.deepEqual(cleanGear({ shoes: 99, wings: -1, cape: 2, off: { shoes: true, cape: true, wings: 'yes' } }), { off: { shoes: true }, pick: { weapon: '' }, shoes: GEAR[0].levels.length, wings: 0, skates: 0, weapons: [], weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls() });
+  assert.deepEqual(cleanGear({ shoes: 1.5 }), { off: {}, pick: { weapon: '' }, shoes: 0, wings: 0, skates: 0, weapons: [], weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls() });
+  // Toy weapons by key, each once, in the shop's order, and none made up.
+  assert.deepEqual(cleanGear({ weapons: ['bow', 'cannon', 'sword', 'bow', 3] }).weapons, ['sword', 'bow']);
+  assert.deepEqual(cleanGear({ weapons: 'sword' }).weapons, []);
   // A chosen weapon is kept, and only one of those owned: anything else
-  // falls back to the best (wornWeapon).
-  assert.equal(cleanGear({ weapon: 2, pick: { weapon: 1 } }).pick.weapon, 1);
-  assert.equal(cleanGear({ weapon: 2, pick: { weapon: 3 } }).pick.weapon, 0, 'not one of yours');
-  assert.equal(cleanGear({ weapon: 2, pick: { weapon: 'sword' } }).pick.weapon, 0);
+  // falls back to the dearest you have (wornWeapon).
+  assert.equal(cleanGear({ weapons: ['sword', 'blaster'], pick: { weapon: 'sword' } }).pick.weapon, 'sword');
+  assert.equal(cleanGear({ weapons: ['sword', 'blaster'], pick: { weapon: 'hammer' } }).pick.weapon, '', 'not one of yours');
+  assert.equal(cleanGear({ weapons: ['sword', 'blaster'], pick: { weapon: true } }).pick.weapon, '');
   assert.equal(cleanCoins(-4), 0);
   assert.equal(cleanCoins(2.5), 0);
   assert.equal(cleanCoins('12'), 0);
@@ -177,16 +182,82 @@ test('a test player’s coins never run out, whatever they buy', async () => {
     p.setUnlimited(true);
     assert.equal(p.data.coins, COINS_MAX);
     assert.equal(told, 1, 'the page shows the coins at once');
-    for (const kind of ['shoes', 'shoes', 'weapon']) assert.equal(p.buy(kind), true);
+    for (const kind of ['shoes', 'shoes']) assert.equal(p.buy(kind), true);
+    assert.equal(p.buyWeapon('punchglove'), true);
     assert.equal(p.data.gear.shoes, 2);
     assert.equal(p.data.coins, COINS_MAX, 'topped up again');
     assert.equal(new Profile('tester').data.coins, COINS_MAX, 'and kept so');
     p.setUnlimited(false);
-    assert.equal(p.buy('weapon'), true);
+    assert.equal(p.buyWeapon('sword'), true);
     assert.ok(p.data.coins < COINS_MAX, 'an ordinary player again pays');
   } finally {
     delete globalThis.localStorage;
   }
+});
+
+test('the 💎 Diamond Hammer is paid for with 20 diamonds out of the basket, never coins, wears out after 150 swings and is fixed in the shop with coins', async () => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k), key: (i) => [...store.keys()][i] ?? null, get length() { return store.size; } };
+  try {
+    const { Profile } = await import('../public/js/profile.js');
+    const p = new Profile('diamond-hammer');
+    p.data.coins = 5000;
+    const diamond = weaponOf('diamondhammer');
+    assert.equal(priceTag(diamond), '💎 20');
+    assert.equal(priceTag(weaponOf('galaxyblade')), '🪙 1200', 'the rest, as ever, in coins');
+    assert.equal(p.buyWeapon('diamondhammer'), false, 'all the coins in the world are not diamonds');
+    p.addToBasket('diamond', 19);
+    assert.equal(canPay(p.data, diamond), false);
+    assert.equal(stillToFind(p.data, diamond), 1);
+    assert.equal(p.buyWeapon('diamondhammer'), false, 'one diamond short');
+    p.addToBasket('diamond', 1);
+    assert.equal(p.buyWeapon('diamondhammer'), true, 'with no other weapon: any of them, in any order');
+    assert.deepEqual(p.data.gear.weapons, ['diamondhammer']);
+    assert.equal(p.data.basket.diamond, 0, 'the diamonds are spent');
+    assert.equal(p.data.coins, 5000, 'and not a coin');
+    assert.equal(wornWeapon(p.data.gear).key, 'diamondhammer', 'straight into your hand');
+    p.addToBasket('diamond', 20);
+    assert.equal(p.buyWeapon('diamondhammer'), false, 'one is all you need');
+    assert.equal(p.buyWeapon('thunderspear'), true);
+    assert.deepEqual(p.data.gear.weapons, ['thunderspear', 'diamondhammer'], 'kept in the shop’s order');
+    assert.equal(p.pickWeapon('diamondhammer').key, 'diamondhammer');
+    // It wears with each swing that lands, 150 of them, and then it breaks.
+    for (let i = 0; i < diamond.uses; i++) assert.equal(p.useWeapon().left, diamond.uses - 1 - i);
+    assert.equal(isBroken(p.data.gear, diamond), true);
+    assert.equal(wornWeapon(p.data.gear).key, 'thunderspear', 'broken: the dearest one that is not is in your hand');
+    assert.equal(p.pickWeapon('diamondhammer'), null, 'a broken one cannot be picked');
+    // Fixed for coins, as any weapon: half what it is worth, at the very most.
+    assert.equal(fixPrice(p.data.gear, diamond), 500);
+    assert.equal(p.fixWeapon('diamondhammer'), true);
+    assert.equal(p.data.coins, 5000 - weaponOf('thunderspear').price - 500);
+    assert.equal(wornWeapon(p.data.gear).key, 'diamondhammer', 'and back in your hand, as you had picked it');
+    assert.equal(p.nextWeapon().key, 'thunderspear', 'and N flips round to the other');
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
+test('a save from when the weapons were bought one after another keeps every one it had, and still says them so for a page from before', () => {
+  // Then, 8 was the Galaxy Blade and every one before it, and a pick was a place in that line.
+  const old = cleanGear({ weapon: 8, pick: { weapon: 3 }, wear: { galaxyblade: 10, rainbowray: 4 } });
+  assert.deepEqual(old.weapons, ['sword', 'blaster', 'hammer', 'lavablade', 'bombrod', 'bow', 'thunderspear', 'galaxyblade'], 'not the Diamond Hammer, never bought');
+  assert.equal(old.pick.weapon, 'hammer');
+  assert.deepEqual(old.wear, { galaxyblade: 10 }, 'each one’s wear by its name, of the ones you have');
+  assert.equal(wornWeapon(cleanGear({ weapon: 8 })).key, 'galaxyblade', 'with no pick, the dearest');
+  assert.deepEqual(cleanGear({ weapon: 99 }).weapons, WEAPONS.filter((w) => LEGACY_WEAPONS.includes(w.key)).map((w) => w.key));
+  assert.deepEqual(cleanGear(cleanGear(old)), old, 'read again and again, as it is');
+  // gear.weapon says how many of that line you have from the first on, as a
+  // page from before counts them: one bought out of turn is not in it.
+  const now = cleanGear({ weapons: ['sword', 'blaster', 'meteorstaff', 'diamondhammer'], pick: { weapon: 'meteorstaff' } });
+  assert.equal(now.weapon, 2);
+  // Such a page writes back only what it knows of (no weapons, a pick by
+  // place): merged, none of yours goes, and the newer copy's pick stays.
+  const merged = mergeProfiles({ name: 'Sunny Otter', gear: now, changedAt: 100 }, { name: 'Sunny Otter', gear: { weapon: 2, pick: { weapon: 2 } }, changedAt: 200 }).gear;
+  assert.deepEqual(merged.weapons, ['sword', 'blaster', 'diamondhammer', 'meteorstaff']);
+  assert.equal(merged.pick.weapon, 'blaster');
+  assert.equal(merged.weapon, 2);
+  // And a guest's weapons join a login's: every one of either.
+  assert.deepEqual(addProgress({ gear: { weapons: ['bow'], pick: { weapon: 'bow' } } }, { gear: { weapon: 2 } }).gear.weapons, ['sword', 'blaster', 'bow']);
 });
 
 test('coins and gear are kept at the keeper, from the device that changed them last, and added up for a guest', () => {
@@ -194,7 +265,7 @@ test('coins and gear are kept at the keeper, from the device that changed them l
   const theirs = { name: 'Sunny Otter', coins: 3, gear: { shoes: 2, wings: 1, off: { wings: true } }, changedAt: 200 };
   const kept = keptProfile({ ...theirs, coins: 1e12 });
   assert.equal(kept.coins, COINS_MAX);
-  assert.deepEqual(kept.gear, { off: { wings: true }, pick: { weapon: 0 }, shoes: 2, wings: 1, skates: 0, weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls() });
+  assert.deepEqual(kept.gear, { off: { wings: true }, pick: { weapon: '' }, shoes: 2, wings: 1, skates: 0, weapons: [], weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls() });
   const merged = mergeProfiles(mine, theirs);
   assert.equal(merged.coins, 3);
   assert.equal(merged.gear.shoes, 2);
@@ -251,12 +322,12 @@ test('the coins earned in all are kept at the keeper, the most of either device,
 
 test('a toy weapon is in the look the island sees while you have it on, and only a real one', () => {
   const look = { animal: 'fox', fur: 'orange', shirt: 2, hat: 'none' };
-  assert.equal(lookWithGear(look, { weapon: 0, off: {} }).weapon, undefined);
-  assert.equal(lookWithGear(look, { weapon: 3, off: {} }).weapon, 'hammer');
-  assert.equal(lookWithGear(look, { weapon: 4, off: {} }).weapon, 'lavablade', 'the best there is');
-  assert.equal(lookWithGear({ ...look, weapon: 'hammer' }, { weapon: 3, off: { weapon: true } }).weapon, undefined, 'taken off');
-  assert.equal(wornWeapon({ weapon: 1, off: {} }).key, 'sword');
-  assert.equal(wornWeapon({ weapon: 0, off: {} }), null);
+  assert.equal(lookWithGear(look, { weapons: [], off: {} }).weapon, undefined);
+  assert.equal(lookWithGear(look, { weapons: ['sword', 'hammer'], off: {} }).weapon, 'hammer');
+  assert.equal(lookWithGear(look, { weapons: ['sword', 'lavablade', 'hammer'], off: {} }).weapon, 'lavablade', 'the dearest you have');
+  assert.equal(lookWithGear({ ...look, weapon: 'hammer' }, { weapons: ['hammer'], off: { weapon: true } }).weapon, undefined, 'taken off');
+  assert.equal(wornWeapon({ weapons: ['sword'], off: {} }).key, 'sword');
+  assert.equal(wornWeapon({ weapons: [], off: {} }), null);
   assert.equal(cleanLook({ ...look, weapon: 'blaster' }).weapon, 'blaster');
   assert.equal(cleanLook({ ...look, weapon: 'lavablade' }).weapon, 'lavablade');
   assert.equal(cleanLook({ ...look, weapon: 'cannon' }).weapon, undefined);
@@ -270,21 +341,22 @@ test('a toy weapon is in the look the island sees while you have it on, and only
   // Each reaches further than an arm, and none far: no bopping from across the meadow.
   for (const w of WEAPONS) assert.ok(w.reach > 0 && ARM_REACH + w.reach <= 8, `${w.name} reaches ${w.reach}`);
   // The mightiest come after them (weapons.test.js).
-  assert.equal(WEAPONS[5].key, 'bow', 'the Toy Bow after them, so saved weapons stay what they were');
+  assert.equal(WEAPONS[5].key, 'bow', 'the Toy Bow after them');
   for (const w of WEAPONS.slice(0, 5)) assert.ok(weaponOf('bow').reach > w.reach, `the bow shoots further than the ${w.name}`);
 });
 
 test('any of the weapons you own can be the one in your hand: the one you pick, or the best', () => {
   // Picked: that one, whatever the best you have.
-  assert.equal(wornWeapon({ weapon: 3, pick: { weapon: 1 }, off: {} }).key, 'sword');
-  assert.equal(wornWeapon({ weapon: 4, pick: { weapon: 2 }, off: {} }).key, 'blaster');
-  assert.equal(lookWithGear({ animal: 'fox', fur: 'orange', shirt: 2, hat: 'none' }, { weapon: 4, pick: { weapon: 1 }, off: {} }).weapon, 'sword');
-  // No pick (or one not yours, or silly): the best you have.
-  assert.equal(wornWeapon({ weapon: 3, pick: { weapon: 4 }, off: {} }).key, 'hammer');
-  assert.equal(wornWeapon({ weapon: 3, pick: { weapon: 1.5 }, off: {} }).key, 'hammer');
-  assert.equal(wornWeapon({ weapon: 3, pick: {}, off: {} }).key, 'hammer');
+  const three = ['sword', 'blaster', 'hammer'];
+  assert.equal(wornWeapon({ weapons: three, pick: { weapon: 'sword' }, off: {} }).key, 'sword');
+  assert.equal(wornWeapon({ weapons: [...three, 'lavablade'], pick: { weapon: 'blaster' }, off: {} }).key, 'blaster');
+  assert.equal(lookWithGear({ animal: 'fox', fur: 'orange', shirt: 2, hat: 'none' }, { weapons: [...three, 'lavablade'], pick: { weapon: 'sword' }, off: {} }).weapon, 'sword');
+  // No pick (or one not yours, or silly): the dearest you have.
+  assert.equal(wornWeapon({ weapons: three, pick: { weapon: 'lavablade' }, off: {} }).key, 'hammer');
+  assert.equal(wornWeapon({ weapons: three, pick: { weapon: 1.5 }, off: {} }).key, 'hammer');
+  assert.equal(wornWeapon({ weapons: three, pick: {}, off: {} }).key, 'hammer');
   // Taken off: none at all, picked or not.
-  assert.equal(wornWeapon({ weapon: 3, pick: { weapon: 1 }, off: { weapon: true } }), null);
+  assert.equal(wornWeapon({ weapons: three, pick: { weapon: 'sword' }, off: { weapon: true } }), null);
 });
 
 test('buying a weapon puts it in your hand, and you can carry any of yours: the shop, or N to flip through them', async () => {
@@ -294,25 +366,28 @@ test('buying a weapon puts it in your hand, and you can carry any of yours: the 
     const { Profile } = await import('../public/js/profile.js');
     const p = new Profile();
     assert.equal(p.nextWeapon(), null, 'nothing to flip through');
-    assert.equal(p.pickWeapon(1), null, 'nothing to pick either');
+    assert.equal(p.pickWeapon('sword'), null, 'nothing to pick either');
     p.earn(2000);
-    for (const key of ['sword', 'blaster', 'hammer', 'lavablade', 'bombrod', 'bow']) {
-      assert.equal(p.buy('weapon'), true);
+    // Any of them, in any order.
+    for (const key of ['bow', 'sword', 'lavablade', 'blaster', 'hammer', 'bombrod']) {
+      assert.equal(p.buyWeapon(key), true);
       // Each new one goes straight into your hand.
       assert.equal(wornWeapon(p.data.gear).key, key);
     }
+    assert.equal(p.buyWeapon('nonsense'), false);
+    assert.deepEqual(p.data.gear.weapons, ['sword', 'blaster', 'hammer', 'lavablade', 'bombrod', 'bow'], 'in the shop’s order, however bought');
+    assert.equal(p.nextWeapon().key, 'bow');
     assert.equal(p.nextWeapon().key, 'sword', 'round to the first');
-    assert.equal(p.nextWeapon().key, 'blaster');
-    assert.equal(p.pickWeapon(4).key, 'lavablade');
-    assert.equal(p.pickWeapon(7), null, 'not one of yours');
-    assert.equal(p.pickWeapon(0), null);
+    assert.equal(p.pickWeapon('lavablade').key, 'lavablade');
+    assert.equal(p.pickWeapon('thunderspear'), null, 'not one of yours');
+    assert.equal(p.pickWeapon(4), null, 'by its key');
     assert.equal(wornWeapon(p.data.gear).key, 'lavablade', 'the pick stays');
     p.wear('weapon', false);
     assert.equal(wornWeapon(p.data.gear), null, 'off is off, picked or not');
     assert.equal(p.nextWeapon().key, 'lavablade', 'flipping puts it back on');
     // Kept on this device.
     const again = new Profile();
-    assert.equal(again.data.gear.pick.weapon, 4);
+    assert.equal(again.data.gear.pick.weapon, 'lavablade');
     assert.equal(wornWeapon(again.data.gear).key, 'lavablade');
   } finally {
     delete globalThis.localStorage;
@@ -368,6 +443,9 @@ test('a toy weapon pops a blob in fewer bops, and only from as far as it reaches
   const hammer = meadowRoom('hammer');
   assert.equal(hammer.taps(2), 1);
   assert.equal(hammer.taps(edge('hammer') + 0.1), Infinity, 'a hammer is swung up close');
+  const diamond = meadowRoom('diamondhammer');
+  assert.equal(diamond.taps(2), 1, 'the Diamond Hammer too: one bop');
+  assert.equal(diamond.taps(edge('diamondhammer') + 0.1), Infinity, 'up close, as a hammer is swung');
   const lavablade = meadowRoom('lavablade');
   assert.equal(lavablade.taps(2), 1, 'a Lava Blade pops in one');
   assert.equal(lavablade.taps(edge('lavablade') - 0.1), 1, 'from a step away');
@@ -395,6 +473,8 @@ test('King Grumble feels a Star Hammer\'s bop twice, and three times over when d
   assert.equal(AdventureSim.prototype.hitKing.call(d, 1, 0, true, 2).hearts, 24);
   const e = king();
   assert.equal(AdventureSim.prototype.hitKing.call(e, 1, 0, false, weaponOf('meteorstaff').king).hearts, 23, 'a meteor seven times over');
+  const f = king();
+  assert.equal(AdventureSim.prototype.hitKing.call(f, 1, 0, false, weaponOf('diamondhammer').king).hearts, 27, 'a Diamond Hammer thrice over');
 });
 
 test('every toy weapon is drawn in the hand, and a swing moves the arm', () => {
@@ -457,19 +537,20 @@ test('the running shoes and flying gear you have on are in the look the island s
 
 test('weapons wear out as they bop, break, and are fixed in the shop for less than a new one', async () => {
   // Kept tidy: only weapons you own, never more worn than broken.
-  assert.deepEqual(cleanGear({ weapon: 2, wear: { sword: 5, blaster: 999, hammer: 3, lavablade: -1 } }).wear, { sword: 5, blaster: WEAPONS[1].uses });
-  assert.deepEqual(cleanGear({ weapon: 1, wear: { sword: 1.5 } }).wear, {});
+  assert.deepEqual(cleanGear({ weapons: ['sword', 'blaster'], wear: { sword: 5, blaster: 999, hammer: 3, lavablade: -1 } }).wear, { sword: 5, blaster: WEAPONS[1].uses });
+  assert.deepEqual(cleanGear({ weapons: ['sword'], wear: { sword: 1.5 } }).wear, {});
   for (const w of WEAPONS) {
     assert.ok(Number.isInteger(w.uses) && w.uses > 0);
-    assert.equal(fixPrice({ weapon: 4 }, w), 0, 'nothing to fix on a new one');
-    assert.ok(fixPrice({ weapon: 4, wear: { [w.key]: w.uses } }, w) < w.price, `fixing the ${w.name} costs less than buying it`);
+    assert.equal(fixPrice({ weapons: [w.key] }, w), 0, 'nothing to fix on a new one');
+    assert.ok(fixPrice({ weapons: [w.key], wear: { [w.key]: w.uses } }, w) < w.price, `fixing the ${w.name} costs less than buying it`);
   }
-  // A broken pick falls back to the best not broken; all broken, a fist.
+  // A broken pick falls back to the dearest not broken; all broken, a fist.
   const [sword, blaster, hammer] = WEAPONS;
-  assert.equal(wornWeapon({ weapon: 3, pick: { weapon: 1 }, wear: { sword: sword.uses }, off: {} }).key, 'hammer');
-  assert.equal(wornWeapon({ weapon: 3, pick: {}, wear: { hammer: hammer.uses }, off: {} }).key, 'blaster');
-  assert.equal(wornWeapon({ weapon: 2, pick: {}, wear: { sword: sword.uses, blaster: blaster.uses }, off: {} }), null);
-  assert.equal(lookWithGear({ animal: 'fox' }, { weapon: 1, wear: { sword: sword.uses }, off: {} }).weapon, undefined, 'friends see no broken sword');
+  const three = ['sword', 'blaster', 'hammer'];
+  assert.equal(wornWeapon({ weapons: three, pick: { weapon: 'sword' }, wear: { sword: sword.uses }, off: {} }).key, 'hammer');
+  assert.equal(wornWeapon({ weapons: three, pick: {}, wear: { hammer: hammer.uses }, off: {} }).key, 'blaster');
+  assert.equal(wornWeapon({ weapons: ['sword', 'blaster'], pick: {}, wear: { sword: sword.uses, blaster: blaster.uses }, off: {} }), null);
+  assert.equal(lookWithGear({ animal: 'fox' }, { weapons: ['sword'], wear: { sword: sword.uses }, off: {} }).weapon, undefined, 'friends see no broken sword');
 
   const store = new Map();
   globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k), key: (i) => [...store.keys()][i] ?? null, get length() { return store.size; } };
@@ -479,14 +560,14 @@ test('weapons wear out as they bop, break, and are fixed in the shop for less th
     p.data.gear = cleanGear({});
     assert.equal(p.useWeapon(), null, 'a fist never wears out');
     p.earn(1500);
-    p.buy('weapon');
-    p.buy('weapon');
-    p.pickWeapon(1);
+    p.buyWeapon('sword');
+    p.buyWeapon('blaster');
+    p.pickWeapon('sword');
     for (let i = 1; i < sword.uses; i++) assert.equal(p.useWeapon().left, sword.uses - i);
     assert.deepEqual(p.useWeapon(), { weapon: sword, left: 0 }, 'it breaks');
     assert.ok(isBroken(p.data.gear, sword));
     assert.equal(wornWeapon(p.data.gear).key, 'blaster', 'the next best into your hand');
-    assert.equal(p.pickWeapon(1), null, 'a broken one cannot be held');
+    assert.equal(p.pickWeapon('sword'), null, 'a broken one cannot be held');
     assert.equal(p.nextWeapon(), null, 'nor flipped to');
     const coins = p.data.coins;
     assert.equal(p.fixWeapon('blaster'), false, 'nothing to fix');
@@ -494,7 +575,7 @@ test('weapons wear out as they bop, break, and are fixed in the shop for less th
     assert.equal(p.fixWeapon('sword'), true);
     assert.equal(p.data.coins, coins - sword.price / 2);
     assert.equal(usesLeft(p.data.gear, sword), sword.uses);
-    assert.equal(p.pickWeapon(1).key, 'sword');
+    assert.equal(p.pickWeapon('sword').key, 'sword');
     // Kept on this device.
     p.useWeapon();
     assert.equal(new Profile().data.gear.wear.sword, 1);
@@ -570,12 +651,12 @@ test('skates go on your feet in place of shoes: in the look, and put on one at a
 
 test('stats: HP from the level, AP from the weapon held, DEF from Knight Armor, SPD from shoes or skates, JMP from the Hero Cape', () => {
   assert.deepEqual(statsOf(1, cleanGear({})), { hp: 100, ap: 1, king: 1, weapon: null, def: 0, fireproof: false, speed: 100, jump: 100 });
-  const s = statsOf(10, cleanGear({ weapon: 3, shoes: 2, clothes: ['armor'], outfit: 'armor' }));
+  const s = statsOf(10, cleanGear({ weapons: ['sword', 'blaster', 'hammer'], shoes: 2, clothes: ['armor'], outfit: 'armor' }));
   assert.equal(s.hp, 145);
   assert.equal(s.weapon.key, 'hammer');
   assert.deepEqual([s.ap, s.king, s.def, s.speed, s.jump], [3, 2, 50, 140, 100]);
   // Skates beat shoes, a broken weapon is bare paws again, and the cape jumps half as high again.
-  const t = statsOf(1, cleanGear({ weapon: 1, wear: { sword: WEAPONS[0].uses }, shoes: 3, skates: 1, clothes: ['cape'], outfit: 'cape' }));
+  const t = statsOf(1, cleanGear({ weapons: ['sword'], wear: { sword: WEAPONS[0].uses }, shoes: 3, skates: 1, clothes: ['cape'], outfit: 'cape' }));
   assert.deepEqual([t.ap, t.weapon, t.speed, t.jump], [1, null, Math.round(100 * GEAR[2].levels[0].boost), 148]);
-  assert.equal(statsOf(1, cleanGear({ weapon: 2, off: { weapon: true } })).ap, 1);
+  assert.equal(statsOf(1, cleanGear({ weapons: ['sword', 'blaster'], off: { weapon: true } })).ap, 1);
 });

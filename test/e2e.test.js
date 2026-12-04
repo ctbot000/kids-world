@@ -2829,14 +2829,14 @@ test('a blow lands hard: the picture jolts, the monster stops dead and goes whit
   await until(page, () => window.blows.sounds.some((s) => s.name === 'splat'));
   // What flies lands as it gets there: a bow's arrow stops nothing until it does, and
   // then lands as a swing does; the bubble blaster's too.
-  for (const [level, key] of [[6, 'bow'], [2, 'blaster']]) {
+  for (const key of ['bow', 'blaster']) {
     const shot = await monster(5);
-    await page.evaluate((level) => {
+    await page.evaluate((key) => {
       const g = window.kidsWorld.game;
-      g.profile.data.gear.weapon = 6;
-      g.profile.pickWeapon(level);
+      g.profile.data.gear.weapons = ['blaster', 'bow'];
+      g.profile.pickWeapon(key);
       g.hitStopUntil = 0;
-    }, level);
+    }, key);
     await until(page, (key) => window.kidsWorld.session.link.room.players.get(window.kidsWorld.game.pid).look?.weapon === key, key);
     await ready(shot);
     await page.keyboard.press('KeyX');
@@ -3058,8 +3058,8 @@ test('a friend’s blow lands on your screen too: the monster stops dead, goes w
     Object.assign(g.me.body, { x: x + 0.5, y, z: z + 0.5, vx: 0, vy: 0, vz: 0 });
     g.me.yaw = Math.PI;
     g.sendMove(true);
-    g.profile.data.gear.weapon = 6;
-    g.profile.pickWeapon(1);
+    g.profile.data.gear.weapons = ['sword', 'blaster', 'hammer', 'lavablade', 'bombrod', 'bow'];
+    g.profile.pickWeapon('sword');
   }, spot);
   await until(host, (pid) => window.kidsWorld.session.link.room.players.get(pid).look?.weapon === 'sword', guestPid);
   await until(host, ({ pid, x, z }) => {
@@ -3196,17 +3196,17 @@ test('the mightiest toy weapons: a bolt leaping through a chain of monsters, a s
       if (name === 'hit-word') window.seen.said.push(detail.text);
       return emit(name, detail);
     };
-    g.profile.data.gear.weapon = 10;
+    g.profile.data.gear.weapons = ['thunderspear', 'galaxyblade', 'rainbowray', 'meteorstaff'];
   });
   await until(page, () => window.kidsWorld.game.critters.size === 0);
   // That weapon in your hand, facing -z, and monsters of 30 hearts held still at each spot.
-  const face = async (level, key, spots) => {
+  const face = async (key, spots) => {
     await page.evaluate(() => {
       const room = window.kidsWorld.session.link.room;
       for (const m of [...room.monsters.list]) room.monsters.remove(m.id);
     });
     await until(page, () => window.kidsWorld.game.monsters.size === 0 && window.kidsWorld.game.flung.length === 0);
-    await page.evaluate((level) => window.kidsWorld.game.profile.pickWeapon(level), level);
+    await page.evaluate((key) => window.kidsWorld.game.profile.pickWeapon(key), key);
     await until(page, (key) => window.kidsWorld.session.link.room.players.get(window.kidsWorld.game.pid).look?.weapon === key, key);
     const ids = await page.evaluate((spots) => {
       const kw = window.kidsWorld;
@@ -3233,7 +3233,7 @@ test('the mightiest toy weapons: a bolt leaping through a chain of monsters, a s
   const seen = () => page.evaluate(() => window.seen);
 
   // ⚡ Stabbing the nearest: the bolt leaps through it to the nearest three, and no more.
-  const chain = await face(7, 'thunderspear', [[0, -3], [3, -3], [3, -6], [0, -7], [-3, -8]]);
+  const chain = await face('thunderspear', [[0, -3], [3, -3], [3, -6], [0, -7], [-3, -8]]);
   await page.keyboard.press('KeyX');
   await heartsAre(chain, [25, 25, 25, 25, 30]);
   const bolt = await seen();
@@ -3242,7 +3242,7 @@ test('the mightiest toy weapons: a bolt leaping through a chain of monsters, a s
   assert.ok(bolt.sounds.includes('zap') && bolt.sounds.includes('whack'), bolt.sounds.join());
 
   // 🌌 All round you, without turning you: in front, behind and to each side, but no further.
-  const round = await face(8, 'galaxyblade', [[0, -2.4], [2.4, 0], [0, 2.4], [-2.4, 0], [0, -7.5]]);
+  const round = await face('galaxyblade', [[0, -2.4], [2.4, 0], [0, 2.4], [-2.4, 0], [0, -7.5]]);
   await page.keyboard.press('KeyX');
   await heartsAre(round, [23, 23, 23, 23, 30]);
   assert.equal(await page.evaluate(() => window.kidsWorld.game.me.yaw), Math.PI, 'still facing the way you were');
@@ -3250,7 +3250,7 @@ test('the mightiest toy weapons: a bolt leaping through a chain of monsters, a s
   assert.ok(await page.evaluate(() => window.kidsWorld.renderer.effects.slashes.some((s) => s.secs > 0.3)), 'a slash as long as the spin');
 
   // 🌈 Through all in a line, however far along it, and not the one to one side.
-  const line = await face(9, 'rainbowray', [[0, -2.5], [0.2, -4.6], [-0.2, -6.8], [3, -4]]);
+  const line = await face('rainbowray', [[0, -2.5], [0.2, -4.6], [-0.2, -6.8], [3, -4]]);
   await page.keyboard.press('KeyX');
   await heartsAre(line, [22, 22, 22, 30]);
   const [beam] = (await seen()).shows.filter((s) => s.name === 'rainbowBeam');
@@ -3258,12 +3258,12 @@ test('the mightiest toy weapons: a bolt leaping through a chain of monsters, a s
   const long = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
   assert.ok(long > 7, `out past the furthest of them, not into the ground just past the first: ${long}`);
   // With nothing in front, it fires all the same, straight on.
-  await face(9, 'rainbowray', []);
+  await face('rainbowray', []);
   await page.keyboard.press('KeyX');
   await until(page, () => window.seen.shows.some((s) => s.name === 'rainbowBeam'));
 
   // ☄️ A ring and a meteor a moment before the blast, and all in it at once.
-  const crowd = await face(10, 'meteorstaff', [[0, -4.5], [-2.2, -5], [2.2, -5.5], [0, -15]]);
+  const crowd = await face('meteorstaff', [[0, -4.5], [-2.2, -5], [2.2, -5.5], [0, -15]]);
   await page.keyboard.press('KeyX');
   await until(page, () => window.seen.shows.some((s) => s.name === 'meteor'));
   assert.deepEqual(await hearts(crowd), [30, 30, 30, 30], 'nothing while it falls');
@@ -3330,15 +3330,15 @@ test('a friend’s mighty weapons show on your screen too: their bolt, their bea
     Object.assign(g.me.body, { x: x + 0.5, y, z: z + 0.5, vx: 0, vy: 0, vz: 0 });
     g.me.yaw = Math.PI;
     g.sendMove(true);
-    g.profile.data.gear.weapon = 10;
+    g.profile.data.gear.weapons = ['thunderspear', 'galaxyblade', 'rainbowray', 'meteorstaff'];
   }, spot);
   await until(host, ({ pid, x, z }) => {
     const at = window.kidsWorld.game.players.get(pid)?.avatar?.root.position;
     return at && Math.hypot(at.x - x - 0.5, at.z - z - 0.5) < 0.2;
   }, { pid: guestPid, x: spot.x, z: spot.z });
   // Their weapon in hand on your screen too, monsters in front of them, and a swing.
-  const swing = async (level, key, spots) => {
-    await guest.evaluate((level) => window.kidsWorld.game.profile.pickWeapon(level), level);
+  const swing = async (key, spots) => {
+    await guest.evaluate((key) => window.kidsWorld.game.profile.pickWeapon(key), key);
     await until(host, ({ pid, key }) => window.kidsWorld.game.players.get(pid)?.avatar?.weaponKind === key, { pid: guestPid, key });
     const ids = await host.evaluate(({ x, y, z, spots }) => {
       const room = window.kidsWorld.session.link.room;
@@ -3363,15 +3363,133 @@ test('a friend’s mighty weapons show on your screen too: their bolt, their bea
     });
     return ids;
   };
-  await swing(7, 'thunderspear', [[0, -3], [3, -3]]);
+  await swing('thunderspear', [[0, -3], [3, -3]]);
   await until(host, () => window.shows.some((s) => s.name === 'zapBolt'));
   const [bolt] = await host.evaluate(() => window.shows.filter((s) => s.name === 'zapBolt'));
   assert.equal(bolt.args[0].length, 3, 'from the point of their spear, through the one stabbed, to the next');
-  await swing(9, 'rainbowray', [[0, -3]]);
+  await swing('rainbowray', [[0, -3]]);
   await until(host, () => window.shows.some((s) => s.name === 'rainbowBeam'));
-  const crowd = await swing(10, 'meteorstaff', [[0, -4]]);
+  const crowd = await swing('meteorstaff', [[0, -4]]);
   await until(host, () => window.shows.some((s) => s.name === 'meteor'));
   await until(host, (id) => window.kidsWorld.session.link.room.monsters.get(id)?.hearts === 18, crowd[0]);
+  assert.deepEqual(errors, []);
+  await guest.browserContext().close();
+  await host.browserContext().close();
+});
+
+test('the 💎 Diamond Hammer: for 20 💎 diamonds out of the basket in the shop, with or without any other weapon, one bop pops a monster, a friend sees it swing, N flips to it, and the shop fixes it for coins', { skip }, async () => {
+  const host = await openPlayer(p2p(), { name: 'Gem Otter' });
+  const errors = [];
+  host.on('pageerror', (e) => errors.push(e.message));
+  await clickButton(host, 'Make an island');
+  await clickButton(host, 'Flat Land', '#modal');
+  await clickButton(host, 'New name', '#modal');
+  await clickSwitch(host, '#modal .switch[aria-label="Monsters"]');
+  await clickButton(host, 'Make it', '#modal');
+  await inGame(host);
+  await until(host, () => window.kidsWorld.session.link.state === 'online');
+  const code = await host.evaluate(() => window.kidsWorld.game.code);
+  const guest = await openPlayer(p2p(`&code=${code}`), { name: 'Bold Wolf' });
+  guest.on('pageerror', (e) => errors.push(e.message));
+  await clickButton(guest, 'go!', '#modal');
+  await inGame(guest);
+  await until(host, () => window.kidsWorld.game.players.size === 2);
+  const hostPid = await host.evaluate(() => window.kidsWorld.game.pid);
+  const toasted = (page, words) => until(page, (w) => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes(w)), words);
+  // A clearing with you in it, facing -z, well away from the safe start, and
+  // no monsters but the ones put there.
+  const spot = await host.evaluate(() => {
+    const kw = window.kidsWorld;
+    const room = kw.session.link.room;
+    const w = room.world;
+    room.monsters.clear();
+    room.monsters.spawnAt = Infinity;
+    for (const c of [...room.critters.list]) room.critters.remove(c.id);
+    const x = Math.floor(w.spawn.x) + 14;
+    const y = Math.floor(w.spawn.y);
+    const z = Math.floor(w.spawn.z);
+    for (let cx = x - 6; cx <= x + 6; cx++) {
+      for (let cz = z - 10; cz <= z + 6; cz++) {
+        for (let cy = y; cy < y + 14; cy++) if (w.get(cx, cy, cz) !== 0) room.natureCell([cx, cy, cz], 0);
+      }
+    }
+    Object.assign(kw.game.me.body, { x: x + 0.5, y, z: z + 0.5, vx: 0, vy: 0, vz: 0 });
+    kw.game.me.yaw = Math.PI;
+    kw.game.sendMove(true);
+    // A Thunder Spear and no other weapon, and coins a-plenty.
+    Object.assign(kw.profile.data.gear, { weapons: ['thunderspear'], pick: { weapon: 'thunderspear' } });
+    kw.profile.data.coins = 5000;
+    kw.profile.shopped();
+    return { x, y, z };
+  });
+  // In the shop, among the toy weapons: the Diamond Hammer, for 20 diamonds, and no coins will do.
+  await host.click('#btn-shop-hud');
+  await until(host, () => document.querySelector('#modal h2')?.textContent.includes('Shop'));
+  const weaponCard = () => host.evaluate(() => [...document.querySelectorAll('#modal .shop-card.gear')].find((c) => c.querySelector('b')?.textContent === 'Diamond Hammer')?.textContent ?? '');
+  const buyButton = () => host.evaluate(() => [...document.querySelectorAll('#modal button')].find((b) => b.textContent === 'Buy 💎 (💎 20)')?.disabled);
+  const card = await weaponCard();
+  assert.ok(card.includes('Buy 💎 (💎 20)') && card.includes('20 more 💎 diamonds to go!'), card);
+  assert.equal(await buyButton(), true, 'with no diamonds, all the coins there are will not do');
+  assert.ok((await host.evaluate(() => document.querySelector('#modal .coins').textContent)).includes('💎 0'));
+  await host.evaluate(() => window.kidsWorld.profile.addToBasket('diamond', 19));
+  await until(host, () => document.querySelector('#modal')?.textContent.includes('1 more 💎 diamonds to go!'));
+  assert.equal(await buyButton(), true, 'one diamond short');
+  await host.evaluate(() => window.kidsWorld.profile.addToBasket('diamond', 1));
+  await until(host, () => document.querySelector('#modal .coins').textContent.includes('💎 20') && [...document.querySelectorAll('#modal button')].some((b) => b.textContent === 'Buy 💎 (💎 20)' && !b.disabled));
+  await clickButton(host, 'Buy 💎 (💎 20)', '#modal');
+  await until(host, () => window.kidsWorld.profile.data.gear.weapons.includes('diamondhammer'));
+  assert.deepEqual(await host.evaluate(() => ({ diamonds: window.kidsWorld.profile.data.basket.diamond, coins: window.kidsWorld.profile.data.coins })), { diamonds: 0, coins: 5000 }, 'the diamonds are spent, and not a coin');
+  await toasted(host, 'You got the Diamond Hammer!');
+  // Yours now, and with no weapon left to buy with diamonds, the shop no longer counts them.
+  await until(host, () => [...document.querySelectorAll('#modal .shop-card.gear')].find((c) => c.querySelector('b')?.textContent === 'Diamond Hammer')?.textContent.includes('✅ In your 🎒 backpack'));
+  await until(host, () => !document.querySelector('#modal .coins').textContent.includes('💎'));
+  assert.deepEqual(await host.evaluate(() => window.kidsWorld.profile.data.gear.weapons), ['thunderspear', 'diamondhammer']);
+  // Straight into your hand, on your page and your friend's.
+  await until(host, (pid) => window.kidsWorld.renderer.avatars.get(pid)?.look.weapon === 'diamondhammer', hostPid);
+  await until(guest, (pid) => window.kidsWorld.game.players.get(pid)?.avatar?.weaponKind === 'diamondhammer', hostPid);
+  await host.keyboard.press('Escape');
+  await until(host, () => document.getElementById('modal').hidden);
+  // One bop pops a blob (three hearts) and takes three off a big one, swung up close by the 👊 button.
+  const [blob, big] = await host.evaluate(({ x, y, z }) => {
+    const room = window.kidsWorld.session.link.room;
+    const put = (dx, dz, hearts) => {
+      const m = room.monsters.add(room.world, x + 0.5 + dx, y, z + 0.5 + dz);
+      m.giggle = Infinity;
+      m.hearts = hearts;
+      m.max = hearts;
+      return m.id;
+    };
+    return [put(0.6, -1.4, 3), put(-0.7, -1.5, 30)];
+  }, spot);
+  await until(host, (ids) => {
+    const g = window.kidsWorld.game;
+    return g.attackReady() && ids.every((id) => g.monsters.get(id)?.drawn);
+  }, [blob, big]);
+  await host.evaluate(() => document.body.classList.add('touch'));
+  await until(host, () => !document.getElementById('btn-attack').hidden && document.getElementById('btn-attack').offsetWidth > 0);
+  await host.click('#btn-attack');
+  await until(host, (id) => !window.kidsWorld.session.link.room.monsters.get(id), blob);
+  await until(host, (id) => window.kidsWorld.session.link.room.monsters.get(id)?.hearts === 27, big);
+  await until(host, () => window.kidsWorld.profile.data.gear.wear.diamondhammer === 1);
+  // Your friend sees the swing, with the hammer in your hand.
+  await until(guest, (pid) => window.kidsWorld.game.players.get(pid)?.avatar?.swingAt !== undefined, hostPid);
+  // N flips through to it, as through the other weapons.
+  await host.evaluate(() => window.kidsWorld.game.profile.pickWeapon('thunderspear'));
+  await until(host, () => window.kidsWorld.renderer.avatars.get(window.kidsWorld.game.pid)?.look.weapon === 'thunderspear');
+  await host.keyboard.press('KeyN');
+  await until(host, () => window.kidsWorld.renderer.avatars.get(window.kidsWorld.game.pid)?.look.weapon === 'diamondhammer');
+  // The backpack says how many swings are left, and the shop fixes it for coins.
+  await host.keyboard.press('KeyI');
+  await until(host, () => document.querySelector('#modal h2')?.textContent === '🎒 Backpack');
+  await until(host, () => [...document.querySelectorAll('#modal .shop-card')].some((c) => c.textContent.includes('Diamond Hammer ✅') && c.textContent.includes('149 of 150 bops left')));
+  await clickButton(host, '🛒 Shop', '#modal');
+  await until(host, () => document.querySelector('#modal h2')?.textContent.includes('Shop'));
+  await until(host, () => [...document.querySelectorAll('#modal button')].some((b) => b.textContent === '🔧 Fix (149/150) 🪙 4'));
+  await clickButton(host, '🔧 Fix (149/150)', '#modal');
+  await until(host, () => !window.kidsWorld.profile.data.gear.wear.diamondhammer);
+  assert.equal(await host.evaluate(() => window.kidsWorld.profile.data.coins), 4996, 'fixed with coins, as any weapon');
+  await toasted(host, 'Your Diamond Hammer is as good as new!');
+  await until(host, () => ![...document.querySelectorAll('#modal button')].some((b) => b.textContent.startsWith('🔧 Fix')));
   assert.deepEqual(errors, []);
   await guest.browserContext().close();
   await host.browserContext().close();
@@ -3612,7 +3730,7 @@ test('the shop sells, the 🎒 backpack is where you put things on and take them
   const titleWeapon = () => page.evaluate(() => window.kidsWorld.renderer.avatars.get(-1)?.look.weapon ?? '');
   await page.evaluate(() => {
     window.kidsWorld.profile.earn(40);
-    window.kidsWorld.profile.buy('weapon');
+    window.kidsWorld.profile.buyWeapon('sword');
   });
   await until(page, () => window.kidsWorld.renderer.avatars.get(-1)?.look.weapon === 'sword');
   await page.click('#btn-backpack');
@@ -3632,11 +3750,11 @@ test('the shop sells, the 🎒 backpack is where you put things on and take them
   // taking off there.
   await page.click('#btn-shop-hud');
   await clickButton(page, 'Buy 👟', '#modal');
-  await clickButton(page, 'Upgrade to 🫧', '#modal');
+  await clickButton(page, 'Buy 🫧', '#modal');
   await clickButton(page, 'Buy 🧣', '#modal');
   await until(page, () => {
     const g = window.kidsWorld.profile.data.gear;
-    return g.shoes === 1 && g.weapon === 2 && g.outfit === 'scarf';
+    return g.shoes === 1 && g.weapons.join() === 'sword,blaster' && g.outfit === 'scarf';
   });
   assert.equal(await page.evaluate(() => [...document.querySelectorAll('#modal button')].some((b) => /Take off|Put on/.test(b.textContent))), false, 'nothing to put on in the shop');
   assert.ok(await page.evaluate(() => document.querySelector('#modal').textContent.includes('In your 🎒 backpack')));
@@ -3654,7 +3772,7 @@ test('the shop sells, the 🎒 backpack is where you put things on and take them
     return look && !look.shoes;
   });
   await clickButton(page, '✋ Hold it', '#modal .shop-card:nth-child(2)');
-  await until(page, () => window.kidsWorld.profile.data.gear.pick.weapon === 1);
+  await until(page, () => window.kidsWorld.profile.data.gear.pick.weapon === 'sword');
   await clickButton(page, '🙌 Put away', '#modal .shop-card:nth-child(2)');
   await until(page, () => window.kidsWorld.profile.data.gear.off.weapon === true);
   await clickButton(page, '🙌 Take off', '#modal .shop-card:nth-child(4)');
@@ -10254,7 +10372,7 @@ test('the 🎒 backpack shows your stats, going up and down as you put things on
   // Bought while it is open: on you, and AP goes up.
   await page.evaluate(() => {
     window.kidsWorld.profile.earn(40);
-    window.kidsWorld.profile.buy('weapon');
+    window.kidsWorld.profile.buyWeapon('sword');
   });
   await until(page, () => document.querySelector('#modal .stat[data-stat="ap"].stat-up .stat-value')?.textContent === '2 ▲');
   assert.ok(await page.evaluate(() => document.querySelector('#modal .stat[data-stat="ap"]').textContent.includes('Foam Sword')));
