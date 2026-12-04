@@ -5568,9 +5568,9 @@ test('a CTB worker’s look plays its copy of the game in Chrome: its script on 
       log('a dish', room.world.get(at[0] + 2, at[1], at[2]) === B.DISH);
       await wait(300);
       Object.assign(kw.renderer.view, { yaw: Math.PI, pitch: 0.42, dist: 5.5 });
-      await shot('dish');
+      await shot('dish').catch((e) => log('no dish:', e.message));
       log('the friend sees', await friend.run(({ game, arg }) => game.players.size + arg, 10));
-      await friend.shot('side', { ui: true });
+      await friend.shot('side', { ui: true }).finally(() => {});
       shot('late');
       throw new Error('boom');`,
   });

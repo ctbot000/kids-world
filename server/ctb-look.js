@@ -306,7 +306,12 @@ async function run(spec, out) {
           const it = { name: String(name ?? 'picture'), awaited: false, done: window.__lookShot(String(name ?? 'picture'), opts, who) };
           it.done.catch(() => {});
           taking.push(it);
-          return { then: (ok, bad) => ((it.awaited = true), it.done.then(ok, bad)) };
+          // Not the promise itself but a thenable, as await calls its then
+          // (marking the shot awaited), with catch and finally as a promise has.
+          const shooting = { then: (ok, bad) => ((it.awaited = true), it.done.then(ok, bad)) };
+          shooting.catch = (bad) => shooting.then(undefined, bad);
+          shooting.finally = (then) => shooting.then().finally(then);
+          return shooting;
         };
         const shot = shooter('player');
         const friend = hasFriend ? { run: (fn, arg = null) => window.__lookFriend(String(fn), arg), shot: shooter('friend') } : null;
