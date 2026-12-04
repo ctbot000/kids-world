@@ -11505,9 +11505,8 @@ test('a pet eats from a dish you put down: it walks over for a piece with hearts
 
   // Standing there, the puppy walks over and eats one apple. The friend's
   // page, backgrounded in the test's browser, is stepped here in real time —
-  // as a friend's page on screen steps itself — so its puppy walks over too.
-  // (Its owner's speed is read off how their avatar moves, so a page handed
-  // hours of frames at once would see them forever on the move.)
+  // as a friend's page on screen steps itself — so its puppy, sent to the
+  // dish by the island (pfx dinner), walks over too.
   await b.evaluate(async () => {
     for (let i = 0; i < 600 && window.petBy > 1.2; i++) {
       window.kidsWorld.step(1 / 60, 1);

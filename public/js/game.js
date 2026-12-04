@@ -57,7 +57,7 @@ import { caughtKey, popKey, seenKey } from './shared/stickers.js';
 import { ARM_REACH, bodyOf, bopGap, GHOST_FIRE, HIT_MS, HIT_PUSH, isHeavy, KING_REACH, KING_SWEEP, kindOf, kindPounces, maxHp, moleUnder, SPORES, staggerOf, STOMP, TIRED_HIT, unpackMonster } from './shared/monsters.js';
 import { padUnder, startLift, stepLift } from './shared/elevator.js';
 import { boardEscalator, ESCALATOR_SPEED, stepEscalator } from './shared/escalator.js';
-import { EMOTE_TRICKS, hearsay, makePet, placePet, petPose, startTrick, stepPet } from './shared/pets.js';
+import { dinnerServed, EMOTE_TRICKS, hearsay, makePet, placePet, petPose, sendToDish, startTrick, stepPet } from './shared/pets.js';
 import { BODY, BOUNCE, bodyOverlapsSolid, keepApart, makeBody, MOVE, onTrampoline, SCOOT, stepBody, unstick } from './shared/physics.js';
 import { raycast } from './shared/raycast.js';
 import { freeSpot, scootsAt, seatNear, seatOf, seatPose, standUpAt, teaTableNear, tubsShared } from './shared/seats.js';
@@ -1721,10 +1721,13 @@ export class Game extends EventTarget {
       const owner = this.petOwner(pet.pid);
       if (!owner) continue;
       const sim = pet.sim;
-      const ev = stepPet(this.world, sim, owner, dt, { night, dishes });
-      // A piece off a dish: only its owner's page tells the island, so one
-      // bite is one piece off the plate for everyone (petEat).
-      if (ev.eat && pet.pid === this.pid) this.petEat(ev.eat);
+      // Dinner from a dish: only its owner's page picks the dish and tells
+      // the island, so every page sees one dinner, one piece off the plate
+      // (petDinner).
+      const mine = pet.pid === this.pid;
+      const ev = stepPet(this.world, sim, owner, dt, { night, dishes, picks: mine });
+      if (mine) this.petDinner(ev);
+      if (ev.munch) this.petMunch(pet);
       // Curled up in its bed it stays put: nothing shoves it out.
       const abed = sim.mode === 'bed' && sim.state === 'sleep';
       if (!abed && !sim.info.flies && sim.mode !== 'ride' && keepApart(this.world, sim.body, this.standing(`pet${pet.pid}`), `pet${pet.pid}`)) [sim.x, sim.z] = [sim.body.x, sim.body.z];
@@ -1804,11 +1807,16 @@ export class Game extends EventTarget {
   }
 
   // Someone petted a pet (fx: pet) or gave it a fruit (yum): it is happy, or
-  // munches it.
+  // munches it. Or its owner's page sent it off to its dinner (fx: dinner,
+  // pets.js sendToDish), to munch when the island says it ate (petAte).
   petFx(msg) {
     const pet = this.pets.get(msg.pid);
     if (!pet) return;
     const sim = pet.sim;
+    if (msg.fx === 'dinner') {
+      if (Array.isArray(msg.at) && msg.at.length === 3 && msg.at.every(Number.isInteger)) sendToDish(this.world, sim, msg.at);
+      return;
+    }
     if (sim.mode !== 'ride') startTrick(sim, msg.fx === 'yum' ? 'eat' : 'happy');
     const p = pet.model.group.position;
     this.renderer.effects.hearts(p.x, p.y + pet.model.height, p.z, msg.fx === 'yum' ? 5 : 3);
@@ -5014,22 +5022,24 @@ export class Game extends EventTarget {
     });
   }
 
-  // A pet of yours ate a piece off a dish (pets.js ev.eat): a dish message
-  // like your own, with pet set — the island takes the piece off the plate
-  // for everyone, and nothing comes back to your basket, for the pet ate it.
-  petEat(eat) {
-    const was = this.dishFood(eat.x, eat.y, eat.z);
-    const i = was.indexOf(eat.piece);
-    if (i < 0) return;
-    this.send({ t: 'dish', at: [eat.x, eat.y, eat.z], food: was.filter((_, n) => n !== i), pet: true });
+  // Your pet off to its dinner, and at the plate (pets.js ev.dinner and
+  // ev.eat): the island tells everyone's page where it is going, so it goes
+  // there on theirs too (petFx), and takes the piece off the plate itself —
+  // nothing comes back to your basket, for the pet ate it.
+  petDinner(ev) {
+    if (ev.dinner) this.send({ t: 'pet', op: 'dinner', pid: this.pid, at: [ev.dinner.x, ev.dinner.y, ev.dinner.z] });
+    if (ev.eat) this.send({ t: 'pet', op: 'eat', pid: this.pid, at: [ev.eat.x, ev.eat.y, ev.eat.z], piece: ev.eat.piece });
   }
 
   // A pet ate a piece off the dish at (x, y, z) (the island's word, dish
-  // msg.pet): it munches where it stands, with hearts, for everyone there.
+  // msg.pet): it munches, with hearts, for everyone there — on a page where
+  // it is still on its way to the plate, once it gets there (ev.munch).
   petAte(x, y, z, pid) {
     const pet = this.pets.get(pid);
-    if (!pet) return;
-    if (pet.sim.mode !== 'ride') startTrick(pet.sim, 'eat');
+    if (pet && dinnerServed(pet.sim)) this.petMunch(pet);
+  }
+
+  petMunch(pet) {
     const p = pet.model.group.position;
     this.renderer.effects.hearts(p.x, p.y + pet.model.height, p.z, 4);
     if (this.near(p.x, p.y, p.z, 20)) this.sound.play('yum');

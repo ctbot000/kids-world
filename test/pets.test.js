@@ -14,7 +14,7 @@ import { CritterModel } from '../public/js/render/critter-models.js';
 import * as B from '../public/js/shared/blocks.js';
 import { CRITTER_INFO, CRITTER_TYPES, riderAt } from '../public/js/shared/critters.js';
 import { bodyOverlapsSolid, makeBody, stepBody } from '../public/js/shared/physics.js';
-import { EMOTE_TRICKS, hearsay, makePet, PET_INFO, petPose, poseSpot, startTrick, stepPet, TRICKS } from '../public/js/shared/pets.js';
+import { dinnerServed, EMOTE_TRICKS, hearsay, makePet, PET_INFO, petPose, poseSpot, sendToDish, startTrick, stepPet, TRICKS } from '../public/js/shared/pets.js';
 import { Rng } from '../public/js/shared/rng.js';
 import { cleanLook, cleanPet, EMOTE_KEYS, NAME_MAX, PET_COATS, PETS, randomPetName } from '../public/js/shared/words.js';
 import { World } from '../public/js/shared/world.js';
@@ -52,13 +52,13 @@ function ownerOf(b, yaw = 0, extra = {}) {
 
 // Steps you (moving as input says, and kicking up out of the water) and
 // the pet together for a while; look(pet, ev, t) sees each step.
-function together(world, me, pet, input, seconds, { night = false, dishes = null, extra = {}, look = () => {} } = {}) {
+function together(world, me, pet, input, seconds, { night = false, dishes = null, picks = true, extra = {}, look = () => {} } = {}) {
   let yaw = 0;
   for (let i = 0; i < seconds / DT; i++) {
     stepBody(world, me, { ...input, jump: input.jump || me.inWater }, DT);
     const speed = Math.hypot(me.vx, me.vz);
     if (speed > 0.3) yaw = Math.atan2(me.vx, me.vz);
-    const ev = stepPet(world, pet, ownerOf(me, yaw, extra), DT, { night, dishes });
+    const ev = stepPet(world, pet, ownerOf(me, yaw, extra), DT, { night, dishes, picks });
     look(pet, ev, i * DT);
   }
 }
@@ -274,6 +274,91 @@ test('a pet walks to a dish with food on it and eats one piece, then leaves dish
   assert.deepEqual(bites, ['apple', 'apple', 'fish'], 'the plate empty: no more');
   // You walk off: it is up and after you, not standing over an empty plate.
   together(world, me, pet, { mx: 1, mz: 0 }, 2, { dishes });
+  assert.ok(['walk', 'run'].includes(pet.state), `after you: ${pet.state}`);
+});
+
+test('only its owner’s page picks a pet’s dinner: on a friend’s page it goes where it is sent, waits at the plate for the island’s word that it ate, and gives up if none comes', () => {
+  const world = meadow();
+  world.set(22, 6, 24, B.DISH);
+  const me = makeBody(24.5, 6, 24.5);
+  const dishes = [{ x: 22, y: 6, z: 24, food: ['apple', 'fish'] }];
+  const still = { mx: 0, mz: 0 };
+  // On a friend's page (picks false) it picks no dinner of its own.
+  const theirs = makePet('puppy', 26.5, 6, 26.5);
+  const told = [];
+  together(world, me, theirs, still, 8, { dishes, picks: false, look: (p, ev) => (ev.dinner || ev.eat) && told.push(ev) });
+  assert.equal(theirs.dish, null);
+  assert.deepEqual(told, []);
+  // Its owner's page picks it, and says so as it sets out (ev.dinner, for
+  // the island to tell everyone).
+  const mine = makePet('puppy', 26.5, 6, 26.5);
+  let dinner = null;
+  together(world, me, mine, still, 1, { dishes, look: (p, ev) => (dinner ??= ev.dinner) });
+  assert.deepEqual(dinner, { x: 22, y: 6, z: 24 });
+  // Sent there on the friend's page (sendToDish): it walks over and waits at
+  // the plate, looking into it, with no munch and no bite of its own.
+  sendToDish(world, theirs, [22, 6, 24]);
+  let nearest = Infinity;
+  let munched = false;
+  together(world, me, theirs, still, 3, {
+    dishes,
+    picks: false,
+    look: (p, ev) => {
+      nearest = Math.min(nearest, Math.hypot(p.x - 22.5, p.z - 24.5));
+      munched ||= petPose(p) === 'eat' || Boolean(ev.eat);
+    },
+  });
+  assert.ok(nearest < 1.2, `at the plate, ${nearest.toFixed(2)} from its middle`);
+  assert.equal(theirs.mode, 'dinner');
+  assert.ok(!munched, 'no munch before the island says it ate');
+  const into = Math.atan2(22.5 - theirs.x, 24.5 - theirs.z);
+  assert.ok(Math.abs(Math.atan2(Math.sin(theirs.yaw - into), Math.cos(theirs.yaw - into))) < 0.3, 'looking into the plate');
+  // The island's word (dinnerServed): it munches there, then is back by you.
+  dinnerServed(theirs);
+  assert.equal(petPose(theirs), 'eat');
+  together(world, me, theirs, still, 6, { dishes, picks: false });
+  assert.equal(theirs.dish, null);
+  assert.ok(Math.hypot(theirs.x - me.x, theirs.z - me.z) < 2.6, 'back beside you');
+  // Word that it ate while it is still on its way (its owner's pet got there
+  // first): it goes on to the plate and munches there, that piece the last.
+  Object.assign(theirs.body, { x: 29.5, z: 24.5 });
+  sendToDish(world, theirs, [22, 6, 24]);
+  together(world, me, theirs, still, 0.1, { dishes, picks: false });
+  assert.ok(!dinnerServed(theirs), 'not yet');
+  dishes[0] = { x: 22, y: 6, z: 24, food: [] };
+  let munchAt = null;
+  together(world, me, theirs, still, 3, { dishes, picks: false, look: (p, ev) => ev.munch && (munchAt ??= Math.hypot(p.x - 22.5, p.z - 24.5)) });
+  assert.ok(munchAt !== null && munchAt < 1.2, `munching at the plate, ${munchAt?.toFixed(2)} from its middle`);
+  together(world, me, theirs, still, 6, { dishes, picks: false });
+  assert.ok(Math.hypot(theirs.x - me.x, theirs.z - me.z) < 2.6, 'then back beside you');
+  dishes[0] = { x: 22, y: 6, z: 24, food: ['fish'] };
+  // Sent there with no word to come (its owner's pet gave up): it waits a
+  // few seconds, then comes back.
+  sendToDish(world, theirs, [22, 6, 24]);
+  together(world, me, theirs, still, 3, { dishes, picks: false });
+  assert.equal(theirs.mode, 'dinner');
+  together(world, me, theirs, still, 8, { dishes, picks: false });
+  assert.equal(theirs.dish, null, 'given up waiting');
+  assert.ok(Math.hypot(theirs.x - me.x, theirs.z - me.z) < 2.6, 'back beside you again');
+  // A flying pet is sent nowhere.
+  const parrot = makePet('parrot', 26.5, 6, 26.5);
+  sendToDish(world, parrot, [22, 6, 24]);
+  assert.equal(parrot.dish, null);
+});
+
+test('walking off before your pet gets to its dinner calls it off, out of the island’s reach of the plate', () => {
+  const world = meadow();
+  world.set(22, 6, 24, B.DISH);
+  const me = makeBody(24.5, 6, 24.5);
+  const dishes = [{ x: 22, y: 6, z: 24, food: ['apple'] }];
+  // Well off, so it is still on its way when you go.
+  const pet = makePet('puppy', 34.5, 6, 24.5);
+  for (let i = 0; i < 120 && !pet.dish; i++) together(world, me, pet, { mx: 0, mz: 0 }, DT, { dishes });
+  assert.ok(pet.dish, 'off to its dinner');
+  let bit = false;
+  together(world, me, pet, { mx: 1, mz: 0 }, 2, { dishes, look: (p, ev) => (bit ||= Boolean(ev.eat)) });
+  assert.ok(!bit, 'no bite from out of reach');
+  assert.equal(pet.dish, null, 'called off');
   assert.ok(['walk', 'run'].includes(pet.state), `after you: ${pet.state}`);
 });
 
