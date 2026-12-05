@@ -368,6 +368,11 @@ export const TOY_BRICKS = BRICK_COLORS.map(([key, name, color], i) =>
   def(30 + i, `brick-${key}`, { name: `${name} Brick`, category: 'bricks', color, tiles: 'toy', studs: true, sound: 'brick' }),
 );
 
+// A block of micro bricks (shared/micro.js): tiny bricks, eight to a side,
+// for details. What is in it is the world's (world.micro), put there by the
+// 🔬 Micro tool, never from the toy box. Solid as furniture is, never opaque.
+export const MICRO = def(449, 'micro', { name: 'Micro Bricks', kind: 'furniture', color: '#f47fb8', tiles: 'plain', sound: 'brick' });
+
 // ---------------------------------------------------------------- plants
 export const TULIP = def(50, 'tulip', { name: 'Tulip', kind: 'plant', category: 'plants', tiles: 'tulip', sound: 'plant' });
 export const DAISY = def(51, 'daisy', { name: 'Daisy', kind: 'plant', category: 'plants', tiles: 'daisy', sound: 'plant' });

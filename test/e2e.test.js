@@ -4364,7 +4364,7 @@ test("every tool's options stay clear of the buttons and the map beside them, an
     // A full basket lifts the touch buttons and the thumbstick on upright screens, towards the options.
     for (const full of [false, true]) {
       await basketAndTouch(page, full, touch);
-      for (const tool of ['build', 'pick', 'paint', 'hills', 'stamp', 'friends']) {
+      for (const tool of ['build', 'pick', 'paint', 'micro', 'hills', 'stamp', 'friends']) {
         const seen = await page.evaluate(
           (tool) => {
             window.kidsWorld.game.setTool(tool);
@@ -12088,4 +12088,63 @@ test('a Grow Island: land bought a block at a time, a friend carried along as th
   assert.deepEqual(pageErrors, []);
   await host.browserContext().close();
   await guest.browserContext().close();
+});
+
+test('🔬 Micro Bricks from the toy box build with micro bricks: a click puts one down in the colour picked, a Big click a plate, a right-click takes them away, Undo puts them back, and a block of them picked up comes back whole', { skip }, async () => {
+  const page = await openPlayer(base + '?p2p=1', { name: 'Tiny Mouse' });
+  await makeIsland(page, { online: false });
+  const { cell, at } = await spotNear(page, 3, 0, { bare: true });
+  const above = { ...cell, y: cell.y + 1 };
+  // The micro bricks here, and the island's own copy of them, alike.
+  const bricks = () =>
+    page.evaluate(async () => {
+      const { packMicro } = await import('/js/shared/micro.js');
+      const kw = window.kidsWorld;
+      const count = (w) => [...w.micro.values()].reduce((n, g) => n + g.filter(Boolean).length, 0);
+      return { mine: count(kw.game.world), island: count(kw.session.link.room.world), same: JSON.stringify(packMicro(kw.game.world)) === JSON.stringify(packMicro(kw.session.link.room.world)) };
+    });
+  const settled = (n) => until(page, async (n) => {
+    const kw = window.kidsWorld;
+    const count = (w) => [...w.micro.values()].reduce((k, g) => k + g.filter(Boolean).length, 0);
+    return count(kw.game.world) === n && count(kw.session.link.room.world) === n;
+  }, n);
+  await page.evaluate(() => window.kidsWorld.ui.toyBox('bricks'));
+  await page.click('#modal .micro-choice');
+  assert.equal(await page.evaluate(() => window.kidsWorld.game.tool), 'micro');
+  assert.equal(await page.$eval('#toolbar .tool.on', (b) => b.title), 'Build', 'still Build in the toolbar');
+  // ➕ is chosen: a tap on it again opens the colours.
+  await page.click('#toolopts .pill.tinted.on');
+  await page.click('#modal .micro-swatch[data-color="black"]');
+  assert.equal(await page.$eval('#toolopts .pill.tinted.on', (b) => b.title), 'Add in Black');
+  await page.mouse.click(at.x, at.y);
+  await settled(1);
+  assert.equal(await blockAt(page, above), 449, 'a block of micro bricks on top');
+  assert.equal(await page.evaluate(() => [...window.kidsWorld.game.world.micro.values()][0].find(Boolean)), 17, 'black');
+  // Big: a 4 by 4 plate where the pointer is, on what is there.
+  await page.click('#toolopts button[aria-label="Big"]');
+  const again = await aimAt(page, above, { itself: true });
+  await page.mouse.click(again.x, again.y);
+  await until(page, () => [...window.kidsWorld.game.world.micro.values()].reduce((n, g) => n + g.filter(Boolean).length, 0) > 1);
+  const big = await bricks();
+  assert.ok(big.mine > 1 && big.mine <= 17 && big.same, JSON.stringify(big));
+  // A right-click takes a plate away; Undo puts it back.
+  await page.mouse.click(again.x, again.y, { button: 'right' });
+  await until(page, (n) => [...window.kidsWorld.game.world.micro.values()].reduce((k, g) => k + g.filter(Boolean).length, 0) < n, big.mine);
+  await page.keyboard.press('KeyZ');
+  await settled(big.mine);
+  // Picked up whole by mistake, and back whole with Undo, here and on the island.
+  await page.evaluate((c) => {
+    const g = window.kidsWorld.game;
+    g.setTool('pick');
+    const hit = { ...c, nx: 0, ny: 1, nz: 0, id: g.world.get(c.x, c.y, c.z) };
+    g.commit(g.plan(hit), hit);
+  }, above);
+  await settled(0);
+  assert.equal(await blockAt(page, above), 0);
+  await page.keyboard.press('KeyZ');
+  await settled(big.mine);
+  assert.equal(await blockAt(page, above), 449);
+  assert.ok((await bricks()).same);
+  assert.deepEqual(pageErrors, []);
+  await page.browserContext().close();
 });

@@ -69,6 +69,7 @@ import { hairIcon } from './hair-icons.js';
 import { hurried } from './hurry.js';
 import { NEWS } from './news.js';
 import { HILL_MODES, TOOLS } from './game.js';
+import { MICRO_COLORS, MICRO_MODES } from './shared/micro.js';
 import { MiniMap } from './minimap.js';
 import { load, save } from './storage.js';
 import { STICKERS } from './profile.js';
@@ -3022,6 +3023,7 @@ export class UI {
           card('🧱', 'Build', ['Pick a block below, then click or tap where it should go.']),
           card('✋', 'Pick up', ['Choose the hand, then click a block to take it away. Right-click works too.']),
           card('🖌️', 'Paint', ['Choose the brush, pick a colour below, and tap blocks to paint them.']),
+          card('🔬', 'Micro bricks', ['Pick 🔬 Micro Bricks at the end of the toy box\'s Bricks tab, then tap any side to put tiny bricks on it, eight to a block, for faces, windows and signs. ➖ or a right-click takes them away, 🎨 paints them; tap ➕ or 🎨 again for the colours.']),
           card('⛰️', 'Hills', ['Raise, dig or flatten the land. Big sizes make big hills!']),
           card('🏠', 'Stamps', ['Put down a whole house, tower, rainbow and more in one tap.']),
           card('🪑', 'Sit down', ['Walk up to a chair or a sofa and tap 🪑 Sit (or press ', h('kbd', {}, 'Q'), '), or to a bed and tap 🛏️ Lie down. Walk, jump or press ', h('kbd', {}, 'Q'), ' again to get up.']),
@@ -4246,17 +4248,18 @@ export class UI {
     const bar = $('toolbar');
     // A Grow Island has no tools that put down many blocks at once (shared/grow.js).
     const grow = isGrow(g.world);
-    if (grow && MANY_AT_ONCE.includes(g.tool)) g.setTool('build');
+    if (grow && (MANY_AT_ONCE.includes(g.tool) || g.tool === 'micro')) g.setTool('build');
     bar.replaceChildren(
       ...TOOLS.filter((t) => !grow || !MANY_AT_ONCE.includes(t.key)).map((t) =>
         h(
           'button',
           {
-            class: `tool${g.tool === t.key ? ' on' : ''}`,
+            // (The 🔬 Micro tool is one of Build's.)
+            class: `tool${g.tool === t.key || (t.key === 'build' && g.tool === 'micro') ? ' on' : ''}`,
             type: 'button',
             title: t.name,
             'aria-label': t.name,
-            'aria-pressed': String(g.tool === t.key),
+            'aria-pressed': String(g.tool === t.key || (t.key === 'build' && g.tool === 'micro')),
             onclick: () => {
               this.sound.play('ui');
               g.setTool(t.key);
@@ -4290,7 +4293,7 @@ export class UI {
     const g = this.game;
     const opts = $('toolopts');
     const groups = [];
-    if (['build', 'pick', 'paint', 'hills'].includes(g.tool) && !(g.tool === 'build' && g.basketPick) && !isGrow(g.world)) {
+    if (['build', 'pick', 'paint', 'micro', 'hills'].includes(g.tool) && !(g.tool === 'build' && g.basketPick) && !isGrow(g.world)) {
       groups.push(
         h(
           'div',
@@ -4342,6 +4345,43 @@ export class UI {
         ),
       );
     }
+    // The 🔬 Micro tool's (chosen in the toy box's Bricks tab): ➕ and 🎨
+    // show the colour along their foot, and a tap on the one already chosen
+    // opens the colours, so the options are as wide as Hills'.
+    if (g.tool === 'micro') {
+      const [, name, color] = MICRO_COLORS[g.microColor];
+      groups.push(
+        h(
+          'div',
+          { class: 'opt-group' },
+          ...MICRO_MODES.map((m) => {
+            const tinted = m.key !== 'remove';
+            const label = tinted ? `${m.name} in ${name}` : m.name;
+            return h(
+              'button',
+              {
+                class: `pill${g.microMode === m.key ? ' on' : ''}${tinted ? ' tinted' : ''}`,
+                type: 'button',
+                title: label,
+                'aria-label': label,
+                style: tinted ? `--tint:${color}` : null,
+                onclick: () => {
+                  if (tinted && g.microMode === m.key) {
+                    this.microColors();
+                    return;
+                  }
+                  g.microMode = m.key;
+                  g.previewKey = '';
+                  this.sound.play('ui');
+                  this.buildToolOptions();
+                },
+              },
+              m.icon,
+            );
+          }),
+        ),
+      );
+    }
     if (g.tool === 'stamp') {
       const s = STAMPS.find((x) => x.key === g.stamp);
       groups.push(h('div', { class: 'opt-group' }, h('button', { class: 'pill', type: 'button', title: 'Choose a stamp', onclick: () => this.toyBox('stamps') }, s?.icon ?? '🏠')));
@@ -4351,6 +4391,43 @@ export class UI {
       groups.push(h('div', { class: 'opt-group' }, h('button', { class: 'pill', type: 'button', title: vehicle ? 'Choose a vehicle' : 'Choose an animal', onclick: () => this.toyBox(vehicle ? 'vehicles' : 'animals') }, CRITTER_INFO[g.critterType].icon)));
     }
     opts.replaceChildren(...groups);
+  }
+
+  // The 🔬 Micro tool's colours, to pick one from.
+  microColors() {
+    const g = this.game;
+    this.openModal(
+      (root) => {
+        root.append(
+          h('h2', {}, '🔬 Micro brick colour'),
+          h(
+            'div',
+            { class: 'micro-colors' },
+            ...MICRO_COLORS.slice(1).map(([key, name, color], i) =>
+              h(
+                'button',
+                {
+                  class: `micro-swatch${g.microColor === i + 1 ? ' on' : ''}`,
+                  type: 'button',
+                  title: name,
+                  'aria-label': name,
+                  'data-color': key,
+                  style: `background:${color}`,
+                  onclick: () => {
+                    g.microColor = i + 1;
+                    if (g.microMode === 'remove') g.microMode = 'add';
+                    g.previewKey = '';
+                    this.closeModal();
+                    this.buildToolOptions();
+                  },
+                },
+              ),
+            ),
+          ),
+        );
+      },
+      { narrow: true },
+    );
   }
 
   buildHotbar() {
@@ -4379,7 +4456,7 @@ export class UI {
     const g = this.game;
     g.slot = i;
     g.basketPick = null;
-    if (g.tool === 'stamp' || g.tool === 'friends' || g.tool === 'pick' || g.tool === 'hills') g.setTool('build');
+    if (g.tool === 'stamp' || g.tool === 'friends' || g.tool === 'pick' || g.tool === 'hills' || g.tool === 'micro') g.setTool('build');
     g.previewKey = '';
     this.sound.play('ui');
     this.buildHotbar();
@@ -4564,6 +4641,24 @@ export class UI {
                 price(blockPrice(id)),
               ),
             ),
+            // Last in the Bricks tab: the 🔬 Micro tool, for tiny bricks.
+            current === 'bricks' && !grow
+              ? h(
+                  'button',
+                  {
+                    class: `choice micro-choice${g.tool === 'micro' ? ' on' : ''}`,
+                    type: 'button',
+                    onclick: () => {
+                      g.basketPick = null;
+                      g.setTool('micro');
+                      this.closeModal();
+                      this.toast('🔬', 'Tap any side to put tiny bricks on it! ➖ takes them away, 🎨 paints them, and tap ➕ or 🎨 again for the colours. 🧱 Build goes back to whole bricks.');
+                    },
+                  },
+                  h('span', { class: 'emoji' }, '🔬'),
+                  'Micro Bricks',
+                )
+              : null,
           );
         }
       };

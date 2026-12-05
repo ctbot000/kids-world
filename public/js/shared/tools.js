@@ -622,6 +622,8 @@ export function validCells(world, cells) {
     // What only the island itself puts down (the Monster Gashapon) nobody
     // else does (and Room.edit keeps anyone from changing it).
     if (B.BLOCKS[id]?.islandOnly) return null;
+    // A block of micro bricks only comes of micro bricks (shared/micro.js).
+    if (id === B.MICRO) return null;
   }
   return cells;
 }

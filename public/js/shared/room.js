@@ -28,6 +28,7 @@ import { Rng } from './rng.js';
 import { FIRE as BLAZE, Fires, strikeSpot } from './fire.js';
 import { blastEdit, findsTreasure, gemBlastEdit, growEdit, REACH as TAP_REACH, validCells } from './tools.js';
 import { cellHitsBody, BODY } from './physics.js';
+import { applyMicro, currentMicro, decodeMicro, isEmptyMicro, MAX_MICRO, packMicro, unpackMicro, validMicro } from './micro.js';
 import { World } from './world.js';
 import { editPrice, friendPrice, grownWorld, isGrow, isLand, landCount, landPrice, landProblem, MANY_AT_ONCE, PAID_KINDS, raiseColumn, seaWanted, settleSea } from './grow.js';
 import { generate, hideGems, palette, SIZES } from './worldgen.js';
@@ -713,6 +714,9 @@ export class Room {
         if (ops.includes(msg.op) && (msg.op !== 'hold' || (Array.isArray(msg.at) && msg.at.every(Number.isInteger)))) this.broadcast({ t: 'mallow', pid, op: msg.op, at: msg.at, p: part(msg.p) }, conn);
         break;
       }
+      case 'micro':
+        this.microOp(conn, c, p, msg);
+        break;
       case 'draw':
         this.draw(conn, p, msg);
         break;
@@ -1088,6 +1092,7 @@ export class Room {
       race: this.raceSim()?.pack(this.now()) ?? null,
       go: this.go.pack(),
       drawings: this.packDrawings(),
+      micro: packMicro(this.world),
       dishes: this.packDishes(),
       kits: this.packKits(),
       bots: this.packBots(),
@@ -1331,6 +1336,14 @@ export class Room {
     const kits = move(this.kits);
     const dishes = move(this.dishes);
     const regrow = move(this.regrow);
+    // The micro bricks go along with their blocks.
+    const old = this.world;
+    for (const [k, grid] of old.micro) {
+      const y = k % old.H;
+      const z = Math.floor(k / old.H) % old.D;
+      const x = Math.floor(k / (old.H * old.D));
+      if (world.get(x + dx, y, z + dz) === B.MICRO) world.micro.set(world.index(x + dx, y, z + dz), grid);
+    }
     this.world = world;
     this.encoded = null;
     this.hookWorld();
@@ -4117,6 +4130,72 @@ export class Room {
     }
   }
 
+  // ------------------------------------------------ micro bricks
+
+  // Micro bricks added, taken away or painted with the 🔬 Micro tool
+  // (shared/micro.js), by someone near them: put in the island's copy and
+  // passed on to everyone else. Whatever could not be is told back to them as
+  // it is, so their page puts it right.
+  microOp(conn, c, p, msg) {
+    if (Array.isArray(msg.put)) return this.microPut(conn, c, p, msg.put);
+    const v = validMicro(this.world, msg.v);
+    if (!v) return;
+    const back = () => this.sendTo(conn, { t: 'micro', v: currentMicro(this.world, v) });
+    const no = (text) => {
+      back();
+      this.notice(conn, text);
+    };
+    if (this.shared || this.ownerWho) return no(`${this.world.name} stays just as it is — no building here!`);
+    if (this.settings.build === 'host' && p.id !== this.host) return no('The island owner is the only builder right now.');
+    if (isGrow(this.world)) return no('On a Grow Island everything goes down one block at a time!');
+    const n = v.length / 4;
+    const cost = Math.ceil(n / 16);
+    if (c.cells < cost) return no('Whoa, slow down a little!');
+    for (let i = 0; i < v.length; i += 4) {
+      const [x, y, z] = [v[i] / 8, v[i + 1] / 8, v[i + 2] / 8];
+      if (Math.hypot(p.s[0] - x, p.s[2] - z) > TAP_REACH + 2 || Math.abs(p.s[1] - y) > TAP_REACH + 2) return back();
+    }
+    c.cells -= cost;
+    const bodies = this.onlinePlayers().map((q) => ({ x: q.s[0], y: q.s[1], z: q.s[2], radius: BODY.radius, height: BODY.height }));
+    const may = (x, y, z) => !this.defense?.protects(x, y, z) && !bodies.some((b) => cellHitsBody(x, y, z, b));
+    const { done } = applyMicro(this.world, v, may);
+    if (done.length) {
+      this.broadcast({ t: 'micro', by: p.id, v: done }, conn);
+      this.changed();
+    }
+    if (done.length < v.length) back();
+  }
+
+  // Whole blocks of micro bricks put back where they were taken away (Undo
+  // after a pick or a stamp): [x, y, z, text] rows, each into air. One that
+  // cannot be is told back as it is.
+  microPut(conn, c, p, rows) {
+    const w = this.world;
+    const put = [];
+    const fix = [];
+    const may = !this.shared && !this.ownerWho && !isGrow(w) && !(this.settings.build === 'host' && p.id !== this.host);
+    const bodies = this.onlinePlayers().map((q) => ({ x: q.s[0], y: q.s[1], z: q.s[2], radius: BODY.radius, height: BODY.height }));
+    for (const row of rows.slice(0, 64)) {
+      if (!Array.isArray(row) || !row.slice(0, 3).every(Number.isInteger) || !w.inBounds(row[0], row[1], row[2]) || row[1] === 0) continue;
+      const [x, y, z, text] = row;
+      const grid = decodeMicro(text);
+      const near = Math.hypot(p.s[0] - x - 0.5, p.s[2] - z - 0.5) <= TAP_REACH + 2;
+      if (!may || !grid || isEmptyMicro(grid) || !near || w.get(x, y, z) !== B.AIR || w.micro.size >= MAX_MICRO || c.cells < 1 || this.defense?.protects(x, y, z) || bodies.some((b) => cellHitsBody(x, y, z, b))) {
+        fix.push(x, y, z, w.get(x, y, z));
+        continue;
+      }
+      c.cells--;
+      w.micro.set(w.index(x, y, z), grid);
+      w.set(x, y, z, B.MICRO);
+      put.push([x, y, z, text]);
+    }
+    if (put.length) {
+      this.broadcast({ t: 'micro', by: p.id, put }, conn);
+      this.changed();
+    }
+    if (fix.length) this.sendTo(conn, { t: 'edit', by: 0, seq: 0, kind: 'nature', cells: fix });
+  }
+
   // ------------------------------------------------ drawing boards
 
   // A stroke on a drawing board or a picture hung in a frame (drawing.js),
@@ -4377,6 +4456,7 @@ export class Room {
       tokens: [...this.tokens],
       ...(this.defense ? { defense: this.defense.save() } : {}),
       ...(this.drawings.size ? { drawings: this.packDrawings() } : {}),
+      ...(this.world.micro.size ? { micro: packMicro(this.world) } : {}),
       ...(this.kits.size ? { kits: this.packKits() } : {}),
       ...(this.dishes.size ? { dishes: this.packDishes() } : {}),
       ...(isGrow(this.world) ? { spent: this.spent } : {}),
@@ -4388,6 +4468,9 @@ export class Room {
     this.world = World.decode(save.meta, save.blocks);
     // A Grow Island from when its land came in plots: its sea made sea again.
     if (isGrow(this.world)) settleSea(this.world);
+    // The micro bricks, in their blocks (a block of them saved without any
+    // goes).
+    unpackMicro(this.world, save.micro);
     this.spent = Number.isSafeInteger(save.spent) && save.spent > 0 ? save.spent : 0;
     const seed = this.world.seed;
     this.rng = new Rng(seed ^ 0x27d4eb2d ^ (Number(save.savedAt) | 0));

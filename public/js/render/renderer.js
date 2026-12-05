@@ -7,6 +7,7 @@
 // shadows on the ground, everything is shaded where it meets something, and
 // what the camera is not looking at goes soft, as in a photo of a toy (see
 // QUALITY).
+import { MAX_MICRO_EDIT, MICRO_N, MICRO_RGB } from '../shared/micro.js';
 import * as THREE from '../../vendor/three.module.js';
 import { RoomEnvironment } from '../../vendor/three-addons/environments/RoomEnvironment.js';
 import { FXAAPass } from '../../vendor/three-addons/postprocessing/FXAAPass.js';
@@ -304,6 +305,17 @@ export class Renderer {
     this.preview.frustumCulled = false;
     this.preview.renderOrder = 4;
     this.scene.add(this.preview);
+    // The 🔬 Micro tool's plate of micro bricks, about to go down, be painted
+    // or be taken away (shared/micro.js).
+    const micro = new THREE.BoxGeometry(1.1 / MICRO_N, 1.1 / MICRO_N, 1.1 / MICRO_N);
+    micro.translate(0.5 / MICRO_N, 0.5 / MICRO_N, 0.5 / MICRO_N);
+    this.microMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false });
+    this.microPreview = new THREE.InstancedMesh(micro, this.microMat, MAX_MICRO_EDIT);
+    this.microPreview.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.microPreview.count = 0;
+    this.microPreview.frustumCulled = false;
+    this.microPreview.renderOrder = 4;
+    this.scene.add(this.microPreview);
     const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.03, 1.03, 1.03));
     edges.translate(0.5, 0.5, 0.5);
     this.outline = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: true }));
@@ -1331,6 +1343,24 @@ export class Renderer {
     this.plotMark.position.set(plot.x, plot.y - 1.5, plot.z);
     this.plotMark.scale.set(plot.size, 2, plot.size);
     this.plotFill.material.color.setHex(plot.ok ? 0x7ed957 : 0xffa94d);
+  }
+
+  // plate: flat [gx, gy, gz, colour, ...] micro bricks (micro.js
+  // microBrush), mode 'remove' in red; null to hide it.
+  showMicroPreview(plate, mode) {
+    const n = Math.min(MAX_MICRO_EDIT, plate ? plate.length / 4 : 0);
+    for (let i = 0; i < n; i++) {
+      const e = 0.05 / MICRO_N;
+      tmpM.makeTranslation(plate[i * 4] / MICRO_N - e, plate[i * 4 + 1] / MICRO_N - e, plate[i * 4 + 2] / MICRO_N - e);
+      this.microPreview.setMatrixAt(i, tmpM);
+      const [r, g, b] = mode === 'remove' ? [255, 90, 90] : MICRO_RGB[plate[i * 4 + 3]];
+      tmpC.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+      this.microPreview.setColorAt(i, tmpC);
+    }
+    this.microPreview.count = n;
+    this.microPreview.instanceMatrix.needsUpdate = true;
+    if (this.microPreview.instanceColor) this.microPreview.instanceColor.needsUpdate = true;
+    this.microMat.opacity = mode === 'remove' ? 0.4 : 0.6;
   }
 
   showOutline(cell) {

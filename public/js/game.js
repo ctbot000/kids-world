@@ -58,7 +58,7 @@ import { ARM_REACH, bodyOf, bopGap, GHOST_FIRE, HIT_MS, HIT_PUSH, isHeavy, KING_
 import { padUnder, startLift, stepLift } from './shared/elevator.js';
 import { boardEscalator, ESCALATOR_SPEED, stepEscalator } from './shared/escalator.js';
 import { dinnerServed, EMOTE_TRICKS, hearsay, makePet, placePet, petPose, sendToDish, startTrick, stepPet } from './shared/pets.js';
-import { BODY, BOUNCE, bodyOverlapsSolid, keepApart, makeBody, MOVE, onTrampoline, SCOOT, stepBody, unstick } from './shared/physics.js';
+import { BODY, BOUNCE, bodyOverlapsSolid, cellHitsBody, keepApart, makeBody, MOVE, onTrampoline, SCOOT, stepBody, unstick } from './shared/physics.js';
 import { raycast } from './shared/raycast.js';
 import { freeSpot, scootsAt, seatNear, seatOf, seatPose, standUpAt, teaTableNear, tubsShared } from './shared/seats.js';
 import { getOffAt, rideState, startRide, stepRide } from './shared/riding.js';
@@ -80,6 +80,7 @@ import { CHEST_RATTLE_MS, CHEST_TAKE_MS, CHEST_TAKE_SECS, openingChest } from '.
 import { CANDLE_TOP, SLICES, SONG_MS, SURPRISES, balloonColors, balloonSpots, candleSpot, isBalloons, partyNear, presentCoins } from './shared/party.js';
 import { terminalNear } from './shared/stocks.js';
 import { World } from './shared/world.js';
+import { applyMicro, currentMicro, decodeMicro, encodeMicro, microBrush, microEdit, microRaycast, MICRO_SIZES, unpackMicro } from './shared/micro.js';
 import { editPrice, friendPrice, isGrow, isLand, landCount, landPrice, landProblem, MANY_AT_ONCE, PAID_KINDS, raiseColumn } from './shared/grow.js';
 import { lookHair, lookTall, petKind, PHRASES, STICKERS as STICKER_EMOJI } from './shared/words.js';
 import { ANIM, CHARGE_SECS, CHARGE_TOLD, shirtColor, SWINGS, swingOf } from './render/avatar.js';
@@ -97,6 +98,8 @@ export const TOOLS = [
   { key: 'stamp', name: 'Stamps', icon: '🏠' },
   { key: 'friends', name: 'Animals', icon: '🐰' },
 ];
+// (The 🔬 Micro tool, tool 'micro', is chosen in the Build tool's options:
+// the toolbar has no room for another on an upright phone.)
 export const HILL_MODES = [
   { key: 'raise', name: 'Raise', icon: '⬆️' },
   { key: 'lower', name: 'Dig', icon: '⬇️' },
@@ -537,6 +540,10 @@ export class Game extends EventTarget {
     this.slot = 0;
     this.stamp = STAMPS[0].key;
     this.hillMode = 'raise';
+    // The 🔬 Micro tool's: add, take away or paint (micro.js MICRO_MODES),
+    // and in which colour (MICRO_COLORS).
+    this.microMode = 'add';
+    this.microColor = 1;
     this.critterType = 'bunny';
     this.basketPick = null; // a basket key, when planting fruit or placing a shell or star
     this.seq = 0;
@@ -828,6 +835,9 @@ export class Game extends EventTarget {
         break;
       case 'edit':
         this.remoteEdit(msg);
+        break;
+      case 'micro':
+        this.microHeard(msg);
         break;
       case 'land':
         this.landNews(msg);
@@ -1229,6 +1239,7 @@ export class Game extends EventTarget {
       keep.z += msg.shift[1];
     }
     this.world = World.decode(msg.meta, msg.blocks);
+    unpackMicro(this.world, msg.micro);
     this.renderer.setWorld(this.world);
     this.renderer.terrain.buildAll();
     // A racing island's track, to time laps round (race.js).
@@ -8079,6 +8090,7 @@ export class Game extends EventTarget {
     }
     const seq = ++this.seq;
     const undo = [];
+    const microBack = [];
     for (let i = 0; i < cells.length; i += 4) {
       const [x, y, z, id] = [cells[i], cells[i + 1], cells[i + 2], cells[i + 3]];
       // A dish picked up (or undone) with food on it: the food comes back
@@ -8090,6 +8102,9 @@ export class Game extends EventTarget {
       // the plan's `collected`).
       const was = found && B.block(w.get(x, y, z)).collect ? emptied(w, x, y, z) : w.get(x, y, z);
       if (was !== id) undo.push(x, y, z, was, id);
+      // A block of micro bricks taken away: Undo puts them back.
+      const grid = was === B.MICRO && w.micro.get(w.index(x, y, z));
+      if (grid) microBack.push([x, y, z, encodeMicro(grid)]);
       this.pending.set(w.index(x, y, z), seq);
     }
     applyCells(w, cells);
@@ -8104,7 +8119,7 @@ export class Game extends EventTarget {
     // (Undo is a build: one who may not build has nothing to undo. Nor is
     // there anything when all of it was treasure found.)
     if (undoable && this.mayBuild && undo.length) {
-      this.undoStack.push({ kind, cells: undo, ...(paid ? { paid } : {}) });
+      this.undoStack.push({ kind, cells: undo, ...(paid ? { paid } : {}), ...(microBack.length ? { micro: microBack } : {}) });
       if (this.undoStack.length > UNDO_KEEP) this.undoStack.shift();
       this.emit('undo', this.undoStack.length);
     }
@@ -8169,11 +8184,112 @@ export class Game extends EventTarget {
     this.emit('cells', cells);
   }
 
+  // ------------------------------------------------ micro bricks
+
+  // What a tap with the 🔬 Micro tool at a hit (microRaycast's) does, in
+  // mode: the plate of micro bricks it would cover (shown under the pointer)
+  // and those of them it changes.
+  microPlan(hit, mode) {
+    if (!hit.micro) return null;
+    const size = MICRO_SIZES[this.size - 1] ?? 1;
+    const plate = microBrush(hit.micro, mode, size, this.microColor);
+    return { kind: 'micro', plate, v: microEdit(this.world, plate, mode), mode, cells: [], collected: [] };
+  }
+
+  microCommit(plan) {
+    if (!plan?.v.length) {
+      this.sound.play('no');
+      return;
+    }
+    if (!this.microSend(plan.v, true)) return;
+    this.previewKey = '';
+    this.sound.play(plan.mode === 'paint' ? 'paint' : plan.mode === 'remove' ? 'pop' : 'place', { kind: 'brick' });
+    this.profile.count(plan.mode === 'paint' ? 'painted' : plan.mode === 'remove' ? 'picked' : 'placed');
+  }
+
+  // Micro bricks ([gx, gy, gz, colour, ...]) changed here at once, and the
+  // island asked to change them for everyone; Undo can put them back.
+  microSend(v, undoable) {
+    if (!v?.length || this.watching) return false;
+    const w = this.world;
+    if (!this.mayBuild || isGrow(w)) {
+      this.emit('notice', { text: this.staysAsMade ? `${w.name} stays just as it is — no building here!` : isGrow(w) ? `On ${w.name} everything goes down one block at a time!` : 'The island owner is the only builder right now.', level: 'warn' });
+      this.sound.play('no');
+      return false;
+    }
+    const before = currentMicro(w, v);
+    const body = this.riding?.body ?? this.me.body;
+    const clear = (x, y, z) => !cellHitsBody(x, y, z, { ...body, radius: BODY.radius, height: BODY.height });
+    const { done, cells } = applyMicro(w, v, clear);
+    if (!done.length) {
+      this.emit('notice', { text: 'No room for micro bricks there!', level: 'info' });
+      this.sound.play('no');
+      return false;
+    }
+    this.changed(cells);
+    this.send({ t: 'micro', v: done });
+    if (undoable) {
+      const was = new Map();
+      for (let i = 0; i < before.length; i += 4) was.set(`${before[i]},${before[i + 1]},${before[i + 2]}`, before[i + 3]);
+      const back = [];
+      for (let i = 0; i < done.length; i += 4) back.push(done[i], done[i + 1], done[i + 2], was.get(`${done[i]},${done[i + 1]},${done[i + 2]}`) ?? 0);
+      this.undoStack.push({ kind: 'micro', v: back, cells: [] });
+      if (this.undoStack.length > UNDO_KEEP) this.undoStack.shift();
+      this.emit('undo', this.undoStack.length);
+    }
+    return true;
+  }
+
+  // Whole blocks of micro bricks put back ([x, y, z, text] rows) where they
+  // were taken away: here, and asked of the island.
+  microPut(rows) {
+    const w = this.world;
+    const put = [];
+    const cells = [];
+    for (const [x, y, z, text] of rows) {
+      const grid = decodeMicro(text);
+      if (!grid || w.get(x, y, z) !== B.AIR) continue;
+      w.micro.set(w.index(x, y, z), grid);
+      w.set(x, y, z, B.MICRO);
+      put.push([x, y, z, text]);
+      cells.push(x, y, z, B.MICRO);
+    }
+    if (!put.length) return false;
+    this.changed(cells);
+    this.send({ t: 'micro', put });
+    return true;
+  }
+
+  // Micro bricks changed by someone else, or put right by the island.
+  microHeard(msg) {
+    const w = this.world;
+    if (!w) return;
+    const cells = [];
+    if (Array.isArray(msg.v)) cells.push(...applyMicro(w, msg.v).cells);
+    for (const row of Array.isArray(msg.put) ? msg.put : []) {
+      const [x, y, z, text] = row;
+      const grid = decodeMicro(text);
+      if (!grid || !w.inBounds(x, y, z) || ![B.AIR, B.MICRO].includes(w.get(x, y, z))) continue;
+      w.set(x, y, z, B.AIR);
+      w.micro.set(w.index(x, y, z), grid);
+      w.set(x, y, z, B.MICRO);
+      cells.push(x, y, z, B.MICRO);
+    }
+    if (cells.length) {
+      this.changed(cells);
+      if (this.me && !this.seat && !this.aboard) unstick(w, this.riding?.body ?? this.me.body);
+    }
+  }
+
   undo() {
     const last = this.undoStack.pop();
     this.emit('undo', this.undoStack.length);
     if (!last) {
       this.sound.play('no');
+      return;
+    }
+    if (last.kind === 'micro') {
+      if (this.microSend(last.v, false)) this.sound.play('pop');
       return;
     }
     if (last.critter) {
@@ -8195,13 +8311,24 @@ export class Game extends EventTarget {
       // A door put down and bopped open since is still the one put down.
       const here = w.get(x, y, z);
       if (here !== after && !(B.DOOR[after] && B.turnedDoor(after) === here)) continue;
+      // (A block of micro bricks comes back as its micro bricks, below.)
+      if (before === B.MICRO) {
+        if (here !== B.AIR) cells.push(x, y, z, B.AIR), expect.push(here);
+        continue;
+      }
       cells.push(x, y, z, before);
       expect.push(here);
       if (after !== B.AIR && after !== before) back++;
     }
     for (let i = 0; i < last.cells.length; i += 5) if (last.cells[i + 4] !== B.AIR && last.cells[i + 4] !== last.cells[i + 3]) placed++;
     const refund = last.paid && placed ? Math.floor((last.paid * Math.min(back, placed)) / placed) : 0;
+    const microBack = last.micro ?? [];
+    if (!cells.length && microBack.length && this.microPut(microBack)) {
+      this.sound.play('pop');
+      return;
+    }
     if (this.edit('undo', cells, { expect, undoable: false, refund })) {
+      if (microBack.length) this.microPut(microBack);
       this.profile.refund(refund);
       this.sound.play('pop');
       for (let i = 0; i < Math.min(cells.length, 40); i += 4) this.renderer.effects.sparkles(cells[i] + 0.5, cells[i + 1] + 0.5, cells[i + 2] + 0.5, 2);
@@ -8657,7 +8784,8 @@ export class Game extends EventTarget {
     };
     const eye = { x: this.me.body.x, y: this.me.body.y + BODY.eye, z: this.me.body.z };
     const maxDist = REACH + r.camDist;
-    const hit = raycast(w, ray.origin.x, ray.origin.y, ray.origin.z, ray.dir.x, ray.dir.y, ray.dir.z, maxDist, stopAt);
+    // (The 🔬 Micro tool aims at the micro bricks inside a block of them.)
+    const hit = (tool === 'micro' ? microRaycast : raycast)(w, ray.origin.x, ray.origin.y, ray.origin.z, ray.dir.x, ray.dir.y, ray.dir.z, maxDist, stopAt);
     // A monster, unless a solid block is in the way: flowers and grass never
     // hide one (it hops about in them), nor does the ground just under it.
     const monster = r.pickMonster(ray, maxDist);
@@ -8733,6 +8861,8 @@ export class Game extends EventTarget {
         return { kind: 'stamp', ...stampEdit(w, hit, this.stamp, facing), mode: 'add' };
       case 'friends':
         return { kind: 'invite', cells: [], collected: [], mode: 'none', spot: hit };
+      case 'micro':
+        return this.microPlan(hit, this.microMode);
       default:
         return null;
     }
@@ -8750,6 +8880,7 @@ export class Game extends EventTarget {
     }
     const aim = this.aim(ndc);
     this.target = aim;
+    r.showMicroPreview(null);
     if (!aim || aim.kind !== 'block') {
       r.showPreview(null);
       r.showOutline(null);
@@ -8758,13 +8889,17 @@ export class Game extends EventTarget {
       return;
     }
     const h = aim.hit;
-    const key = `${h.x},${h.y},${h.z},${h.nx},${h.ny},${h.nz},${this.tool},${this.size},${this.slot},${this.stamp},${this.hillMode},${this.basketPick},${facingFromYaw(r.view.yaw)},${this.world.get(h.x, h.y, h.z)}`;
+    const key = `${h.x},${h.y},${h.z},${h.nx},${h.ny},${h.nz},${this.tool},${this.size},${this.slot},${this.stamp},${this.hillMode},${this.basketPick},${facingFromYaw(r.view.yaw)},${this.world.get(h.x, h.y, h.z)},${h.micro?.g},${h.micro?.n},${this.microMode},${this.microColor}`;
     if (key === this.previewKey) return;
     this.previewKey = key;
     const plan = this.plan(h);
     this.plannedFor = key;
     this.planned = plan;
-    if (!plan || plan.mode === 'none') {
+    if (plan?.kind === 'micro') {
+      r.showPreview(null);
+      r.showOutline(null);
+      r.showMicroPreview(plan.plate, plan.mode);
+    } else if (!plan || plan.mode === 'none') {
       r.showPreview(null);
       r.showOutline([h.x, h.y, h.z]);
     } else {
@@ -8817,6 +8952,11 @@ export class Game extends EventTarget {
       return;
     }
     const tool = this.tool;
+    // The 🔬 Micro tool's micro bricks, and a right-click takes them away.
+    if (tool === 'micro' && aim.hit.micro && !B.isRipe(aim.hit.id) && B.KIND[aim.hit.id] !== B.K_ITEM && !B.GEM_ROCK[aim.hit.id]) {
+      this.microCommit(this.microPlan(aim.hit, secondary ? 'remove' : this.microMode));
+      return;
+    }
     if (secondary && tool !== 'pick' && !B.isRipe(aim.hit.id)) {
       // Right-click always picks up, whatever the tool (a ripe crop is picked as ever).
       const plan = pickEdit(this.world, aim.hit, 1);

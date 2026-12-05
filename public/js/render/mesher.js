@@ -17,6 +17,8 @@ const RAIL_DIRS = [
 import { furnitureBoxes } from '../shared/furniture.js';
 import { hash3 } from '../shared/rng.js';
 import { CHUNK } from '../shared/world.js';
+import { MICRO, OPAQUE as OPAQUE_ID } from '../shared/blocks.js';
+import { microIndex, MICRO_N, MICRO_RGB } from '../shared/micro.js';
 import { across, depthIn, katsuraFor, katsuraType, LITTER, SIDES } from './katsura.js';
 
 // How far from its foot a real tree's crown reaches at most (a giant's), so
@@ -374,6 +376,8 @@ export function meshChunk(world, light, visuals, cx, cz, dishes = null) {
           plant(plants, x, y, z, id);
         } else if (kind === K_ITEM) {
           item(items, x, y, z, id);
+        } else if (id === MICRO) {
+          microCell(x, y, z);
         } else if (kind === K_FURNITURE) {
           if (BLOCKS[id].real) reals.push([x, y, z, id]);
           else furniture(opaque, x, y, z, id);
@@ -513,6 +517,83 @@ export function meshChunk(world, light, visuals, cx, cz, dishes = null) {
   // cell (it is never opaque, so that is never dark), the texture laid on
   // at the scale of a whole block. A box with the 'glow' tile is always
   // bright.
+  // A block of micro bricks (shared/micro.js): each micro brick a tiny toy
+  // brick, its sides drawn where nothing is against them, with soft shadows
+  // in the corners as a block's, so the shapes they make stand out.
+  function microCell(x, y, z) {
+    const grid = world.micro?.get((x * D + z) * H + y);
+    if (!grid) return;
+    const N = MICRO_N;
+    const s = 1 / N;
+    const layer = layers?.get('toy') ?? layers?.get('plain') ?? 0;
+    // Filled or not, at a micro brick anywhere: in this block, a block of
+    // micro bricks beside it, or a whole opaque block.
+    const filled = (gx, gy, gz) => {
+      const cx = Math.floor(gx / N);
+      const cy = Math.floor(gy / N);
+      const cz = Math.floor(gz / N);
+      if (cx === x && cy === y && cz === z) return grid[microIndex(gx - cx * N, gy - cy * N, gz - cz * N)] ? 1 : 0;
+      const id = at(cx, cy, cz);
+      if (id === MICRO) {
+        const g = world.micro.get((cx * D + cz) * H + cy);
+        return g && g[microIndex(gx - cx * N, gy - cy * N, gz - cz * N)] ? 1 : 0;
+      }
+      return OPAQUE_ID[id];
+    };
+    const gx0 = x * N;
+    const gy0 = y * N;
+    const gz0 = z * N;
+    for (let k = 0; k < N; k++) {
+      for (let j = 0; j < N; j++) {
+        for (let i = 0; i < N; i++) {
+          const c = grid[microIndex(i, j, k)];
+          if (!c) continue;
+          const gx = gx0 + i;
+          const gy = gy0 + j;
+          const gz = gz0 + k;
+          // Each micro brick a shade its own, so they read as bricks.
+          const jit = 0.94 + 0.08 * hash3(61, gx, gy, gz);
+          const [r, g, b] = MICRO_RGB[c].map((v) => Math.min(255, Math.round(v * jit)));
+          for (const f of FACES) {
+            const [nx, ny, nz] = f.n;
+            if (filled(gx + nx, gy + ny, gz + nz)) continue;
+            // Lit by the block in front of it.
+            const fx = Math.floor((gx + nx) / N);
+            const fy = Math.floor((gy + ny) / N);
+            const fz = Math.floor((gz + nz) / N);
+            const sky = skyAt(fx, fy, fz);
+            const lamp = lampAt(fx, fy, fz) * 17;
+            const shade = Math.round(f.shade * 255);
+            const v0 = opaque.verts;
+            for (let q = 0; q < 4; q++) {
+              const [cu, cv] = CORNERS[q];
+              // Corner shadow: the micro bricks beside this corner, in front.
+              const su = cu ? 1 : -1;
+              const sv = cv ? 1 : -1;
+              const ax = gx + nx + f.u[0] * su;
+              const ay = gy + ny + f.u[1] * su;
+              const az = gz + nz + f.u[2] * su;
+              const s1 = filled(ax, ay, az);
+              const s2 = filled(gx + nx + f.v[0] * sv, gy + ny + f.v[1] * sv, gz + nz + f.v[2] * sv);
+              const s3 = s1 && s2 ? 1 : filled(ax + f.v[0] * sv, ay + f.v[1] * sv, az + f.v[2] * sv);
+              aos[q] = s1 && s2 ? 0 : 3 - (s1 + s2 + s3);
+              const px = (gx + f.base[0] + f.u[0] * cu + f.v[0] * cv) * s;
+              const py = (gy + f.base[1] + f.u[1] * cu + f.v[1] * cv) * s;
+              const pz = (gz + f.base[2] + f.u[2] * cu + f.v[2] * cv) * s;
+              opaque.pos.push(px, py, pz);
+              opaque.uvl.push(cu, 1 - cv, layer);
+              opaque.col.push(r, g, b);
+              opaque.lit.push(Math.round(shaded(sky, px, py, pz) * 17), lamp, aos[q] * 85, shade);
+            }
+            opaque.verts += 4;
+            if (aos[0] + aos[2] < aos[1] + aos[3]) opaque.idx.push(v0 + 1, v0 + 2, v0 + 3, v0 + 1, v0 + 3, v0);
+            else opaque.idx.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3);
+          }
+        }
+      }
+    }
+  }
+
   function furniture(part, x, y, z, id) {
     boxes(part, x, y, z, furnitureBoxes(id, x, y, z, at));
   }

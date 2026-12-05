@@ -1,7 +1,7 @@
 // The world is a box of cells, two bytes each: which block is there. Cells are
 // stored column by column (y runs fastest), which keeps a column's blocks
 // together and makes the run-length encoding of a whole island tiny.
-import { AIR, MAGIC_FLOOR, SOLID, isKnown } from './blocks.js';
+import { AIR, MAGIC_FLOOR, MICRO, SOLID, isKnown } from './blocks.js';
 import { cleanIslandName } from './words.js';
 
 export const CHUNK = 16;
@@ -23,6 +23,8 @@ export class World {
     this.name = name;
     this.spawn = spawn ?? { x: W / 2 + 0.5, y: sea + 4, z: D / 2 + 0.5 };
     this.blocks = blocks ?? new Uint16Array(W * H * D);
+    // The micro bricks in its MICRO blocks, by cell index (shared/micro.js).
+    this.micro = new Map();
     this.chunksX = Math.ceil(W / CHUNK);
     this.chunksZ = Math.ceil(D / CHUNK);
     // Called as onSet(x, y, z, before, after) for every change.
@@ -50,6 +52,8 @@ export class World {
     const before = this.blocks[i];
     if (before === id) return before;
     this.blocks[i] = id;
+    // A block of micro bricks picked up or built over: they go with it.
+    if (before === MICRO) this.micro.delete(i);
     this.onSet?.(x, y, z, before, id);
     return before;
   }
@@ -85,7 +89,9 @@ export class World {
   }
 
   clone() {
-    return new World({ ...this.meta(), blocks: this.blocks.slice() });
+    const w = new World({ ...this.meta(), blocks: this.blocks.slice() });
+    for (const [k, grid] of this.micro) w.micro.set(k, grid.slice());
+    return w;
   }
 }
 
