@@ -80,8 +80,9 @@ import { CHAT_MAX, cleanChat, cleanLook, cleanName, EMOTE_KEYS, langOf, petKind,
 import { PUBLIC_ISLAND_NAME } from './adventure.js';
 import { ISLAND_NAME as CTB_ISLAND_NAME } from './ctb-office.js';
 import { clears, COLORS, findSite, planAt, PROJECT_KEYS, PROJECTS, projectByKey, projectPlan, reachOf } from './builds.js';
-import { compileDesign, DESIGN_GUIDE, DESIGN_SCHEMA } from './design.js';
+import { buildOrder, compileDesign, DESIGN_GUIDE, DESIGN_SCHEMA } from './design.js';
 import { Memory, REFLECT_SCHEMA, reflectMessages, whenSaid } from './memory.js';
+import { Works } from './works.js';
 import { LocalLink, PeerLink } from './dialer.js';
 import { PeerHost } from './host.js';
 import { friendId } from './keeper.js';
@@ -224,7 +225,7 @@ export const TALK_TOOLS = [
   tool('do', 'Do something: follow (go along with the friend), stay (wait here), wave, dance, cheer, hearts, clap, laugh, surprise, sleepy, pet (pet the friend’s pet), leave (go home: when they say bye, or want you to go).', { action: { type: 'string', enum: DOINGS } }, ['action']),
   tool(
     'build',
-    'Build something yourself, block by block, by your own design: anything a friend asks for (a T. rex, a spaceship, a house for their pet, a giant cake, a rainbow slide), or your own idea to surprise them. It takes a few minutes, and you can talk while you build.',
+    'Build something new yourself, block by block, by your own design: anything a friend asks for (a T. rex, a spaceship, a house for their pet, a giant cake, a rainbow slide), or your own idea to surprise them. It takes a few minutes, and you can talk while you build. To change something you built here already, call change_build instead: never build it again beside it.',
     {
       what: { type: 'string', description: 'In English, what it looks like: the thing, its colours and the fun details, like "a giant green T. rex, roaring, with a red mouth and white teeth".' },
       size: { type: 'string', enum: SIZES, description: 'small (about 8 blocks across), medium (about 15) or big (about 25): medium unless they say.' },
@@ -233,6 +234,16 @@ export const TALK_TOOLS = [
   ),
   tool('stamp', 'Put down a ready-made stamp from the toy box, all at once: only when they ask for one of these very things.', { key: { type: 'string', enum: STAMP_KEYS } }, ['key']),
   tool('stop_building', 'Stop building what you are building now, when a friend asks you to stop.'),
+  tool(
+    'change_build',
+    'Change something you built here (or are building now) where it stands, as a friend asks: other words or letters, other colours, bigger or smaller, a part added or taken off, a mistake put right. You take away and put down only the blocks that change, block by block.',
+    {
+      which: { type: 'string', description: 'Which of your builds here, by its name (the last one, if they do not say).' },
+      how: { type: 'string', description: 'In English, what it should be like afterwards, like "spell DAISY instead of DAILY" or "make the roof blue and add a chimney": what it becomes, not how to do it.' },
+    },
+    ['how'],
+  ),
+  tool('take_down', 'Take down something you built here, block by block, when a friend asks you to take it away.', { which: { type: 'string', description: 'Which of your builds here, by its name (the last one, if they do not say).' } }),
   tool(
     'remember',
     'Remember something about a friend for next time, the way a good friend does: what they love, their pet’s name, what they are proud of, a plan or a promise, their birthday. One thing a call (call it again for another), and not what you remember already, unless it changed. Not secrets like addresses or passwords.',
@@ -260,10 +271,11 @@ export function callsOf(answer, { who = '' } = {}) {
 }
 
 // An answer's tool calls, read: { says: up to two lines, action, build:
-// { what, size } or null, stamp, stop, remember: [{ who, fact, important }] }.
+// { what, size } or null, stamp, stop, change: { which, how } or null,
+// takeDown: { which } or null, remember: [{ who, fact, important }] }.
 // Words with no tool called are what it says (or, as JSON, an answer).
 export function replyOf(calls = [], content = '') {
-  const reply = { says: [], action: 'none', build: null, stamp: '', stop: false, remember: [] };
+  const reply = { says: [], action: 'none', build: null, stamp: '', stop: false, change: null, takeDown: null, remember: [] };
   let list = calls;
   if (!list.length && typeof content === 'string' && content.trim()) {
     const text = content.trim();
@@ -282,6 +294,8 @@ export function replyOf(calls = [], content = '') {
     else if (name === 'build' && !reply.build) reply.build = { what: typeof a.what === 'string' ? a.what.trim().slice(0, 300) : '', size: SIZES.includes(a.size) ? a.size : 'medium' };
     else if (name === 'stamp' && STAMP_KEYS.includes(a.key) && !reply.stamp) reply.stamp = a.key;
     else if (name === 'stop_building') reply.stop = true;
+    else if (name === 'change_build' && typeof a.how === 'string' && a.how.trim() && !reply.change) reply.change = { which: typeof a.which === 'string' ? a.which.trim().slice(0, 100) : '', how: a.how.trim().slice(0, 300) };
+    else if (name === 'take_down' && !reply.takeDown) reply.takeDown = { which: typeof a.which === 'string' ? a.which.trim().slice(0, 100) : '' };
     else if (name === 'remember' && typeof a.fact === 'string' && a.fact.trim() && reply.remember.length < 4) reply.remember.push({ who: typeof a.who === 'string' ? a.who : '', fact: a.fact, important: a.important === true });
   }
   return reply;
@@ -327,6 +341,19 @@ const READY_WORDS = {
   trampolines: /trampoline|트램펄린/u,
   cake: /cake|케이크/u,
 };
+
+// The words of a build's name as friends say them ("letters" as "letter"),
+// without the little ones.
+const LITTLE_WORDS = new Set(['the', 'a', 'an', 'my', 'your', 'our', 'it', 'its', 'one', 'that', 'this', 'thing', 'build']);
+export function wordsOf(text) {
+  return (String(text ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !LITTLE_WORDS.has(w)).map((w) => (w.length > 3 ? w.replace(/s$/u, '') : w));
+}
+
+// How many of the words in which a build's name has.
+export function named(which, name) {
+  const have = new Set(wordsOf(name));
+  return wordsOf(which).filter((w) => have.has(w)).length;
+}
 
 // What a build is, in a few words, from what it looks like: "a giant green
 // T. rex, roaring, with a red mouth" is "a giant green T. rex".
@@ -436,14 +463,15 @@ export class Buddy extends EventEmitter {
   // server's rooms. rtc: node-datachannel, to visit islands peer to peer.
   // home: whether it keeps an island of its own on this server, saved in homeFile.
   // peopleFile: where what it knows of its friends' personalities is saved,
-  // and memoryFile what it remembers of them and of its own days.
+  // memoryFile what it remembers of them and of its own days, and worksFile
+  // what it built on each island, to change or take down later (works.js).
   // logins: the keeper's logins, [{ device, login: { username } }], to know
   // its friends by.
   // pauses: how long its pauses in talking are (listening for more, typing,
   // the moment before it goes), as a part of the real ones; tests shorten
   // them. blockMs: the time between blocks it puts down, for tests (the
   // real time depends on how big the build is).
-  constructor({ llm, keeper = null, rooms = null, rtc = null, server = null, iceServers, name = DEFAULT_NAME, look = DEFAULT_LOOK, maxVisits = 2, wander = true, home = false, homeFile = null, peopleFile = null, memoryFile = null, logins = () => keeper?.store?.logins() ?? [], random = Math.random, now = () => Date.now(), log = (...args) => console.log(...args), tickMs = TICK_MS, blockMs = 0, firstBuildMs = FIRST_BUILD_MS, pauses = 1 }) {
+  constructor({ llm, keeper = null, rooms = null, rtc = null, server = null, iceServers, name = DEFAULT_NAME, look = DEFAULT_LOOK, maxVisits = 2, wander = true, home = false, homeFile = null, peopleFile = null, memoryFile = null, worksFile = null, logins = () => keeper?.store?.logins() ?? [], random = Math.random, now = () => Date.now(), log = (...args) => console.log(...args), tickMs = TICK_MS, blockMs = 0, firstBuildMs = FIRST_BUILD_MS, pauses = 1 }) {
     super();
     this.llm = llm;
     this.keeper = keeper;
@@ -493,6 +521,7 @@ export class Buddy extends EventEmitter {
     this.builds = [];
     this.people = new People({ file: peopleFile, log: this.log, now });
     this.memory = new Memory({ file: memoryFile, log: this.log, now });
+    this.works = new Works({ file: worksFile, log: this.log });
     this.logins = logins;
     // friendWho → username, as the keeper's logins were a moment ago.
     this.usernames = new Map();
@@ -515,6 +544,7 @@ export class Buddy extends EventEmitter {
   async start() {
     await this.people.load();
     await this.memory.load();
+    await this.works.load();
     await this.check();
     this.timers.push(setInterval(() => this.check(), CHECK_MS));
     // Wandering can be turned off and on while it runs.
@@ -589,23 +619,30 @@ export class Buddy extends EventEmitter {
   }
 
   // A build its model designs, from what it should be (words, in English):
-  // { name, cells, parts, size } (design.js), or null when its model gives
-  // nothing it can build. A blueprint with something wrong (too big, a part
-  // floating in the air) goes back once to be put right. size: small, medium
-  // or big; where: where it goes, in words; lang: what its parts' words are
-  // written in.
-  async design(what, { size = 'medium', where = '', lang = 'English' } = {}) {
+  // { name, cells, parts, size, shift, blueprint } (design.js), or null when
+  // its model gives nothing it can build. A blueprint with something wrong
+  // (too big, a part floating in the air) goes back once to be put right.
+  // size: small, medium or big; where: where it goes, in words; lang: what
+  // its parts' words are written in. from (a blueprint it built, with the
+  // shift it was built with), how (in words) and said (what the friend
+  // said, which wins over its talk's account of it): that build changed, the
+  // rest of it kept where it was.
+  async design(what, { size = 'medium', where = '', lang = 'English', from = null, how = '', said = '' } = {}) {
     if (!what || !this.canDesign()) return null;
     const tools = [{ type: 'function', function: { name: 'blueprint', description: 'Hand over the finished blueprint of the build: all of it, in one call.', parameters: DESIGN_SCHEMA } }];
+    const ask = from
+      ? `You built this before: ${what}\nIts blueprint, as you built it:\n${JSON.stringify(from.blueprint)}\n\nA friend wants it changed: ${how}${said ? `\nWhat they said: "${said}"` : ''}\nChange the blueprint for that, and only that: keep every shape that stays as it is, at the same coordinates, so that only what changes is taken down and built again. Where it has words or letters, spell out what they must read afterwards, letter by letter, and check every letter of the new blueprint against that (what the friend said wins over how the change is put). Give a part you change or add a "say" in ${lang}.\nThink what to change first, then call blueprint once with the whole new design.`
+      : `Design this build: ${what}\nSize: ${size}.${where ? `\nIt goes ${where}.` : ''}\nWrite each part's "say" in ${lang}.\nThink what it should look like first, then call blueprint once with the whole design.`;
     const messages = [
       { role: 'system', content: DESIGN_GUIDE },
-      { role: 'user', content: `Design this build: ${what}\nSize: ${size}.${where ? `\nIt goes ${where}.` : ''}\nWrite each part's "say" in ${lang}.\nThink what it should look like first, then call blueprint once with the whole design.` },
+      { role: 'user', content: ask },
     ];
+    const compile = (blueprint) => ({ ...compileDesign(blueprint, from?.shift ? { shift: from.shift } : {}), blueprint });
     let best = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       let res;
       try {
-        res = await this.askTools(messages, tools, `designing ${what.length > 60 ? `${what.slice(0, 57)}…` : what}${attempt ? ', put right' : ''}`, { effort: TALK_EFFORT, maxTokens: DESIGN_TOKENS, timeoutMs: DESIGN_MS });
+        res = await this.askTools(messages, tools, `${from ? 'changing' : 'designing'} ${what.length > 60 ? `${what.slice(0, 57)}…` : what}${attempt ? ', put right' : ''}`, { effort: TALK_EFFORT, maxTokens: DESIGN_TOKENS, timeoutMs: DESIGN_MS });
       } catch (error) {
         this.log(`AI friend: no design from the model for ${what} (${error.message}).`);
         break;
@@ -617,7 +654,7 @@ export class Buddy extends EventEmitter {
           blueprint = JSON.parse(res.content);
         } catch {}
       }
-      const built = blueprint ? compileDesign(blueprint) : { cells: [], floating: [], problems: ['there was no blueprint'] };
+      const built = blueprint ? compile(blueprint) : { cells: [], floating: [], problems: ['there was no blueprint'] };
       const { floating } = built;
       if (built.cells.length && (!best || floating.length < best.floating.length)) best = built;
       if (built.cells.length && !floating.length) break;
@@ -629,7 +666,7 @@ export class Buddy extends EventEmitter {
         messages.push({ role: 'user', content: `That did not work: ${wrong}. Call blueprint with the whole design.` });
       }
     }
-    if (best) this.log(`AI friend: designed ${best.name || what}: ${best.cells.length} blocks, ${best.size.join('×')}${best.floating.length ? `, with ${best.floating.join(', ')} floating` : ''}.`);
+    if (best) this.log(`AI friend: ${from ? 'changed the design of' : 'designed'} ${best.name || what}: ${best.cells.length} blocks, ${best.size.join('×')}${best.floating.length ? `, with ${best.floating.join(', ')} floating` : ''}.`);
     return best;
   }
 
@@ -881,7 +918,7 @@ export class Buddy extends EventEmitter {
     const saved = this.saveHome();
     this.home?.end('stopped', { quiet: true });
     if (this.keeper?.buddy === this) this.keeper.buddy = null;
-    return Promise.all([saved, this.memory.save()]);
+    return Promise.all([saved, this.memory.save(), this.works.save()]);
   }
 }
 
@@ -1005,7 +1042,7 @@ export class Visit extends EventEmitter {
       thinking: this.thinking,
       doing: this.welcomed ? this.doing : 'Getting there…',
       planning: this.planning || Boolean(this.designing),
-      project: this.project ? { title: this.project.title, name: this.project.name, icon: this.project.icon, done: Math.min(this.project.next, this.project.blocks.length), blocks: this.project.blocks.length, part: this.project.parts[this.project.part]?.part ?? '', for: this.players.get(this.project.for)?.name ?? '' } : null,
+      project: this.project ? { title: this.project.title, name: this.project.name, icon: this.project.icon, done: this.project.removed + Math.min(this.project.next, this.project.blocks.length), blocks: this.project.remove.length + this.project.blocks.length, part: this.project.parts[this.project.part]?.part ?? '', for: this.players.get(this.project.for)?.name ?? '', change: !this.project.change ? '' : this.project.change.down ? 'down' : this.project.change.how } : null,
       ...(this.home
         ? {
             home: true,
@@ -1687,7 +1724,7 @@ export class Visit extends EventEmitter {
     const friend = this.players.get(pid) ?? this.players.get(this.friend);
     const spots = [friend?.s ? { x: friend.s[0], z: friend.s[2] } : null, { x: this.body.x, z: this.body.z }].filter(Boolean);
     for (const near of spots) {
-      const site = findSite(this.world, r, { avoid: this.built, random: this.random, near, far: VISIT_FAR });
+      const site = findSite(this.world, r, { avoid: [...this.built, ...this.buddy.works.on(this.island.code).map((w) => w.site)], random: this.random, near, far: VISIT_FAR });
       if (site) return site;
     }
     return null;
@@ -1704,12 +1741,13 @@ export class Visit extends EventEmitter {
     let title = titleOf(want.what);
     let icon = '🧱';
     let site;
+    let seed = 0;
     if (want.design) {
       site = this.siteFor(reachOf(cells), want.for);
     } else {
       const { key, color } = want.ready;
       let { big } = want.ready;
-      const seed = Math.floor(this.random() * 2 ** 31) + 1;
+      seed = Math.floor(this.random() * 2 ** 31) + 1;
       cells = projectPlan(key, color, big, seed);
       site = this.siteFor(reachOf(cells), want.for);
       if (!site && big) {
@@ -1738,44 +1776,44 @@ export class Visit extends EventEmitter {
     if (this.home) this.full = false;
     const { clear, blocks } = planAt(this.world, cells, site);
     const n = blocks.length;
-    const per = Math.ceil(n / ONE_BY_ONE);
-    const gap = this.buddy.blockMs || Math.min(BLOCK_MS[1], Math.max(BLOCK_MS[0], (BUILD_MS * per) / Math.max(1, n)));
-    this.project = {
-      what: want.what,
-      title,
-      name,
-      icon,
-      key: want.ready?.key ?? '',
-      color: want.ready?.color ?? '',
-      big: Boolean(want.ready?.big),
-      for: friend?.id ?? 0,
-      forName: friend?.name ?? '',
-      asked: Boolean(friend) && !want.idea,
-      site,
-      clear,
-      cleared: 0,
-      blocks,
-      next: 0,
-      parts,
-      part: -1,
-      cells: new Set(blocks.map((c) => cellKey(c.x, c.y, c.z))),
-      per,
-      gap,
-      wait: gap,
-      startedAt: now,
-      blockAt: now,
-      tryingSince: now,
-      pauseUntil: 0,
-      saidAt: -Infinity,
-      stand: null,
-      checkAt: 0,
-      retried: false,
-      skipped: 0,
-    };
+    this.begin(
+      {
+        what: want.what,
+        size: want.size ?? 'medium',
+        title,
+        name,
+        icon,
+        key: want.ready?.key ?? '',
+        color: want.ready?.color ?? '',
+        big: Boolean(want.ready?.big),
+        for: friend?.id ?? 0,
+        forName: friend?.name ?? '',
+        asked: Boolean(friend) && !want.idea,
+        site,
+        clear,
+        blocks,
+        parts,
+        cells: new Set(blocks.map((c) => cellKey(c.x, c.y, c.z))),
+        // What it is built from, to go back to it later (works.js).
+        work: { id: `${now.toString(36)}-${Math.floor(this.random() * 1e9).toString(36)}`, ...(want.design ? { design: { blueprint: want.design.blueprint, shift: want.design.shift } } : { ready: { ...want.ready, seed } }) },
+      },
+      now,
+    );
     const say = tidySay(want.say ?? '', this.name);
     this.buddy.log(`AI friend: started building ${title}${name ? `, “${name}”,` : ''}${friend ? ` for ${friend.name}` : ''} ${this.home ? 'on its own island' : `on "${this.island.name}"`}${say ? `: “${say}”` : ''} (${n} blocks).`);
     this.note(`you started building ${title}${name ? ` ("${name}")` : ''}${friend ? ` for ${friend.name}` : ''}`);
     if (say && this.others().length) this.sayNow(say);
+  }
+
+  // A build (or a change to one) begun: what it puts down, and how often, as
+  // a person builds: quicker, the bigger it is. remove: its blocks to take
+  // away first (a change); all: every block of it when done.
+  begin(p, now) {
+    const n = p.blocks.length + (p.remove?.length ?? 0);
+    const per = Math.ceil(n / ONE_BY_ONE);
+    const gap = this.buddy.blockMs || Math.min(BLOCK_MS[1], Math.max(BLOCK_MS[0], (BUILD_MS * per) / Math.max(1, n)));
+    this.project = { remove: [], removed: 0, cleared: 0, next: 0, part: -1, change: null, all: p.blocks, ...p, per, gap, wait: gap, startedAt: now, blockAt: now, tryingSince: now, pauseUntil: 0, saidAt: -Infinity, stand: null, checkAt: 0, retried: false, skipped: 0 };
+    return this.project;
   }
 
   // Where to be for its build, putting it down once near enough: first the
@@ -1788,22 +1826,26 @@ export class Visit extends EventEmitter {
     const b = this.body;
     const middle = { x: p.site.x + 0.5, z: p.site.z + 0.5 };
     const what = `${p.title}${p.name ? ` (“${p.name}”)` : ''}${p.forName ? ` for ${p.forName}` : ''}`;
+    const verb = !p.change ? 'Building' : p.change.down ? 'Taking down' : 'Changing';
     const still = { x: b.x, y: b.y, z: b.z, reach: Infinity, face: middle, flyTo: b.flying };
     if (p.pauseUntil > now) {
-      this.doing = `Building ${what}: looking at it so far`;
+      this.doing = `${verb} ${what}: looking at it so far`;
       return still;
     }
     let t;
-    if (p.cleared < p.clear.length) {
+    if (p.removed < p.remove.length) {
+      t = p.remove[p.removed];
+      this.doing = `${verb} ${what}: taking away block ${p.removed + 1} of ${p.remove.length}`;
+    } else if (p.cleared < p.clear.length) {
       t = { x: p.clear[p.cleared], y: p.clear[p.cleared + 1], z: p.clear[p.cleared + 2] };
       this.doing = `Clearing the ground to build ${what}`;
     } else if (p.next < p.blocks.length) {
       t = p.blocks[p.next];
-      this.doing = `Building ${what}: block ${p.next + 1} of ${p.blocks.length}`;
+      this.doing = `${verb} ${what}: block ${p.next + 1} of ${p.blocks.length}`;
     } else {
       // All put down: a moment for the island to say what it took, then
       // once more for any it did not (somebody was standing there).
-      this.doing = `Building ${what}: looking it over`;
+      this.doing = `${verb} ${what}: looking it over`;
       p.checkAt ||= now + CHECK_BUILD_MS * this.buddy.pauses;
       if (now >= p.checkAt) this.checkBuild(now);
       return this.project === p ? still : null;
@@ -1815,7 +1857,7 @@ export class Visit extends EventEmitter {
     if (now >= p.blockAt + p.wait && (reaches || now - p.tryingSince > GIVE_UP_WALKING_MS)) {
       // As many as are due in a tick, for a pace quicker than the ticks.
       const steps = Math.max(1, Math.min(8, Math.floor(this.buddy.tickMs / p.wait)));
-      for (let k = 0; k < steps && this.project === p && !(p.pauseUntil > now) && (p.cleared < p.clear.length || p.next < p.blocks.length); k++) this.placeNext(now);
+      for (let k = 0; k < steps && this.project === p && !(p.pauseUntil > now) && (p.removed < p.remove.length || p.cleared < p.clear.length || p.next < p.blocks.length); k++) this.placeNext(now);
       p.blockAt = now;
       p.wait = p.gap * (0.7 + 0.6 * this.random());
     }
@@ -1865,7 +1907,15 @@ export class Visit extends EventEmitter {
     const p = this.project;
     const w = this.world;
     const cells = [];
-    if (p.cleared < p.clear.length) {
+    let kind = 'build';
+    if (p.removed < p.remove.length) {
+      // Taken away, a block at a time: only one still as it put it.
+      kind = 'pick';
+      while (p.removed < p.remove.length && cells.length < p.per * 4) {
+        const c = p.remove[p.removed++];
+        if (w.get(c.x, c.y, c.z) === c.id) cells.push(c.x, c.y, c.z, B.AIR);
+      }
+    } else if (p.cleared < p.clear.length) {
       while (!cells.length && p.cleared < p.clear.length) {
         const end = Math.min(p.clear.length, p.cleared + CLEAR_AT_ONCE * 4);
         for (let i = p.cleared; i < end; i += 4) {
@@ -1892,7 +1942,7 @@ export class Visit extends EventEmitter {
     }
     if (!cells.length) return;
     applyCells(w, cells);
-    this.link.send({ t: 'edit', seq: ++this.seq, kind: 'build', cells });
+    this.link.send({ t: 'edit', seq: ++this.seq, kind, cells });
     unstick(w, this.body);
   }
 
@@ -1926,8 +1976,13 @@ export class Visit extends EventEmitter {
   finishBuild(now) {
     const p = this.project;
     this.project = null;
+    if (p.change) {
+      this.finishChange(p, now);
+      return;
+    }
     const { site } = p;
     this.built.push({ x: site.x, z: site.z, r: site.r });
+    this.keepWork(p, now);
     this.buddy.log(`AI friend: finished building ${p.title}${p.name ? `, “${p.name}”,` : ''} ${this.home ? 'on its own island' : `on "${this.island.name}"`}, in ${Math.round((now - p.startedAt) / 1000)} s.`);
     this.note(`you finished building ${p.title}${p.name ? ` ("${p.name}")` : ''}${p.forName ? ` for ${p.forName}` : ''}`);
     // Its diary names only friends it knows by their logins.
@@ -1943,14 +1998,199 @@ export class Visit extends EventEmitter {
     const whose = p.asked ? `, which ${p.forName} asked for` : p.forName ? `, a surprise for ${p.forName}` : '';
     if (this.others().length) this.event(`You just finished building ${p.title}${p.name ? ` (you called it "${p.name}")` : ''}${whose}! Show it to your friends, proud and happy, and ask what they think.`, p.for || this.friend, 'cheer');
     else this.emote('cheer');
-    const next = this.wanted;
-    this.wanted = null;
-    if (next) this.wantBuild(next);
+    this.nextWanted();
   }
 
-  // Asked to stop: what is built stays, nothing more goes down, and nothing
-  // waits to be built next.
-  stopBuilding() {
+  // Then what was asked for while it was busy: a build, or going back to one.
+  nextWanted() {
+    const next = this.wanted;
+    this.wanted = null;
+    if (next?.change || next?.takeDown) this.goBackTo(next, { to: next.for, lang: next.lang });
+    else if (next) this.wantBuild(next);
+  }
+
+  // A build kept, to go back to later (works.js): what it is built from, and
+  // where it stands.
+  keepWork(p, now) {
+    if (p.work) this.buddy.works.keep(this.island.code, { ...p.work, title: p.title, name: p.name, what: p.what, icon: p.icon, at: now, forName: p.forName, site: p.site });
+  }
+
+  // The blocks of a build it kept, where they go on the island.
+  cellsOf(work) {
+    const local = work.design ? compileDesign(work.design.blueprint, work.design.shift ? { shift: work.design.shift } : {}).cells : projectPlan(work.ready.key, work.ready.color, work.ready.big, work.ready.seed);
+    return planAt(this.world, local, work.site).blocks;
+  }
+
+  // Which of its builds here a friend means: the one most of their words
+  // name, or the last when they say none (or it built just one).
+  workNamed(which = '') {
+    const works = this.buddy.works.on(this.island.code);
+    if (!wordsOf(which).length) return works.at(-1) ?? null;
+    let best = null;
+    let most = 0;
+    for (const w of works) {
+      const n = named(which, `${w.name} ${w.title} ${w.what}`);
+      if (n && n >= most) [best, most] = [w, n];
+    }
+    return best ?? (works.length === 1 ? works[0] : null);
+  }
+
+  // Back to something it built here, as a friend asks (job: change: { which,
+  // how }, or takeDown: { which }): to change it where it stands, or take it
+  // down. A build still going up stops where it is first, and is changed
+  // from there; one still being worked out is worked out again, changed.
+  goBackTo(job, ask) {
+    if (this.ended || this.cannotBuild()) return;
+    const to = this.players.has(ask.to) ? ask.to : this.friend;
+    const lang = ask.lang ?? this.langHere(to);
+    const { change: asked = null, takeDown = null } = job;
+    // With a change, the friend's own words, for its design: its talk's
+    // account of the change may be wrong ("DAILY to DAISY: the I to an S").
+    const theirs = asked && asked.said === undefined && !ask.why ? [...this.chat].reverse().find((c) => !c.mine && (!to || c.pid === to)) : null;
+    const change = asked && { ...asked, said: asked.said ?? theirs?.text ?? '' };
+    const which = (change ?? takeDown).which ?? '';
+    const d = this.designing;
+    if (d && !d.work && !this.project && (!wordsOf(which).length || named(which, d.what))) {
+      this.designing = null;
+      if (change) this.wantBuild({ ...d, what: `${d.what}; and ${change.how}` });
+      else this.buddy.log(`AI friend: stopped working out how to build ${d.what}, as asked.`);
+      return;
+    }
+    const p = this.project;
+    if (p && !p.change && (!wordsOf(which).length || named(which, `${p.name} ${p.title} ${p.what}`))) {
+      const begun = p.next > 0;
+      this.stopBuilding(change ? 'to change it' : 'to take it down');
+      // Nothing of it put down yet: built as it is wanted now, or not at all.
+      if (!begun) {
+        if (change) this.wantBuild({ what: `${p.what}; and ${change.how}`, size: p.size, for: to, lang });
+        return;
+      }
+    }
+    if (this.project || this.designing) {
+      this.wanted = { change, takeDown, for: to, lang };
+      return;
+    }
+    const work = this.workNamed(which);
+    const doing = change ? 'change' : 'take down';
+    if (!work) {
+      this.event(`You were asked to ${doing} ${which ? `"${which}"` : 'something you built'}, but you built nothing like that on this island that you could ${doing}. Say so, and offer to build it new instead.`, to);
+      return;
+    }
+    if (takeDown) {
+      this.startChange(work, null, to);
+      return;
+    }
+    if (!work.design || !this.buddy.canDesign()) {
+      this.event(`You cannot change ${work.title} where it stands (${work.design ? 'you cannot work out designs just now' : 'it is one you know by heart, not one you designed'}). Say sorry, and offer to take it down and build a new one instead.`, to);
+      return;
+    }
+    const designing = { what: work.title, how: change.how, work: work.id, for: to, lang };
+    this.designing = designing;
+    this.buddy
+      .design(work.what || work.title, { lang, from: work.design, how: change.how, said: change.said })
+      .catch((error) => {
+        this.buddy.log(`AI friend: no changed design for ${work.title} (${error.message}).`);
+        return null;
+      })
+      .then((design) =>
+        this.safely(() => {
+          if (this.designing !== designing || this.ended) return;
+          this.designing = null;
+          if (design) this.startChange(work, design, to, change.how);
+          else this.event(`You tried to work out how to change ${work.title} (${change.how}), but this time you could not. Say sorry.`, to);
+        }),
+      );
+  }
+
+  // A change begun, or with no design, taking it down: its blocks that go
+  // are taken away first, the last part first and from the top down, then
+  // the new ones put down part by part from the ground up; what stays the
+  // same is left as it is.
+  startChange(work, design, to, how = '') {
+    if (this.ended || this.project) return;
+    const now = this.now();
+    const w = this.world;
+    const friend = this.players.get(to) ?? null;
+    const old = this.cellsOf(work);
+    const site = design ? { ...work.site, r: Math.max(work.site.r, reachOf(design.cells)) } : work.site;
+    const plan = design ? planAt(w, design.cells, site) : { clear: [], blocks: [] };
+    const next = new Map(plan.blocks.map((c) => [cellKey(c.x, c.y, c.z), c.id]));
+    const gone = old.filter((c) => next.get(cellKey(c.x, c.y, c.z)) !== c.id && w.get(c.x, c.y, c.z) === c.id);
+    const remove = buildOrder(gone.map((c) => [c.x, c.y, c.z, c.id, c.part]))
+      .reverse()
+      .map(([x, y, z, id]) => ({ x, y, z, id }));
+    const blocks = plan.blocks.filter((c) => w.get(c.x, c.y, c.z) !== c.id);
+    // The ground round it cleared, but not the build itself.
+    const its = new Set([...old.map((c) => cellKey(c.x, c.y, c.z)), ...next.keys()]);
+    const clear = [];
+    for (let i = 0; i < plan.clear.length; i += 4) if (!its.has(cellKey(plan.clear[i], plan.clear[i + 1], plan.clear[i + 2]))) clear.push(plan.clear[i], plan.clear[i + 1], plan.clear[i + 2], plan.clear[i + 3]);
+    const where = this.home ? 'on its own island' : `on "${this.island.name}"`;
+    // Of what it says as it starts each part, only the new lines: none it
+    // said building it the first time.
+    const said = new Set((work.design?.blueprint?.parts ?? []).map((pt) => pt?.say).filter(Boolean));
+    if (!remove.length && !blocks.length) {
+      if (!design) this.buddy.works.drop(this.island.code, work.id);
+      this.event(design ? `You looked at ${work.title} to change it (${how}), but it is just like that already. Say so.` : `You went to take down ${work.title}, but it is gone already. Say so.`, to);
+      return;
+    }
+    this.begin(
+      {
+        what: work.what,
+        title: work.title,
+        name: design?.name || work.name,
+        icon: work.icon,
+        key: '',
+        color: '',
+        big: false,
+        for: friend?.id ?? 0,
+        forName: friend?.name ?? '',
+        asked: true,
+        site,
+        clear,
+        blocks,
+        all: plan.blocks,
+        remove,
+        parts: (design?.parts ?? []).map((pt) => (said.has(pt.say) ? { ...pt, say: '' } : pt)),
+        cells: its,
+        change: { work, how, down: !design },
+        work: design ? { id: work.id, design: { blueprint: design.blueprint, shift: design.shift } } : null,
+      },
+      now,
+    );
+    this.buddy.log(`AI friend: ${design ? `started changing ${work.title} (${how})` : `started taking down ${work.title}`} ${where}: ${remove.length} blocks to take away${design ? `, ${blocks.length} to put down` : ''}.`);
+    this.note(design ? `you started changing ${work.title}: ${how}` : `you started taking down ${work.title}`);
+  }
+
+  // A change done: kept as it is now (or, taken down, forgotten), told to
+  // the friend who asked, and then what was asked for next.
+  finishChange(p, now) {
+    const { work, how, down } = p.change;
+    const where = this.home ? 'on its own island' : `on "${this.island.name}"`;
+    if (down) {
+      this.buddy.works.drop(this.island.code, work.id);
+      this.built = this.built.filter((b) => b.x !== work.site.x || b.z !== work.site.z);
+      if (this.home) {
+        this.buddy.builds = this.buddy.builds.filter((b) => b.x !== work.site.x || b.z !== work.site.z);
+        this.buddy.saveHome();
+      }
+      this.buddy.log(`AI friend: took down ${work.title} ${where}, in ${Math.round((now - p.startedAt) / 1000)} s.`);
+      this.note(`you took down ${work.title}`);
+      if (this.others().length) this.event(`You just took down ${work.title}, as ${p.forName || 'a friend'} asked. Tell them it is gone.`, p.for || this.friend);
+    } else {
+      this.keepWork(p, now);
+      this.buddy.log(`AI friend: finished changing ${work.title} (${how}) ${where}, in ${Math.round((now - p.startedAt) / 1000)} s.`);
+      this.note(`you finished changing ${work.title}: ${how}`);
+      const known = this.usernames.has(p.for) ? p.forName : '';
+      this.buddy.memory.write(`I changed ${work.title}${known ? ` for ${known}` : ''} ${this.home ? 'on my island' : `on ${this.island.name}`}: ${how}.`);
+      if (this.others().length) this.event(`You just finished changing ${work.title}, as ${p.forName || 'a friend'} asked (${how})! Show them, and ask if it is right now.`, p.for || this.friend, 'cheer');
+      else this.emote('cheer');
+    }
+    this.nextWanted();
+  }
+
+  // Asked to stop: what is built stays (kept, to go back to), nothing more
+  // goes down, and nothing waits to be built next. why: what for, in words.
+  stopBuilding(why = 'as asked') {
     this.wanted = null;
     if (this.designing) {
       this.buddy.log(`AI friend: stopped working out how to build ${this.designing.what}, as asked.`);
@@ -1960,10 +2200,13 @@ export class Visit extends EventEmitter {
     if (!p) return;
     this.project = null;
     const now = this.now();
-    this.built.push({ x: p.site.x, z: p.site.z, r: p.site.r });
-    this.buddy.log(`AI friend: stopped building ${p.title} on "${this.island.name}", as asked: ${p.next} of ${p.blocks.length} blocks down.`);
-    this.note(`you stopped building ${p.title}, as asked`);
-    if (this.home) {
+    if (!p.change) {
+      this.built.push({ x: p.site.x, z: p.site.z, r: p.site.r });
+      if (p.next) this.keepWork(p, now);
+    }
+    this.buddy.log(`AI friend: stopped ${!p.change ? 'building' : p.change.down ? 'taking down' : 'changing'} ${p.title} on "${this.island.name}", ${why}: ${p.next} of ${p.blocks.length} blocks down.`);
+    this.note(`you stopped ${!p.change ? 'building' : p.change.down ? 'taking down' : 'changing'} ${p.title}, ${why}`);
+    if (this.home && !p.change) {
       this.buddy.builds.push({ title: `${p.title} (half built)`, name: p.name, icon: p.icon, at: now, x: p.site.x, z: p.site.z, r: p.site.r });
       this.restUntil = now + between(REST_WITH_FRIENDS_MS, this.random);
       this.buddy.saveHome();
@@ -2217,15 +2460,25 @@ export class Visit extends EventEmitter {
     const cannot = this.cannotBuild();
     const p = this.project;
     if (cannot) lines.push(cannot);
-    else if (p) {
+    else if (p?.change) {
+      const done = p.removed + Math.min(p.next, p.blocks.length);
+      lines.push(`You are ${p.change.down ? 'taking down' : `changing (${p.change.how})`} ${p.title}${p.name ? ` ("${p.name}")` : ''}${p.forName ? ` for ${p.forName}` : ''} right now, a block at a time (${done} of ${p.remove.length + p.blocks.length}), and you can talk as you do. Something else asked for now comes after it.`);
+    } else if (p) {
       lines.push(`You are building ${p.title}${p.name ? ` ("${p.name}")` : ''}${p.forName ? ` for ${p.forName}` : ''} right now (${Math.min(p.next, p.blocks.length)} of ${p.blocks.length} blocks${p.parts[p.part]?.part ? `, the ${p.parts[p.part].part}` : ''}), and you can talk as you build. Something else asked for now is built after it.`);
       const parts = p.parts.map((x, k) => (!x?.part ? '' : k < p.part ? `${x.part} (done)` : k === p.part ? `${x.part} (now)` : x.part)).filter(Boolean);
       if (parts.length > 1) lines.push(`Its parts, in the order you build them: ${parts.join(', ')}.`);
-    }
+    } else if (this.designing?.work) lines.push(`You are working out how to change ${this.designing.what} (${this.designing.how}) right now, and start changing it in a moment.`);
     else if (this.designing) lines.push(`You are working out how to build ${this.designing.what} right now, and start building it in a moment.`);
     else if (now - this.builtAt < BUILD_GAP_MS) lines.push('You just put down a stamp, so wait a few seconds before another.');
     else lines.push('You may build here.');
-    if (this.wanted) lines.push(`After that you build ${this.wanted.what}, as ${this.players.get(this.wanted.for)?.name ?? 'a friend'} asked.`);
+    const next = this.wanted;
+    if (next) {
+      const job = next.change ? `you change ${next.change.which || 'your last build'} (${next.change.how})` : next.takeDown ? `you take down ${next.takeDown.which || 'your last build'}` : `you build ${next.what}`;
+      lines.push(`After that ${job}, as ${this.players.get(next.for)?.name ?? 'a friend'} asked.`);
+    }
+    // What it built here before, to go back to.
+    const works = cannot ? [] : this.buddy.works.on(this.island.code);
+    if (works.length) lines.push(`What you built on this island (change one where it stands with change_build, or take it down with take_down, as a friend asks): ${works.map((x) => `"${x.name || x.title}" (${x.title}${x.forName ? `, for ${x.forName}` : ''}, ${ago(x.at, now)})`).join('; ')}.`);
     lines.push(`You are ${this.mode === 'stay' ? 'waiting where you are' : `with ${this.players.get(this.friend)?.name ?? 'your friends'}`}.`);
     const memories = this.memories(ask);
     if (memories.length) lines.push('', ...memories);
@@ -2309,7 +2562,9 @@ export class Visit extends EventEmitter {
       return;
     }
     if (reply.stop) this.stopBuilding();
-    if (reply.build) this.askedToBuild(reply.build, ask);
+    if (reply.takeDown) this.goBackTo({ takeDown: reply.takeDown }, ask);
+    if (reply.change) this.goBackTo({ change: reply.change }, ask);
+    else if (reply.build) this.askedToBuild(reply.build, ask);
     else if (reply.stamp) this.build(reply.stamp);
     this.doAction(action, ask);
   }

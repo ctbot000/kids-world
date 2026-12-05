@@ -23,7 +23,7 @@ import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import * as B from '../public/js/shared/blocks.js';
 import { ALONE_MS, Buddy, BYE_MS, DEFAULT_NAME, isGoodbye, languageOf, systemPrompt, tidySay, whenReal } from '../server/buddy.js';
 import { PUBLIC_ISLAND_NAME, PublicAdventure } from '../server/adventure.js';
-import { compileDesign } from '../server/design.js';
+import { blockOf, compileDesign } from '../server/design.js';
 import { adminHandler } from '../server/admin.js';
 import { dayOf, FriendControl, TokenUsage, USAGE_FILE } from '../server/friend.js';
 import { createIdentity, Keeper, KeeperStore } from '../server/keeper.js';
@@ -761,6 +761,7 @@ function toolModel({ act = () => [], chat = () => ({}) } = {}) {
 const cube = (from, to, block, more = {}) => ({ shape: 'box', from, to, block, ...more });
 const said = (kid, pid, text) => kid.of('say').some((m) => m.pid === pid && m.text === text);
 // Its build edits, each a list of [x, y, z, block].
+const pickedBy = (kid, pid) => kid.of('edit').filter((m) => m.by === pid && m.kind === 'pick').flatMap((m) => Array.from({ length: m.cells.length / 4 }, (_, i) => m.cells.slice(i * 4, i * 4 + 4)));
 const builtBy = (kid, pid) => kid.of('edit').filter((m) => m.by === pid && m.kind === 'build').map((m) => Array.from({ length: m.cells.length / 4 }, (_, i) => m.cells.slice(i * 4, i * 4 + 4)));
 
 test('asked to build anything, its model designs it, and it builds it block by block in front of the friend, talking as it goes; asked to stop, it stops', async () => {
@@ -833,6 +834,115 @@ test('asked to build anything, its model designs it, and it builds it block by b
   assert.equal(builtBy(minji, pip.id).length, stoppedAt, 'nothing more put down');
   assert.ok(stoppedAt - done < compileDesign(tower).cells.length, 'the tower left half built');
   assert.ok(visit.journal.some((j) => j.text === 'you stopped building a tall stone tower, as asked'));
+});
+
+// Letters spelling "Daily", red on the left and blue on the right; changed
+// to "Daisy", yellow on the right.
+const letters = (right) => ({
+  name: 'Daily Sign',
+  parts: [
+    { part: 'left letters', say: 'D, a, i!', shapes: [cube([-4, 0, 0], [-1, 2, 0], 'red brick')] },
+    { part: 'right letters', say: right === 'blue brick' ? 'Now l and y!' : 'Now s and y!', shapes: [cube([0, 0, 0], [3, 2, 0], right)] },
+  ],
+});
+const lettersModel = () =>
+  toolModel({
+    act: (prompt, tools) => {
+      if (tools.includes('blueprint')) return [{ name: 'blueprint', args: letters(prompt.startsWith('You built this before') ? 'yellow brick' : 'blue brick') }];
+      if (prompt.includes('Minji just said: "build letters Daily"')) return [{ name: 'say', args: { text: 'Daily letters!' } }, { name: 'build', args: { what: 'big block letters spelling "Daily"' } }];
+      if (prompt.includes('Minji just said: "sorry, I meant Daisy"')) return [{ name: 'say', args: { text: 'Oops, fixing it!' } }, { name: 'change_build', args: { which: 'the letters', how: 'spell "Daisy" instead of "Daily"' } }];
+      if (prompt.includes('Minji just said: "take it away please"')) return [{ name: 'say', args: { text: 'Taking it down!' } }, { name: 'take_down', args: {} }];
+      if (prompt.includes('You just finished changing')) return [{ name: 'say', args: { text: 'Daisy now!' } }];
+      if (prompt.includes('You just took down')) return [{ name: 'say', args: { text: 'All gone!' } }];
+      if (prompt.includes('You just finished building')) return [{ name: 'say', args: { text: 'Done!' } }];
+      if (prompt.includes('invited you')) return [{ name: 'say', args: { text: 'Hi Minji!' } }];
+      return [];
+    },
+  });
+
+test('asked to change what it built, it changes it where it stands, taking away and putting down only what changes; asked to take it down, it does', async () => {
+  const { room, rooms, island } = server();
+  const minji = child(room);
+  const llm = lettersModel();
+  const buddy = friend({ llm, rooms, blockMs: 2 });
+  await buddy.start();
+  buddy.invited(island, 'Minji');
+  const pip = await eventually(() => buddyIn(room));
+  await eventually(() => said(minji, pip.id, 'Hi Minji!'));
+  minji.say({ t: 'say', text: 'build letters Daily' });
+  await eventually(() => said(minji, pip.id, 'Done!'), 30000);
+  const [red, blue, yellow] = ['red brick', 'blue brick', 'yellow brick'].map(blockOf);
+  const put = () => builtBy(minji, pip.id).flat().filter((c) => c[3] !== B.AIR);
+  const first = put();
+  assert.equal(first.length, 24);
+  const right = first.filter((c) => c[3] === blue);
+  assert.equal(right.length, 12);
+
+  // Its model told what it built here, and how to change it.
+  minji.say({ t: 'say', text: 'sorry, I meant Daisy' });
+  await eventually(() => said(minji, pip.id, 'Daisy now!'), 30000);
+  assert.ok(said(minji, pip.id, 'Now s and y!'), 'the changed part’s new line');
+  assert.match(llm.asked.find((p) => p.includes('Minji just said: "sorry, I meant Daisy"')), /What you built on this island \(change one where it stands with change_build, or take it down with take_down, as a friend asks\): "Daily Sign" \(.*spelling "Daily", for Minji, just now\)\./);
+  const ask = llm.asked.find((p) => p.startsWith('You built this before'));
+  assert.match(ask, /A friend wants it changed: spell "Daisy" instead of "Daily"\nWhat they said: "sorry, I meant Daisy"\n/);
+  assert.ok(ask.includes(JSON.stringify(letters('blue brick'))), 'with the blueprint it built');
+  // Where it stands: the blue half taken away, from the top down, and put
+  // down again yellow; the red half left as it was.
+  const picked = pickedBy(minji, pip.id);
+  assert.equal(picked.length, 12);
+  assert.ok(picked.every(([x, y, z, id]) => id === B.AIR && right.some((c) => c[0] === x && c[1] === y && c[2] === z)));
+  const ys = picked.map((c) => c[1]);
+  assert.deepEqual(ys, [...ys].sort((a, b) => b - a));
+  assert.equal(put().length, 36, 'twelve more put down, no more');
+  for (const [x, y, z] of right) assert.equal(room.world.get(x, y, z), yellow);
+  for (const [x, y, z] of first.filter((c) => c[3] === red)) assert.equal(room.world.get(x, y, z), red);
+  const visit = buddy.visits.get(island.code);
+  assert.ok(visit.journal.some((j) => /^you finished changing .*: spell "Daisy" instead of "Daily"$/.test(j.text)));
+  const [work] = buddy.works.on(island.code);
+  assert.deepEqual(work.design.blueprint, letters('yellow brick'), 'kept as it is now');
+
+  // Taken down, block by block: nothing of it left.
+  minji.say({ t: 'say', text: 'take it away please' });
+  await eventually(() => said(minji, pip.id, 'All gone!'), 30000);
+  for (const [x, y, z] of first) assert.equal(room.world.get(x, y, z), B.AIR);
+  assert.equal(pickedBy(minji, pip.id).length, 36);
+  assert.deepEqual(buddy.works.on(island.code), []);
+});
+
+test('asked to change what it is still building, it stops, changes what it put down so far and finishes it as it is wanted now', async () => {
+  const { room, rooms, island } = server();
+  const minji = child(room);
+  const llm = lettersModel();
+  const buddy = friend({ llm, rooms, blockMs: 60 });
+  await buddy.start();
+  buddy.invited(island, 'Minji');
+  const pip = await eventually(() => buddyIn(room));
+  await eventually(() => said(minji, pip.id, 'Hi Minji!'));
+  minji.say({ t: 'say', text: 'build letters Daily' });
+  const put = () => builtBy(minji, pip.id).flat().filter((c) => c[3] !== B.AIR);
+  await eventually(() => put().length >= 4, 20000);
+  minji.say({ t: 'say', text: 'sorry, I meant Daisy' });
+  await eventually(() => said(minji, pip.id, 'Daisy now!'), 30000);
+  assert.ok(!said(minji, pip.id, 'Done!'), 'never finished as "Daily"');
+  const visit = buddy.visits.get(island.code);
+  assert.ok(visit.journal.some((j) => /^you stopped building .*"Daily", to change it$/.test(j.text)));
+  assert.ok(llm.asked.some((p) => p.startsWith('You built this before')));
+  // One sign, where it was begun: red on the left, yellow on the right,
+  // every blue block put down taken away again.
+  const [red, blue, yellow] = ['red brick', 'blue brick', 'yellow brick'].map(blockOf);
+  const all = put();
+  const blues = all.filter((c) => c[3] === blue).length;
+  assert.equal(pickedBy(minji, pip.id).length, blues);
+  assert.equal(all.length, 24 + blues, 'no block put down twice, but the blue ones');
+  const reds = all.filter((c) => c[3] === red);
+  const yellows = all.filter((c) => c[3] === yellow);
+  assert.equal(reds.length, 12);
+  assert.equal(yellows.length, 12);
+  for (const [x, y, z, id] of [...reds, ...yellows]) assert.equal(room.world.get(x, y, z), id);
+  assert.deepEqual(
+    buddy.works.on(island.code).map((w) => w.design.blueprint),
+    [letters('yellow brick')],
+  );
 });
 
 test('without a model that designs, asked for something it has no ready-made build of, it says sorry; something it has, it builds', async () => {

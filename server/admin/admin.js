@@ -800,8 +800,8 @@ function visitCard(code) {
   return { el, update };
 }
 
-// What it is building on an island, block by block, and on its own island
-// what it built there lately.
+// What it is building (or changing, or taking down) on an island, block by
+// block, and on its own island what it built there lately.
 function buildList(v) {
   const p = v.project;
   const out = [];
@@ -810,7 +810,7 @@ function buildList(v) {
       h(
         'div',
         { class: 'project' },
-        `Building ${p.title}${p.name ? ` · “${p.name}”` : ''}${p.for ? ` for ${p.for}` : ''}`,
+        `${!p.change ? 'Building' : p.change === 'down' ? 'Taking down' : 'Changing'} ${p.title}${p.name ? ` · “${p.name}”` : ''}${p.for ? ` for ${p.for}` : ''}${p.change && p.change !== 'down' ? `: ${p.change}` : ''}`,
         h('progress', { max: p.blocks, value: p.done, 'aria-label': `Block ${p.done} of ${p.blocks}` }),
         h('span', { class: 'muted' }, `${p.done} / ${p.blocks} blocks${p.part ? ` · ${p.part}` : ''}`),
       ),

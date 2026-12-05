@@ -23,6 +23,7 @@ import { PEOPLE_FILE } from './personality.js';
 import { KeepError } from './keeper.js';
 import { costOf, DEFAULT_FRIEND_MODEL } from './llm.js';
 import { MEMORY_FILE } from './memory.js';
+import { WORKS_FILE } from './works.js';
 
 export const SETTINGS_FILE = 'ai-friend.json';
 export const HOME_FILE = 'ai-friend-island.json';
@@ -189,15 +190,17 @@ export class TokenUsage {
 export class FriendControl {
   // dir: where its settings are saved. llm: what it talks with (llm.js: Z.ai
   // with the local Ollama as a standby), whose model the settings pick.
-  // make(settings, { homeFile, peopleFile, memoryFile }): a new Buddy,
-  // keeping its own island in homeFile, what it knows of its friends'
-  // personalities in peopleFile and what it remembers in memoryFile.
+  // make(settings, { homeFile, peopleFile, memoryFile, worksFile }): a new
+  // Buddy, keeping its own island in homeFile, what it knows of its friends'
+  // personalities in peopleFile, what it remembers in memoryFile and what
+  // it built where in worksFile.
   constructor({ dir, llm, make, env = process.env, now = Date.now }) {
     this.file = join(dir, SETTINGS_FILE);
     this.usage = new TokenUsage(join(dir, USAGE_FILE), now);
     this.homeFile = join(dir, HOME_FILE);
     this.peopleFile = join(dir, PEOPLE_FILE);
     this.memoryFile = join(dir, MEMORY_FILE);
+    this.worksFile = join(dir, WORKS_FILE);
     this.llm = llm;
     this.make = make;
     this.settings = defaultSettings(env);
@@ -221,7 +224,7 @@ export class FriendControl {
   }
 
   async wake() {
-    this.buddy = this.make(this.settings, { homeFile: this.homeFile, peopleFile: this.peopleFile, memoryFile: this.memoryFile });
+    this.buddy = this.make(this.settings, { homeFile: this.homeFile, peopleFile: this.peopleFile, memoryFile: this.memoryFile, worksFile: this.worksFile });
     this.buddy.onUsage = (entries) => this.usage.add(entries);
     this.last = this.buddy;
     await this.buddy.start();

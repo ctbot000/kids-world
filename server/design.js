@@ -238,10 +238,13 @@ export function shapeCells(s) {
 }
 
 // A blueprint as blocks: { name, cells: [[x, y, z, id, part]] in the order to
-// build them, parts: [{ part, say }], size: [w, h, d], floating: the names
-// of parts floating in the air, problems: [words] }.
-// cells is empty when there is nothing to build (problems says why).
-export function compileDesign(design, { maxBlocks = MAX_BLOCKS, maxSide = MAX_SIDE, maxHeight = MAX_HEIGHT } = {}) {
+// build them, parts: [{ part, say }], size: [w, h, d], shift: what was
+// added to its coordinates to stand it on the ground with its middle at 0,
+// 0, floating: the names of parts floating in the air, problems: [words] }.
+// cells is empty when there is nothing to build (problems says why). shift
+// given (a blueprint changed from one built with it): moved by that instead,
+// so what stays the same lands where it was.
+export function compileDesign(design, { maxBlocks = MAX_BLOCKS, maxSide = MAX_SIDE, maxHeight = MAX_HEIGHT, shift: given = null } = {}) {
   const problems = [];
   const parts = [];
   const map = new Map();
@@ -272,7 +275,7 @@ export function compileDesign(design, { maxBlocks = MAX_BLOCKS, maxSide = MAX_SI
   // Stood on the ground, its middle at 0, 0.
   const lo = [0, 1, 2].map((k) => Math.min(...cells.map((c) => c[k])));
   const hi = [0, 1, 2].map((k) => Math.max(...cells.map((c) => c[k])));
-  const shift = [-Math.round((lo[0] + hi[0]) / 2), -lo[1], -Math.round((lo[2] + hi[2]) / 2)];
+  const shift = Array.isArray(given) && given.length === 3 && given.every(Number.isInteger) ? given : [-Math.round((lo[0] + hi[0]) / 2), -lo[1], -Math.round((lo[2] + hi[2]) / 2)];
   cells = cells.map(([x, y, z, id, k]) => [x + shift[0], y + shift[1], z + shift[2], id, k]);
   const size = [hi[0] - lo[0] + 1, hi[1] - lo[1] + 1, hi[2] - lo[2] + 1];
   if (size[0] > maxSide || size[2] > maxSide || size[1] > maxHeight) {
@@ -286,7 +289,7 @@ export function compileDesign(design, { maxBlocks = MAX_BLOCKS, maxSide = MAX_SI
   cells = cells.filter(([x, y, z, id]) => !opaque(id) || !hidden(x, y, z));
   if (cells.length > maxBlocks) return { name: '', cells: [], parts, size, floating: [], problems: [...problems, `it takes ${cells.length} blocks, more than ${maxBlocks}`] };
   const name = typeof design?.name === 'string' ? design.name.trim().slice(0, 40) : '';
-  return { name, cells: buildOrder(cells), parts, size, floating, problems };
+  return { name, cells: buildOrder(cells), parts, size, shift, floating, problems };
 }
 
 // The 26 cells around one: by a face, an edge or a corner.
