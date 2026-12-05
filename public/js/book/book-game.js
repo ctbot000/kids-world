@@ -16,6 +16,7 @@ import { HERO, MOVE, makeHero, overlaps, stepHero } from '../shared/book/hero.js
 import { BOOK_MIMIC, BOOK_WOOD_MIMIC, MIMIC_HIT_MS, mimicAt, mimicBox, readMimic } from '../shared/book/mimic.js';
 import { popKey, seenKey } from '../shared/stickers.js';
 import { soulWeapon } from '../shared/souls.js';
+import { wornWeapon } from '../shared/shop.js';
 import { TILE } from '../shared/book/level.js';
 import { bookLevel } from '../shared/book/stories/index.js';
 
@@ -359,6 +360,8 @@ export class BookGame {
       return null;
     }
     if (now < this.swungAt) return null;
+    // (A soul weapon only with the stamina for it: game.js soulSpend.)
+    if (!g.soulSpend(wornWeapon(g.profile.data.gear))) return null;
     this.swungAt = now + BOP_MS;
     const avatar = g.players.get(g.pid)?.avatar;
     const lands = Math.min(0.16, avatar?.swing() ?? 0.1);

@@ -85,6 +85,7 @@ import { ANIM, CHARGE_SECS, CHARGE_TOLD, shirtColor, SWINGS, swingOf } from './r
 import { rockedSitter, rockingAt, rockPhase } from './render/rocking-model.js';
 import { GENTLE, MOST, packSwing, PUMP, settle, swingAt, swingPhase, swungSitter, unpackSwing } from './render/swing-model.js';
 import { slashLead } from './render/effects.js';
+import { Stamina } from './shared/stamina.js';
 import { flashModel, jellyColor } from './render/toon.js';
 
 export const TOOLS = [
@@ -473,6 +474,8 @@ export class Game extends EventTarget {
     this.profile = profile;
     // Your quiz book (quizbook.js): the same one on every island.
     this.quizBook = quizBook;
+    // What swinging a soul weapon takes out of you (stamina.js).
+    this.stamina = new Stamina(performance.now());
     this.mode = mode; // 'host', 'guest' or 'server'
     this.world = null;
     this.pid = 0;
@@ -2897,6 +2900,7 @@ export class Game extends EventTarget {
     }
     const now = performance.now();
     const weapon = wornWeapon(this.profile.data.gear);
+    if (!this.soulSpend(weapon)) return null;
     // Not again before this swing is over.
     this.attackAt = now + swingOf(weapon?.key).secs * 1000;
     const b = this.me.body;
@@ -3227,6 +3231,37 @@ export class Game extends EventTarget {
     }
     this.sound.play('fire');
     return ride;
+  }
+
+  // A soul weapon swings only with the stamina for it (stamina.js): a swing's
+  // worth spent (true), or, out of it, no swing — a puff, the bar flashing,
+  // and now and then a word why (false). Any other weapon takes none.
+  soulSpend(weapon) {
+    if (!weapon?.soul) return true;
+    const now = performance.now();
+    if (this.stamina.spend(now)) {
+      this.emit('stamina');
+      return true;
+    }
+    this.sound.play('no');
+    this.emit('stamina', { out: true });
+    if (now - (this.puffedAt ?? -Infinity) > 8000) {
+      this.puffedAt = now;
+      this.emit('toast', { icon: '😮‍💨', text: `Out of stamina! Catch your breath a moment and ${weapon.name} swings again.` });
+    }
+    return false;
+  }
+
+  // Whether a soul weapon is in your hand, and how much stamina you have (0
+  // to 1, in hundredths): told to the page (ui.js renderStamina) whenever
+  // either changes, a frame at a time.
+  staminaFrame() {
+    const soul = Boolean(wornWeapon(this.profile.data.gear)?.soul);
+    const share = Math.round(this.stamina.share(performance.now()) * 100);
+    if (soul === this.staminaSoul && share === this.staminaShare) return;
+    this.staminaSoul = soul;
+    this.staminaShare = share;
+    this.emit('stamina');
   }
 
   // A swing that landed wears the weapon in your hand (shop.js usesLeft):
@@ -8965,6 +9000,7 @@ export class Game extends EventTarget {
 
   update(dt, input) {
     if (!this.world || !this.me) return;
+    this.staminaFrame();
     if (this.nod) {
       this.nod.update(dt, input);
       return;

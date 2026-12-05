@@ -745,6 +745,8 @@ export class Fight {
       return null;
     }
     this.soon = 0;
+    // (A soul weapon only with the stamina for it: game.js soulSpend.)
+    if (!g.soulSpend(weapon)) return null;
     this.swungAt = now + Math.min(420, swing.secs * 1000);
     this.swingAt = now;
     // Face whoever is nearest in front (or right by you).

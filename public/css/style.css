@@ -960,6 +960,52 @@ body.fullscreen .full-icon .leave {
   background: #ef5a5a;
 }
 
+/* A soul weapon's stamina (game.js soulSpend): sky blue, refilling smoothly,
+   and a red flash when a swing wanted more than there was. */
+.hearts .stamina {
+  display: inline-flex;
+  align-items: center;
+}
+
+.hearts .stamina .hp-bar {
+  width: 56px;
+}
+
+.hearts .stamina .hp-bar > span {
+  background: #4fb3f2;
+  transition: none;
+}
+
+.hearts .stamina .hp-bar.low > span {
+  background: #8a9bb0;
+}
+
+.hearts .stamina.out .hp-bar {
+  animation: stamina-out 0.45s ease-in-out;
+}
+
+@media (max-width: 480px) {
+  .hearts .stamina .hp-bar {
+    width: 36px;
+  }
+}
+
+@keyframes stamina-out {
+  0%,
+  100% {
+    background: rgba(61, 46, 79, 0.18);
+    transform: none;
+  }
+  25%,
+  75% {
+    background: rgba(239, 90, 90, 0.75);
+    transform: translateX(-2px);
+  }
+  50% {
+    transform: translateX(2px);
+  }
+}
+
 /* On a tower defense island: the wave, the Star Stone's hearts and the bricks. */
 .defense-bar {
   gap: 10px;
