@@ -13,6 +13,7 @@
 // anything: design.js).
 import * as B from '../public/js/shared/blocks.js';
 import { Rng } from '../public/js/shared/rng.js';
+import { MICRO_N } from '../public/js/shared/micro.js';
 import { FACING, placeTemplate } from '../public/js/shared/stamps.js';
 import { buildOrder } from './design.js';
 
@@ -447,12 +448,14 @@ export function findSite(world, r, { avoid = [], random = Math.random, near = nu
 // clear and fill first (a flat list x, y, z, block, as edits are: the trees
 // and flowers off the site, the ground filled up level under it), then each
 // block, one by one in the order of cells ([dx, dy, dz, block, part], as
-// design.js lists them): [{ x, y, z, id, part }].
-export function planAt(world, cells, site) {
+// design.js lists them): [{ x, y, z, id, part }]. With micro (design.js's
+// steps of micro bricks), each part's go after its blocks, a step each:
+// { x, y, z, id: MICRO, part, micro: [gx, gy, gz, colour, ...] }.
+export function planAt(world, cells, site, micro = []) {
   const placed = placeTemplate(cells.map(([x, y, z, id]) => [x, y, z, id]), site.x, site.base, site.z, site.facing);
   const clear = [];
   const m = site.r + 1;
-  const up = Math.max(CLEAR_UP, ...cells.map((c) => c[1] + 2));
+  const up = Math.max(CLEAR_UP, ...cells.map((c) => c[1] + 2), ...micro.map((c) => c[1] + 2));
   for (let x = site.x - m; x <= site.x + m; x++) {
     for (let z = site.z - m; z <= site.z + m; z++) {
       const g = groundOf(world, x, z);
@@ -466,7 +469,41 @@ export function planAt(world, cells, site) {
   placed.forEach(([x, y, z, id], i) => {
     if (world.inBounds(x, y, z)) blocks.push({ x, y, z, id, part: cells[i][4] ?? 0 });
   });
-  return { clear, blocks };
+  if (!micro.length) return { clear, blocks };
+  // Each part's micro bricks after its blocks.
+  const steps = [];
+  for (const [, , , , part, bricks] of micro) {
+    const v = placeMicro(bricks, site.x, site.base, site.z, site.facing);
+    const [x, y, z] = [v[0], v[1], v[2]].map((g) => Math.floor(g / MICRO_N));
+    if (world.inBounds(x, y, z) && y > 0) steps.push({ x, y, z, id: B.MICRO, part, micro: v });
+  }
+  const out = [];
+  let s = 0;
+  for (const c of blocks) {
+    while (s < steps.length && steps[s].part < c.part) out.push(steps[s++]);
+    out.push(c);
+  }
+  return { clear, blocks: [...out, ...steps.slice(s)] };
+}
+
+// Micro bricks of a build ([gx, gy, gz, colour, ...], design.js's) where
+// placeTemplate puts their blocks, each block's turned with it: along a
+// world axis that runs the other way, a block's bricks run the other way.
+export function placeMicro(bricks, x, y, z, facing) {
+  const N = MICRO_N;
+  const { f, r } = FACING[((facing % 4) + 4) % 4];
+  const out = [];
+  for (let i = 0; i < bricks.length; i += 4) {
+    const [gx, gy, gz, c] = [bricks[i], bricks[i + 1], bricks[i + 2], bricks[i + 3]];
+    const [bx, by, bz] = [gx, gy, gz].map((g) => Math.floor(g / N));
+    const [ix, iy, iz] = [gx - bx * N, gy - by * N, gz - bz * N];
+    const wx = x + bx * r[0] + bz * f[0];
+    const wz = z + bx * r[1] + bz * f[1];
+    const jx = r[0] ? (r[0] > 0 ? ix : N - 1 - ix) : f[0] > 0 ? iz : N - 1 - iz;
+    const jz = r[1] ? (r[1] > 0 ? ix : N - 1 - ix) : f[1] > 0 ? iz : N - 1 - iz;
+    out.push(wx * N + jx, (y + by) * N + iy, wz * N + jz, c);
+  }
+  return out;
 }
 
 // A ready-made build as design.js's cells, in the order to build it:

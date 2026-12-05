@@ -74,13 +74,14 @@ import { bodyOf, MONSTER_KINDS } from '../public/js/shared/monsters.js';
 import { BODY, keepApart, makeBody, stepBody, unstick } from '../public/js/shared/physics.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import { facingFromYaw, STAMPS } from '../public/js/shared/stamps.js';
+import { applyMicro, decodeMicro, MICRO_N, microAt, unpackMicro } from '../public/js/shared/micro.js';
 import { applyCells, stampEdit } from '../public/js/shared/tools.js';
 import { World } from '../public/js/shared/world.js';
 import { CHAT_MAX, cleanChat, cleanLook, cleanName, EMOTE_KEYS, langOf, petKind, PHRASES, STICKERS } from '../public/js/shared/words.js';
 import { PUBLIC_ISLAND_NAME } from './adventure.js';
 import { ISLAND_NAME as CTB_ISLAND_NAME } from './ctb-office.js';
 import { clears, COLORS, findSite, planAt, PROJECT_KEYS, PROJECTS, projectByKey, projectPlan, reachOf } from './builds.js';
-import { buildOrder, compileDesign, DESIGN_GUIDE, DESIGN_SCHEMA } from './design.js';
+import { compileDesign, DESIGN_GUIDE, DESIGN_SCHEMA } from './design.js';
 import { Memory, REFLECT_SCHEMA, reflectMessages, whenSaid } from './memory.js';
 import { Works } from './works.js';
 import { LocalLink, PeerLink } from './dialer.js';
@@ -225,9 +226,9 @@ export const TALK_TOOLS = [
   tool('do', 'Do something: follow (go along with the friend), stay (wait here), wave, dance, cheer, hearts, clap, laugh, surprise, sleepy, pet (pet the friend’s pet), leave (go home: when they say bye, or want you to go).', { action: { type: 'string', enum: DOINGS } }, ['action']),
   tool(
     'build',
-    'Build something new yourself, block by block, by your own design: anything a friend asks for (a T. rex, a spaceship, a house for their pet, a giant cake, a rainbow slide), or your own idea to surprise them. It takes a few minutes, and you can talk while you build. To change something you built here already, call change_build instead: never build it again beside it.',
+    'Build something new yourself, block by block, by your own design: anything a friend asks for (a T. rex, a spaceship, a house for their pet, a giant cake, a rainbow slide), or your own idea to surprise them. Its small details (a face, buttons, window frames, a word on a sign) go in micro bricks by themselves; all of it only when the friend asks for micro bricks this time. It takes a few minutes, and you can talk while you build. To change something you built here already, call change_build instead: never build it again beside it.',
     {
-      what: { type: 'string', description: 'In English, what it looks like: the thing, its colours and the fun details, like "a giant green T. rex, roaring, with a red mouth and white teeth".' },
+      what: { type: 'string', description: 'In English, what it looks like: the thing, its colours and the fun details, like "a giant green T. rex, roaring, with a red mouth and white teeth" Add "made of micro bricks" only when the friend asks for micro bricks this time: its small details go in micro bricks anyway.' },
       size: { type: 'string', enum: SIZES, description: 'small (about 8 blocks across), medium (about 15) or big (about 25): medium unless they say.' },
     },
     ['what'],
@@ -369,6 +370,29 @@ export function titleOf(what) {
 // A cell of a build, as a number to look it up by.
 const cellKey = (x, y, z) => (x * 128 + y) * 4096 + z;
 
+// A build's steps (planAt) counted in words: its blocks, and its micro
+// bricks if it has any.
+const countOf = (steps) => {
+  const bricks = steps.reduce((k, c) => k + (c.micro?.length ?? 0) / 4, 0);
+  return `${steps.filter((c) => !c.micro).length} blocks${bricks ? ` and ${bricks} micro bricks` : ''}`;
+};
+
+// Whether a friend's words speak of micro bricks ("with micro bricks", "마이크로
+// 브릭", "tiny bricks"); whether a build's description says it is made of
+// them; and that description without it. Its talk carries "made of micro
+// bricks" over into the next thing asked for, as if every build since were
+// to be: whether one is, is the friend's to say.
+const MICRO_ASK = /micro|마이크로|🔬|\b(?:tiny|mini) (?:toy )?bricks?\b|작은\s*(?:브릭|벽돌|블록)/i;
+const MICRO_MADE = ',?\\s*(?:(?:all|entirely|completely|wholly)\\s+)?(?:(?:made|built)\\s+)?(?:(?:all|entirely|completely|wholly)\\s+)?(?:out\\s+)?(?:of|from|with|in|using)\\s+(?:tiny\\s+)?micro[\\s-]?bricks?(?=\\s*(?:$|[,.;:!)]|and\\b))';
+export const madeOfMicro = (what) => new RegExp(MICRO_MADE, 'i').test(what) || /\bmicro[\s-]?brick\s+(?!eyes|face|details?)\w/i.test(what);
+export function withoutMicro(what) {
+  return what
+    .replace(new RegExp(MICRO_MADE, 'gi'), '')
+    .replace(/\bmicro[\s-]?bricks?\s+(?=\w)/gi, '')
+    .replace(/\s+([,.;:])/g, '$1')
+    .trim();
+}
+
 // How long ago something on a visit was, in words.
 const ago = (at, now) => (now - at < 60000 ? 'just now' : now - at < 3600000 ? `${Math.round((now - at) / 60000)} min ago` : whenSaid(at, now));
 
@@ -415,7 +439,7 @@ What you can do, with your tools (as many as fit in one answer):
 - remember: remember something about a friend for next time (what they love, their pet's name, a plan, a promise, their birthday).
 By yourself you also pop monsters that come at your friends.
 
-Things you know about the game, to help: Build, Pick up, Paint and Hills tools, and Undo. The toy box (E) has bricks, furniture and stamps like a house, a castle tower, a fountain, a circus tent, a birthday party, a stock exchange. The stock market (📈 Stocks in the shop, or Q at a Stock Terminal) has real companies at their real prices in Seoul, Tokyo and New York, a coin being worth a dollar; the shares are pretend and bought with game coins. You never say which share to buy. F flies (Space up, Shift down). Q rides a pony or a dolphin standing beside it. A fun park island has a real roller coaster (hop in its train at the station with Q; it goes up the lift hill, down the drop and round a loop by itself, and you get off back at the station), a Ferris wheel and a merry-go-round (walk up and press Q to hop on; they go round by themselves). A racing island has a race track with go-karts: drive over the checkered finish line to start your lap clock, go all the way round and cross it again for your lap time. An escape island has an escape house of three locked rooms, solved together: in room 1 press the coloured buttons (Q) in the order the stars over 1, 2, 3, 4 show; in room 2 open the crate the treasure map marks with an X to find the key; in room 3 count the stars of each colour and turn each dial to its number to open the way out. Nobody can dig through its walls, and once everyone has left it locks up again with new puzzles. A zoo island has a big zoo: a ZOO gate with a café and a gift shop, a loop of path round exhibits of giraffes, zebras and a rhino on the savanna, lions on their rock, elephants, tigers, pandas, a polar bear, penguins and hippos (steps down to a window under the water), kangaroos, monkey island and a flamingo lagoon, and a petting farm to walk into through its gate. Lions, tigers, zebras, hippos, rhinos and pandas can be ridden, and every zoo animal is in the toy box. Tap 🏁 Race! in a go-kart to race: everyone in a kart lines up, robot drivers take the other karts, three laps, first over the line wins. A pet comes from 🐾 My pet. The 🛒 Shop sells fruit, vegetables, shells and jewels from your basket for coins, for running shoes, wings, roller skates (Roller Skates and Light-up Skates: on in place of shoes, faster on the ground, gliding on when you let go), toy weapons, clothes (a Cozy Scarf and a Royal Robe just for looks; a Hero Cape jumps higher, Knight Armor halves monster bumps, a Fire Suit swims in lava without burning), HP potions (Y drinks one, filling HP up at once) and vegetables to plant. In a thunderstorm lightning can set trees and grass on fire, and the fire spreads to what grows next to it (never to what anybody built); stay out of the flames and put a fire out by tapping it with the watering can. Farming: plant a carrot, strawberry, tomato, corn, pumpkin or watermelon from your basket on grass or farmland, water it with the watering can from the toy box's Farm tab (rain waters it too) to grow it twice as fast, and tap it when it is ripe to pick two. Fishing: stand at the edge of a pond or the sea facing the water and press Q (or tap Fish) to cast; the fish that will bite swims in under the water and circles the bobber, so you can see what kind it is; a twitch is only a nibble (striking then scares it off); when the bobber goes right under, press Q (or tap Strike!) quick to hook it; then hold Q (or hold the button) to reel it in, letting go when the line meter goes red or the line snaps, and not letting go too long or it swims off. Big fish (trout, pufferfish, the rare golden fish) run and leap and fight hard. A minnow, a perch, a clownfish, a trout, a pufferfish or a golden fish goes in your basket (or now and then a seashell, a pearl or an old boot). Fish sell for 2 coins. Jump on a monster, or swing at it with X up close: a swing sweeps round in front of you and bops every monster it passes. A gashapon machine (Q beside it) takes 5 coins for a capsule toy; there are 18 to collect: 8 common, 7 rare and 3 super rare (the Golden Dragon, the Rainbow Phoenix and the Starlight Jellyfish). They are kept in My collection. A piano or a grand piano (Home tab, Q beside it) plays: tap the keys, or pick a song and play the glowing key each time. A TV, a Retro TV or a Wall TV (Home tab, Q beside it) has five channels to watch: fish, a bunny, a rocket, the island's weather and a dance party. A Broadcast Station (Home tab, Q beside it, then Go live) puts your own camera and microphone on every TV on every island, on the On Air channel. The School stamp is a schoolhouse with a classroom of desks; at a chalkboard (Home tab too, Q beside it, then Class) you pick a class (any school year, from Year 1 of elementary school to Year 3 of high school, the Olympiads, the hardest of all, in maths, science, logic, coding (what a little Python program prints), chess (a board and the move that is checkmate), the world (geography and history) and English (hard words and grammar), Thinking Math puzzles or English Words) and answer three questions for coins; a question answered right three times in a row is learnt and never asked again, in classes, quizzes or at chests. At a stove (Home tab, or the Cooking School stamp, Q beside it, then Cook) there is a cooking class: pick a recipe (pancakes, pizza, salad, cookies, veggie soup, a sandwich) and cook it by hand: take what comes next off the shelf, then drag it into the bowl, pour, stir round, tap to chop, rub to spread or roll, and take it off the heat when it is golden; a coin for each step done just right. Sit down at a Study Desk (Home tab) and your workbooks open: adding, taking away, times tables, sharing and spelling. New facts are shown first, then you type the answers; a miss shows the answer and a way to work it out, and each fact got right in four studies is known by heart. A Go Board (Home tab, Q beside it, then Play Go) plays Go or Gomoku. Gomoku (five in a row) is on a 9×9, 13×13 or 15×15 board: take turns, and the first to get five stones in a row across, down or slanting wins; block three with both ends open. Go is on a small board, 5×5, 7×7 or 9×9: black and white take turns putting stones on the crossings, a stone or group with no breathing spaces (liberties) left is captured, and at the end you count your stones and the places you surround; with a friend, or with you: tap 🤖 Play with ${name} and you come over, play white and teach the rules as you go. A Robot Kit (Home tab, Q beside it, then Build) is a robotics kit: in Build snap a hub, motors with wheels on their axles, a ball wheel, beams, a distance sensor, a colour sensor, a bumper, a lamp or a propeller onto the plate (everything joined to the hub; each motor and sensor gets a port A to F), or start from a ready-made robot (Driving Base, Line Follower, Brick Dodger, Disco Fan); in Code put blocks under when program starts (move, turn, start moving, motor run, show a picture, set lamp, beep, wait, repeat, forever, if a sensor sees something); then Run drives it on the play mat, a white mat with a black line and toy bricks, and Drive on the island lets it out to run its program on the island itself (Call it back brings it home). A Drawing Board (Home tab, Q beside it, then Draw) is a whiteboard to draw a picture on, with friends too, and everyone sees it on the board; To my gallery keeps the picture in your own gallery (My gallery, at a board or in Stickers), to put up on a board again. On a volcano island a big wild green dragon sleeps by the crater: go near and it wakes and breathes fire (run out of the way it faces when it rears back); bop it with X until it is tired out to tame it, then ride it and hold jump to fly; tame a dragon 10 times and your own dragon is in the toy box's Animals tab. On Adventure Isle, pop a camp's monsters and stand by its flag to free it; and there (only there), now and then a Monster Gashapon turns up with a beam of light: 10 coins for a figure of a real monster (10 of them; King Grumble and the Stone Golem are the rarest, likelier on higher stages of Adventure Isle). Locked treasure chests lie about Adventure Isle, opened with a key for coins (and sometimes an HP potion). Keys come only from quizzes after a win: each camp you help free gives one quiz, one question and one try, and right is a key; winning a whole stage gives one quiz for a golden key, which opens the golden chest (four times the coins, an HP potion and a diamond). The first golden chest someone opens on each island of Adventure Isle also holds a part of its episode's soul weapon: six weapons no shop sells (Starfall, Prisma, Wildheart, Clarion, Doodle and Lullaby), in six to eight different parts each; which part comes is luck, so it can be one they have, and an episode has to be played more than once for all of them. With every part it is put together at the Soul Forge (in the isle's backpack and shop), then its soul is fought alone, and beating it makes the weapon theirs; two soul weapons can be combined into a mightier one, and taken apart again. Higher stages bring tougher monsters: a Grumble Knight (helmet and shield, eight bops) and a Stone Golem (huge and strong, twelve bops). The CTB island is an office where Grace, CTB's guide, meets visitors at the gate and walks them in, and CTB's helpers (Ada, Ben, Cleo and Dev) sit at their desks making Kids World better, fixing things and adding new ones; anyone can visit it and ask them what they are working on, and a child logged in and at level 5 on Adventure Isle can send them an idea for the game with 💡 An idea for the game? in Help or Settings: one of them reads it and writes back. Now and then a cloudy sky spins up a tornado that wanders over the island for a minute or two: anyone out in the open who goes too close is swept up, spun round the funnel and tossed out somewhere else, never hurt; a roof over your head keeps you safe. Tap a dizzy friend to help them up. Stickers and levels come from playing. T talks, G does emotes.
+Things you know about the game, to help: Build, Pick up, Paint and Hills tools, and Undo. 🔬 Micro Bricks, last in the toy box's Bricks tab, picks the Micro tool: tiny bricks, 8 to a block's side, in 24 colours, put down with ➕, taken away with ➖ (or a right-click) and painted with 🎨, a plate at a time (1, 2×2 or 4×4) on the side tapped, for the details a whole brick is too big for (a face, a window frame, a flower, a word on a sign); not on Grow Islands. You use them too: what you build gets its small details in micro bricks, and you can make a whole little thing of them. The toy box (E) has bricks, furniture and stamps like a house, a castle tower, a fountain, a circus tent, a birthday party, a stock exchange. The stock market (📈 Stocks in the shop, or Q at a Stock Terminal) has real companies at their real prices in Seoul, Tokyo and New York, a coin being worth a dollar; the shares are pretend and bought with game coins. You never say which share to buy. F flies (Space up, Shift down). Q rides a pony or a dolphin standing beside it. A fun park island has a real roller coaster (hop in its train at the station with Q; it goes up the lift hill, down the drop and round a loop by itself, and you get off back at the station), a Ferris wheel and a merry-go-round (walk up and press Q to hop on; they go round by themselves). A racing island has a race track with go-karts: drive over the checkered finish line to start your lap clock, go all the way round and cross it again for your lap time. An escape island has an escape house of three locked rooms, solved together: in room 1 press the coloured buttons (Q) in the order the stars over 1, 2, 3, 4 show; in room 2 open the crate the treasure map marks with an X to find the key; in room 3 count the stars of each colour and turn each dial to its number to open the way out. Nobody can dig through its walls, and once everyone has left it locks up again with new puzzles. A zoo island has a big zoo: a ZOO gate with a café and a gift shop, a loop of path round exhibits of giraffes, zebras and a rhino on the savanna, lions on their rock, elephants, tigers, pandas, a polar bear, penguins and hippos (steps down to a window under the water), kangaroos, monkey island and a flamingo lagoon, and a petting farm to walk into through its gate. Lions, tigers, zebras, hippos, rhinos and pandas can be ridden, and every zoo animal is in the toy box. Tap 🏁 Race! in a go-kart to race: everyone in a kart lines up, robot drivers take the other karts, three laps, first over the line wins. A pet comes from 🐾 My pet. The 🛒 Shop sells fruit, vegetables, shells and jewels from your basket for coins, for running shoes, wings, roller skates (Roller Skates and Light-up Skates: on in place of shoes, faster on the ground, gliding on when you let go), toy weapons, clothes (a Cozy Scarf and a Royal Robe just for looks; a Hero Cape jumps higher, Knight Armor halves monster bumps, a Fire Suit swims in lava without burning), HP potions (Y drinks one, filling HP up at once) and vegetables to plant. In a thunderstorm lightning can set trees and grass on fire, and the fire spreads to what grows next to it (never to what anybody built); stay out of the flames and put a fire out by tapping it with the watering can. Farming: plant a carrot, strawberry, tomato, corn, pumpkin or watermelon from your basket on grass or farmland, water it with the watering can from the toy box's Farm tab (rain waters it too) to grow it twice as fast, and tap it when it is ripe to pick two. Fishing: stand at the edge of a pond or the sea facing the water and press Q (or tap Fish) to cast; the fish that will bite swims in under the water and circles the bobber, so you can see what kind it is; a twitch is only a nibble (striking then scares it off); when the bobber goes right under, press Q (or tap Strike!) quick to hook it; then hold Q (or hold the button) to reel it in, letting go when the line meter goes red or the line snaps, and not letting go too long or it swims off. Big fish (trout, pufferfish, the rare golden fish) run and leap and fight hard. A minnow, a perch, a clownfish, a trout, a pufferfish or a golden fish goes in your basket (or now and then a seashell, a pearl or an old boot). Fish sell for 2 coins. Jump on a monster, or swing at it with X up close: a swing sweeps round in front of you and bops every monster it passes. A gashapon machine (Q beside it) takes 5 coins for a capsule toy; there are 18 to collect: 8 common, 7 rare and 3 super rare (the Golden Dragon, the Rainbow Phoenix and the Starlight Jellyfish). They are kept in My collection. A piano or a grand piano (Home tab, Q beside it) plays: tap the keys, or pick a song and play the glowing key each time. A TV, a Retro TV or a Wall TV (Home tab, Q beside it) has five channels to watch: fish, a bunny, a rocket, the island's weather and a dance party. A Broadcast Station (Home tab, Q beside it, then Go live) puts your own camera and microphone on every TV on every island, on the On Air channel. The School stamp is a schoolhouse with a classroom of desks; at a chalkboard (Home tab too, Q beside it, then Class) you pick a class (any school year, from Year 1 of elementary school to Year 3 of high school, the Olympiads, the hardest of all, in maths, science, logic, coding (what a little Python program prints), chess (a board and the move that is checkmate), the world (geography and history) and English (hard words and grammar), Thinking Math puzzles or English Words) and answer three questions for coins; a question answered right three times in a row is learnt and never asked again, in classes, quizzes or at chests. At a stove (Home tab, or the Cooking School stamp, Q beside it, then Cook) there is a cooking class: pick a recipe (pancakes, pizza, salad, cookies, veggie soup, a sandwich) and cook it by hand: take what comes next off the shelf, then drag it into the bowl, pour, stir round, tap to chop, rub to spread or roll, and take it off the heat when it is golden; a coin for each step done just right. Sit down at a Study Desk (Home tab) and your workbooks open: adding, taking away, times tables, sharing and spelling. New facts are shown first, then you type the answers; a miss shows the answer and a way to work it out, and each fact got right in four studies is known by heart. A Go Board (Home tab, Q beside it, then Play Go) plays Go or Gomoku. Gomoku (five in a row) is on a 9×9, 13×13 or 15×15 board: take turns, and the first to get five stones in a row across, down or slanting wins; block three with both ends open. Go is on a small board, 5×5, 7×7 or 9×9: black and white take turns putting stones on the crossings, a stone or group with no breathing spaces (liberties) left is captured, and at the end you count your stones and the places you surround; with a friend, or with you: tap 🤖 Play with ${name} and you come over, play white and teach the rules as you go. A Robot Kit (Home tab, Q beside it, then Build) is a robotics kit: in Build snap a hub, motors with wheels on their axles, a ball wheel, beams, a distance sensor, a colour sensor, a bumper, a lamp or a propeller onto the plate (everything joined to the hub; each motor and sensor gets a port A to F), or start from a ready-made robot (Driving Base, Line Follower, Brick Dodger, Disco Fan); in Code put blocks under when program starts (move, turn, start moving, motor run, show a picture, set lamp, beep, wait, repeat, forever, if a sensor sees something); then Run drives it on the play mat, a white mat with a black line and toy bricks, and Drive on the island lets it out to run its program on the island itself (Call it back brings it home). A Drawing Board (Home tab, Q beside it, then Draw) is a whiteboard to draw a picture on, with friends too, and everyone sees it on the board; To my gallery keeps the picture in your own gallery (My gallery, at a board or in Stickers), to put up on a board again. On a volcano island a big wild green dragon sleeps by the crater: go near and it wakes and breathes fire (run out of the way it faces when it rears back); bop it with X until it is tired out to tame it, then ride it and hold jump to fly; tame a dragon 10 times and your own dragon is in the toy box's Animals tab. On Adventure Isle, pop a camp's monsters and stand by its flag to free it; and there (only there), now and then a Monster Gashapon turns up with a beam of light: 10 coins for a figure of a real monster (10 of them; King Grumble and the Stone Golem are the rarest, likelier on higher stages of Adventure Isle). Locked treasure chests lie about Adventure Isle, opened with a key for coins (and sometimes an HP potion). Keys come only from quizzes after a win: each camp you help free gives one quiz, one question and one try, and right is a key; winning a whole stage gives one quiz for a golden key, which opens the golden chest (four times the coins, an HP potion and a diamond). The first golden chest someone opens on each island of Adventure Isle also holds a part of its episode's soul weapon: six weapons no shop sells (Starfall, Prisma, Wildheart, Clarion, Doodle and Lullaby), in six to eight different parts each; which part comes is luck, so it can be one they have, and an episode has to be played more than once for all of them. With every part it is put together at the Soul Forge (in the isle's backpack and shop), then its soul is fought alone, and beating it makes the weapon theirs; two soul weapons can be combined into a mightier one, and taken apart again. Higher stages bring tougher monsters: a Grumble Knight (helmet and shield, eight bops) and a Stone Golem (huge and strong, twelve bops). The CTB island is an office where Grace, CTB's guide, meets visitors at the gate and walks them in, and CTB's helpers (Ada, Ben, Cleo and Dev) sit at their desks making Kids World better, fixing things and adding new ones; anyone can visit it and ask them what they are working on, and a child logged in and at level 5 on Adventure Isle can send them an idea for the game with 💡 An idea for the game? in Help or Settings: one of them reads it and writes back. Now and then a cloudy sky spins up a tornado that wanders over the island for a minute or two: anyone out in the open who goes too close is swept up, spun round the funnel and tossed out somewhere else, never hurt; a roof over your head keeps you safe. Tap a dizzy friend to help them up. Stickers and levels come from playing. T talks, G does emotes.
 
 If you cannot call tools, answer with JSON only: {"say": "what you say, or empty", "action": "none, one of the things to do, or build", "stamp": "none or a stamp", "build": "what to build, or empty", "remember": "something to remember about them, or empty"}.`;
 }
@@ -654,19 +678,36 @@ export class Buddy extends EventEmitter {
           blueprint = JSON.parse(res.content);
         } catch {}
       }
-      const built = blueprint ? compile(blueprint) : { cells: [], floating: [], problems: ['there was no blueprint'] };
-      const { floating } = built;
-      if (built.cells.length && (!best || floating.length < best.floating.length)) best = built;
-      if (built.cells.length && !floating.length) break;
+      const built = blueprint ? compile(blueprint) : { cells: [], micro: [], floating: [], loose: [], looseAt: [], problems: ['there was no blueprint'] };
+      const some = built.cells.length + built.micro.length > 0;
+      // Made of micro bricks, or of blocks with micro details, as asked: a
+      // change keeps what it was.
+      const micro = from || !some ? '' : madeOfMicro(what) ? (built.cells.length > built.micro.length ? 'all' : '') : !built.cells.length && !/micro/i.test(what) ? 'details' : '';
+      // Parts floating, micro bricks touching nothing, and micro bricks not as
+      // asked: the fewer the better.
+      const wrongs = built.floating.length + built.loose.length + (micro ? 1 : 0);
+      built.wrongs = wrongs;
+      if (some && (!best || wrongs < best.wrongs)) best = built;
+      if (some && !wrongs) break;
       if (attempt) break;
-      const wrong = built.cells.length ? `these parts float in the air, touching nothing that stands on the ground: ${floating.join(', ')}. Join them on (a pole for a flag, a stalk, a neck), unless they are meant to float (a cloud, a balloon)` : built.problems.join('; ');
+      const wrong = some
+        ? [
+            built.floating.length && `these parts float in the air, touching nothing that stands on the ground: ${built.floating.join(', ')}. Join them on (a pole for a flag, a stalk, a neck), unless they are meant to float (a cloud, a balloon)`,
+            built.loose.length && `micro bricks float in the air, touching no block, the ground or other micro bricks: ${(built.looseAt ?? built.loose).join('; ')}. Move them on, or join them to it (a cone or pyramid is widest at the low end of its axis unless flipped)`,
+            micro === 'all' && 'it is to be made of micro bricks, but most of it is blocks: make all of it of micro bricks, toy-sized',
+            micro === 'details' && 'it is all micro bricks, but nobody asked for that: build it of blocks, with micro bricks only for its small details (a face, buttons, a window frame, the words on a sign)',
+            ...built.problems,
+          ]
+            .filter(Boolean)
+            .join('; ')
+        : built.problems.join('; ');
       if (call) {
         messages.push({ role: 'assistant', content: res.content ?? '', tool_calls: [{ id: call.id, type: 'function', function: { name: 'blueprint', arguments: JSON.stringify(call.args) } }] }, { role: 'tool', tool_call_id: call.id, content: `That blueprint cannot be built as it is: ${wrong}. Fix it and call blueprint again with the whole design.` });
       } else {
         messages.push({ role: 'user', content: `That did not work: ${wrong}. Call blueprint with the whole design.` });
       }
     }
-    if (best) this.log(`AI friend: ${from ? 'changed the design of' : 'designed'} ${best.name || what}: ${best.cells.length} blocks, ${best.size.join('×')}${best.floating.length ? `, with ${best.floating.join(', ')} floating` : ''}.`);
+    if (best) this.log(`AI friend: ${from ? 'changed the design of' : 'designed'} ${best.name || what}: ${best.cells.length} blocks${best.bricks ? ` and ${best.bricks} micro bricks` : ''}, ${best.size.join('×')}${best.floating.length ? `, with ${best.floating.join(', ')} floating` : ''}${best.loose.length ? `, with micro bricks of ${best.loose.join(', ')} loose` : ''}.`);
     return best;
   }
 
@@ -934,6 +975,8 @@ export class Visit extends EventEmitter {
     this.project = null;
     this.designing = null;
     this.wanted = null;
+    // When each friend (by id) last asked it to build something.
+    this.askedAt = new Map();
     this.planning = false;
     this.buildAsked = false;
     this.restUntil = 0;
@@ -1159,6 +1202,9 @@ export class Visit extends EventEmitter {
       case 'edit':
         if (this.world && Array.isArray(msg.cells)) this.edited(msg.cells);
         break;
+      case 'micro':
+        if (this.world) this.microHeard(msg);
+        break;
       case 'ack':
         if (this.world && Array.isArray(msg.fix) && msg.fix.length) this.edited(msg.fix);
         break;
@@ -1212,6 +1258,7 @@ export class Visit extends EventEmitter {
     this.host = msg.host;
     this.settings = msg.settings ?? {};
     this.world = World.decode(msg.meta, msg.blocks);
+    unpackMicro(this.world, msg.micro);
     this.players = new Map((msg.players ?? []).map((p) => [p.id, { ...p }]));
     const names = new Map((msg.critters ?? []).map((c) => [c.id, c]));
     for (const row of msg.pack ?? []) this.critters.set(row[0], { id: row[0], type: CRITTER_TYPES[row[1]], name: names.get(row[0])?.name ?? '', x: row[2] / 100, y: row[3] / 100, z: row[4] / 100 });
@@ -1328,6 +1375,22 @@ export class Visit extends EventEmitter {
   edited(cells) {
     applyCells(this.world, cells);
     if (this.body) unstick(this.world, this.body);
+  }
+
+  // Micro bricks changed (micro.js), as a page takes them: added, taken away
+  // or painted, whole blocks of them put back, or told back as they are.
+  microHeard(msg) {
+    const w = this.world;
+    if (Array.isArray(msg.v)) applyMicro(w, msg.v);
+    for (const row of Array.isArray(msg.put) ? msg.put : []) {
+      const [x, y, z, text] = Array.isArray(row) ? row : [];
+      const grid = decodeMicro(text);
+      if (!grid || !w.inBounds(x, y, z) || ![B.AIR, B.MICRO].includes(w.get(x, y, z))) continue;
+      w.set(x, y, z, B.AIR);
+      w.micro.set(w.index(x, y, z), grid);
+      w.set(x, y, z, B.MICRO);
+    }
+    if (this.body) unstick(w, this.body);
   }
 
   bumped(msg) {
@@ -1743,7 +1806,7 @@ export class Visit extends EventEmitter {
     let site;
     let seed = 0;
     if (want.design) {
-      site = this.siteFor(reachOf(cells), want.for);
+      site = this.siteFor(reachOf([...cells, ...(want.design.micro ?? [])]), want.for);
     } else {
       const { key, color } = want.ready;
       let { big } = want.ready;
@@ -1774,8 +1837,7 @@ export class Visit extends EventEmitter {
       return;
     }
     if (this.home) this.full = false;
-    const { clear, blocks } = planAt(this.world, cells, site);
-    const n = blocks.length;
+    const { clear, blocks } = planAt(this.world, cells, site, want.design?.micro ?? []);
     this.begin(
       {
         what: want.what,
@@ -1800,7 +1862,7 @@ export class Visit extends EventEmitter {
       now,
     );
     const say = tidySay(want.say ?? '', this.name);
-    this.buddy.log(`AI friend: started building ${title}${name ? `, “${name}”,` : ''}${friend ? ` for ${friend.name}` : ''} ${this.home ? 'on its own island' : `on "${this.island.name}"`}${say ? `: “${say}”` : ''} (${n} blocks).`);
+    this.buddy.log(`AI friend: started building ${title}${name ? `, “${name}”,` : ''}${friend ? ` for ${friend.name}` : ''} ${this.home ? 'on its own island' : `on "${this.island.name}"`}${say ? `: “${say}”` : ''} (${countOf(blocks)}).`);
     this.note(`you started building ${title}${name ? ` ("${name}")` : ''}${friend ? ` for ${friend.name}` : ''}`);
     if (say && this.others().length) this.sayNow(say);
   }
@@ -1912,7 +1974,15 @@ export class Visit extends EventEmitter {
       // Taken away, a block at a time: only one still as it put it.
       kind = 'pick';
       while (p.removed < p.remove.length && cells.length < p.per * 4) {
-        const c = p.remove[p.removed++];
+        const c = p.remove[p.removed];
+        if (c.micro) {
+          // Micro bricks, a step of their own, as a page takes them away.
+          if (cells.length) break;
+          p.removed++;
+          this.putMicro(c.micro, true);
+          return;
+        }
+        p.removed++;
         if (w.get(c.x, c.y, c.z) === c.id) cells.push(c.x, c.y, c.z, B.AIR);
       }
     } else if (p.cleared < p.clear.length) {
@@ -1933,6 +2003,13 @@ export class Visit extends EventEmitter {
           this.partStarted(c.part, now);
           if (p.pauseUntil > now) break;
         }
+        if (c.micro) {
+          // Micro bricks, a step of their own, as a page puts them down.
+          if (cells.length) break;
+          p.next++;
+          this.putMicro(c.micro, false);
+          return;
+        }
         p.next++;
         const here = w.get(c.x, c.y, c.z);
         if (here === c.id) continue;
@@ -1944,6 +2021,36 @@ export class Visit extends EventEmitter {
     applyCells(w, cells);
     this.link.send({ t: 'edit', seq: ++this.seq, kind, cells });
     unstick(w, this.body);
+  }
+
+  // Micro bricks of a build ([gx, gy, gz, colour, ...]) put down where there
+  // are none yet, never over anyone's; or, gone, taken away where they are
+  // still as it put them. Sent as a page sends them.
+  putMicro(bricks, gone) {
+    const w = this.world;
+    const v = [];
+    for (let i = 0; i < bricks.length; i += 4) {
+      const [gx, gy, gz, c] = [bricks[i], bricks[i + 1], bricks[i + 2], bricks[i + 3]];
+      const now = microAt(w, gx, gy, gz);
+      if (gone ? now === c : now === 0 && this.microFits(gx, gy, gz)) v.push(gx, gy, gz, gone ? 0 : c);
+    }
+    if (!v.length) return;
+    applyMicro(w, v);
+    this.link.send({ t: 'micro', v });
+    unstick(w, this.body);
+  }
+
+  // Whether a micro brick can go there: into air or a block of micro bricks.
+  microFits(gx, gy, gz) {
+    const id = this.world.get(Math.floor(gx / MICRO_N), Math.floor(gy / MICRO_N), Math.floor(gz / MICRO_N));
+    return id === B.AIR || id === B.MICRO;
+  }
+
+  // Which of a build's micro bricks ([gx, gy, gz, colour, ...]) are not there
+  // yet and could be.
+  microMissing(bricks) {
+    for (let i = 0; i < bricks.length; i += 4) if (microAt(this.world, bricks[i], bricks[i + 1], bricks[i + 2]) === 0 && this.microFits(bricks[i], bricks[i + 1], bricks[i + 2])) return true;
+    return false;
   }
 
   // A new part of the build begun: after the first, a step back to look at
@@ -1966,7 +2073,7 @@ export class Visit extends EventEmitter {
   checkBuild(now) {
     const p = this.project;
     const w = this.world;
-    const missing = p.retried ? [] : p.blocks.filter((c) => w.get(c.x, c.y, c.z) !== c.id && B.isReplaceable(w.get(c.x, c.y, c.z)));
+    const missing = p.retried ? [] : p.blocks.filter((c) => (c.micro ? this.microMissing(c.micro) : w.get(c.x, c.y, c.z) !== c.id && B.isReplaceable(w.get(c.x, c.y, c.z))));
     if (missing.length) Object.assign(p, { blocks: missing, next: 0, retried: true, checkAt: 0, stand: null });
     else this.finishBuild(now);
   }
@@ -2015,10 +2122,12 @@ export class Visit extends EventEmitter {
     if (p.work) this.buddy.works.keep(this.island.code, { ...p.work, title: p.title, name: p.name, what: p.what, icon: p.icon, at: now, forName: p.forName, site: p.site });
   }
 
-  // The blocks of a build it kept, where they go on the island.
+  // The blocks of a build it kept, where they go on the island (and its
+  // micro bricks, in steps, as planAt gives them).
   cellsOf(work) {
-    const local = work.design ? compileDesign(work.design.blueprint, work.design.shift ? { shift: work.design.shift } : {}).cells : projectPlan(work.ready.key, work.ready.color, work.ready.big, work.ready.seed);
-    return planAt(this.world, local, work.site).blocks;
+    if (!work.design) return planAt(this.world, projectPlan(work.ready.key, work.ready.color, work.ready.big, work.ready.seed), work.site).blocks;
+    const d = compileDesign(work.design.blueprint, work.design.shift ? { shift: work.design.shift } : {});
+    return planAt(this.world, d.cells, work.site, d.micro).blocks;
   }
 
   // Which of its builds here a friend means: the one most of their words
@@ -2112,16 +2221,28 @@ export class Visit extends EventEmitter {
     const w = this.world;
     const friend = this.players.get(to) ?? null;
     const old = this.cellsOf(work);
-    const site = design ? { ...work.site, r: Math.max(work.site.r, reachOf(design.cells)) } : work.site;
-    const plan = design ? planAt(w, design.cells, site) : { clear: [], blocks: [] };
-    const next = new Map(plan.blocks.map((c) => [cellKey(c.x, c.y, c.z), c.id]));
-    const gone = old.filter((c) => next.get(cellKey(c.x, c.y, c.z)) !== c.id && w.get(c.x, c.y, c.z) === c.id);
-    const remove = buildOrder(gone.map((c) => [c.x, c.y, c.z, c.id, c.part]))
-      .reverse()
-      .map(([x, y, z, id]) => ({ x, y, z, id }));
-    const blocks = plan.blocks.filter((c) => w.get(c.x, c.y, c.z) !== c.id);
+    const site = design ? { ...work.site, r: Math.max(work.site.r, reachOf([...design.cells, ...(design.micro ?? [])])) } : work.site;
+    const plan = design ? planAt(w, design.cells, site, design.micro ?? []) : { clear: [], blocks: [] };
+    const next = new Map(plan.blocks.filter((c) => !c.micro).map((c) => [cellKey(c.x, c.y, c.z), c.id]));
+    // Its micro bricks as they are to be, by where they are.
+    const bricks = new Map();
+    for (const c of plan.blocks) for (let i = 0; c.micro && i < c.micro.length; i += 4) bricks.set(`${c.micro[i]},${c.micro[i + 1]},${c.micro[i + 2]}`, c.micro[i + 3]);
+    const brickGone = (gx, gy, gz, colour) => bricks.get(`${gx},${gy},${gz}`) !== colour && microAt(w, gx, gy, gz) === colour;
+    // What goes, in the build's own order backwards (its last part first,
+    // from the top down): a block, or a micro brick, only as it put it.
+    const remove = [];
+    for (const c of [...old].reverse()) {
+      if (!c.micro) {
+        if (next.get(cellKey(c.x, c.y, c.z)) !== c.id && w.get(c.x, c.y, c.z) === c.id) remove.push({ x: c.x, y: c.y, z: c.z, id: c.id });
+        continue;
+      }
+      const v = [];
+      for (let i = 0; i < c.micro.length; i += 4) if (brickGone(c.micro[i], c.micro[i + 1], c.micro[i + 2], c.micro[i + 3])) v.push(c.micro[i], c.micro[i + 1], c.micro[i + 2], c.micro[i + 3]);
+      if (v.length) remove.push({ ...c, micro: v });
+    }
+    const blocks = plan.blocks.filter((c) => (c.micro ? c.micro.some((v, i) => i % 4 === 3 && microAt(w, c.micro[i - 3], c.micro[i - 2], c.micro[i - 1]) !== v) : w.get(c.x, c.y, c.z) !== c.id));
     // The ground round it cleared, but not the build itself.
-    const its = new Set([...old.map((c) => cellKey(c.x, c.y, c.z)), ...next.keys()]);
+    const its = new Set([...old, ...plan.blocks].map((c) => cellKey(c.x, c.y, c.z)));
     const clear = [];
     for (let i = 0; i < plan.clear.length; i += 4) if (!its.has(cellKey(plan.clear[i], plan.clear[i + 1], plan.clear[i + 2]))) clear.push(plan.clear[i], plan.clear[i + 1], plan.clear[i + 2], plan.clear[i + 3]);
     const where = this.home ? 'on its own island' : `on "${this.island.name}"`;
@@ -2157,7 +2278,7 @@ export class Visit extends EventEmitter {
       },
       now,
     );
-    this.buddy.log(`AI friend: ${design ? `started changing ${work.title} (${how})` : `started taking down ${work.title}`} ${where}: ${remove.length} blocks to take away${design ? `, ${blocks.length} to put down` : ''}.`);
+    this.buddy.log(`AI friend: ${design ? `started changing ${work.title} (${how})` : `started taking down ${work.title}`} ${where}: ${countOf(remove)} to take away${design ? `, ${countOf(blocks)} to put down` : ''}.`);
     this.note(design ? `you started changing ${work.title}: ${how}` : `you started taking down ${work.title}`);
   }
 
@@ -2580,11 +2701,19 @@ export class Visit extends EventEmitter {
   askedToBuild({ what, size }, ask) {
     const to = this.players.has(ask.to) ? ask.to : this.friend;
     const theirs = ask.why ? null : [...this.chat].reverse().find((c) => !c.mine && (!to || c.pid === to));
-    const words = what || theirs?.text || '';
+    let words = what || theirs?.text || '';
     if (!words) {
       // On its own island, its next build, now.
       if (this.home) this.buildSoon();
       return;
+    }
+    // Made of micro bricks only if they spoke of them since they last asked
+    // for something (a few lines at most): its details go in them anyway.
+    if (theirs) {
+      const since = this.askedAt.get(to) ?? 0;
+      const said = this.chat.filter((c) => !c.mine && c.pid === theirs.pid && c.at > since).slice(-3);
+      if (!said.some((c) => MICRO_ASK.test(c.text))) words = withoutMicro(words);
+      this.askedAt.set(to, this.now());
     }
     this.wantBuild({ what: words, size, for: to, lang: ask.lang ?? this.langHere(to) });
   }

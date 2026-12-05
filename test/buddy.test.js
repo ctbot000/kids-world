@@ -21,9 +21,11 @@ import { Reassembler, sendText } from '../public/js/shared/framing.js';
 import { KEEPER_VERSION } from '../public/js/shared/keeper.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import * as B from '../public/js/shared/blocks.js';
-import { ALONE_MS, Buddy, BYE_MS, DEFAULT_NAME, isGoodbye, languageOf, systemPrompt, tidySay, whenReal } from '../server/buddy.js';
+import { ALONE_MS, Buddy, BYE_MS, DEFAULT_NAME, isGoodbye, languageOf, madeOfMicro, systemPrompt, tidySay, whenReal, withoutMicro } from '../server/buddy.js';
 import { PUBLIC_ISLAND_NAME, PublicAdventure } from '../server/adventure.js';
-import { blockOf, compileDesign } from '../server/design.js';
+import { blockOf, compileDesign, microColorOf } from '../server/design.js';
+import { MICRO_N, microAt } from '../public/js/shared/micro.js';
+import { FACING } from '../public/js/shared/stamps.js';
 import { adminHandler } from '../server/admin.js';
 import { dayOf, FriendControl, TokenUsage, USAGE_FILE } from '../server/friend.js';
 import { createIdentity, Keeper, KeeperStore } from '../server/keeper.js';
@@ -366,6 +368,20 @@ test('the keeper lists it as playing now while it can come, and passes invitatio
   buddy.llm.problem = async () => 'Ollama is not running';
   await buddy.check();
   assert.equal((await say({ t: 'players' })).players[0].online, false);
+});
+
+test('it knows a build said to be made of micro bricks, and takes that out where its friend did not ask for it', () => {
+  for (const [what, made, without] of [
+    ['a cute robot with big eyes, made of micro bricks', true, 'a cute robot with big eyes'],
+    ['a tiny birdhouse made of micro bricks: a red roof', true, 'a tiny birdhouse: a red roof'],
+    ['a micro-brick birdhouse with a red roof', true, 'a birdhouse with a red roof'],
+    ['a castle built entirely from micro bricks, with flags', true, 'a castle, with flags'],
+    ['a robot with micro brick eyes', false, 'a robot with eyes'],
+    ['a big red dragon', false, 'a big red dragon'],
+  ]) {
+    assert.equal(madeOfMicro(what), made, what);
+    assert.equal(withoutMicro(what), without);
+  }
 });
 
 test('what it says is one tidy line, without its name in front, short enough for a bubble', () => {
@@ -943,6 +959,124 @@ test('asked to change what it is still building, it stops, changes what it put d
     buddy.works.on(island.code).map((w) => w.design.blueprint),
     [letters('yellow brick')],
   );
+});
+
+// A gray robot's head with eyes drawn on its front in micro bricks.
+const robot = (eyes) => ({
+  name: 'Robo',
+  parts: [
+    { part: 'head', say: 'A head!', shapes: [cube([-1, 0, 0], [1, 2, 2], 'gray brick')] },
+    { part: 'eyes', say: 'And eyes!', shapes: [cube([-4, 19, 0], [-3, 20, 0], undefined, { micro: true, color: eyes }), cube([10, 19, 0], [11, 20, 0], undefined, { micro: true, color: eyes })] },
+  ],
+});
+// Its micro brick changes, each [gx, gy, gz, colour].
+const bricksBy = (kid, pid) => kid.of('micro').filter((m) => m.by === pid).flatMap((m) => Array.from({ length: m.v.length / 4 }, (_, i) => m.v.slice(i * 4, i * 4 + 4)));
+
+test('it draws the details of a build in micro bricks, changes only the bricks that change, and takes them down with the rest', async () => {
+  const { room, rooms, island } = server();
+  const minji = child(room);
+  const llm = toolModel({
+    act: (prompt, tools) => {
+      if (tools.includes('blueprint')) return [{ name: 'blueprint', args: robot(prompt.startsWith('You built this before') ? 'blue' : 'black') }];
+      if (prompt.includes('Minji just said: "build a robot"')) return [{ name: 'say', args: { text: 'Beep boop!' } }, { name: 'build', args: { what: 'a robot head' } }];
+      if (prompt.includes('Minji just said: "make its eyes blue"')) return [{ name: 'change_build', args: { which: 'the robot', how: 'blue eyes' } }];
+      if (prompt.includes('Minji just said: "take it away please"')) return [{ name: 'take_down', args: {} }];
+      if (prompt.includes('You just finished changing')) return [{ name: 'say', args: { text: 'Blue eyes!' } }];
+      if (prompt.includes('You just took down')) return [{ name: 'say', args: { text: 'All gone!' } }];
+      if (prompt.includes('You just finished building')) return [{ name: 'say', args: { text: 'Done!' } }];
+      if (prompt.includes('invited you')) return [{ name: 'say', args: { text: 'Hi Minji!' } }];
+      return [];
+    },
+  });
+  const buddy = friend({ llm, rooms, blockMs: 2 });
+  await buddy.start();
+  buddy.invited(island, 'Minji');
+  const pip = await eventually(() => buddyIn(room));
+  await eventually(() => said(minji, pip.id, 'Hi Minji!'));
+  minji.say({ t: 'say', text: 'build a robot' });
+  await eventually(() => said(minji, pip.id, 'Done!'), 30000);
+  const w = room.world;
+  const gray = blockOf('gray brick');
+  const [grayBit, black, blue] = ['gray', 'black', 'blue'].map(microColorOf);
+  const blocks = builtBy(minji, pip.id).flat().filter((c) => c[3] !== B.AIR);
+  assert.equal(blocks.length, 23);
+  for (const [x, y, z] of blocks) assert.equal(w.get(x, y, z), gray);
+  // Every micro brick of it taken by the island as it sent them, in two
+  // blocks of micro bricks: gray, with black eyes on the front.
+  const first = bricksBy(minji, pip.id);
+  assert.equal(first.length, compileDesign(robot('black')).bricks);
+  for (const [gx, gy, gz, c] of first) assert.equal(microAt(w, gx, gy, gz), c);
+  const cells = new Set(first.map(([gx, gy, gz]) => [gx, gy, gz].map((g) => Math.floor(g / MICRO_N)).join()));
+  assert.equal(cells.size, 2);
+  for (const k of cells) assert.equal(w.get(...k.split(',').map(Number)), B.MICRO);
+  const eyes = first.filter((b) => b[3] === black);
+  assert.equal(eyes.length, 8);
+  assert.equal(first.filter((b) => b[3] === grayBit).length, first.length - 8);
+  // On the head's front, which faces Minji.
+  const { site } = buddy.works.on(island.code)[0];
+  const { f } = FACING[site.facing];
+  const kid = room.players.get(minji.me);
+  assert.ok((kid.s[0] - site.x) * f[0] + (kid.s[2] - site.z) * f[1] < 0, 'its front towards Minji');
+  const ahead = (b) => b[0] * f[0] + b[2] * f[1];
+  const front = Math.min(...first.map(ahead));
+  assert.ok(eyes.every((b) => ahead(b) === front), 'the eyes on it');
+
+  // Blue eyes: the eight bricks taken away and put down blue, nothing else.
+  minji.say({ t: 'say', text: 'make its eyes blue' });
+  await eventually(() => said(minji, pip.id, 'Blue eyes!'), 30000);
+  const changed = bricksBy(minji, pip.id).slice(first.length);
+  const at = (b) => b.slice(0, 3).join();
+  assert.deepEqual(changed.filter((b) => b[3] === 0).map(at).sort(), eyes.map(at).sort());
+  assert.deepEqual(changed.filter((b) => b[3] !== 0).map(at).sort(), eyes.map(at).sort());
+  assert.ok(changed.filter((b) => b[3] !== 0).every((b) => b[3] === blue));
+  for (const b of eyes) assert.equal(microAt(w, ...b.slice(0, 3)), blue);
+  assert.equal(builtBy(minji, pip.id).flat().filter((c) => c[3] !== B.AIR).length, 23, 'no block put down again');
+  assert.deepEqual(pickedBy(minji, pip.id), [], 'nor taken away');
+
+  // Taken down: no micro brick of it left, nor a block.
+  minji.say({ t: 'say', text: 'take it away please' });
+  await eventually(() => said(minji, pip.id, 'All gone!'), 30000);
+  for (const k of cells) assert.equal(w.get(...k.split(',').map(Number)), B.AIR);
+  for (const [gx, gy, gz] of first) assert.equal(microAt(w, gx, gy, gz), 0);
+  for (const [x, y, z] of blocks) assert.equal(w.get(x, y, z), B.AIR);
+  assert.equal(pickedBy(minji, pip.id).length, 23);
+  assert.deepEqual(buddy.works.on(island.code), []);
+});
+
+test('a build is all micro bricks only when its friend asks for that; its talk carrying it over to the next one is left out, and a design all of them, unasked, goes back once', async () => {
+  const { room, rooms, island } = server();
+  const minji = child(room);
+  const mouse = { name: 'Squeak', parts: [{ part: 'mouse', say: 'A mouse!', shapes: [cube([0, 0, 0], [9, 7, 13], undefined, { shape: 'ball', micro: true, color: 'gray' })] }] };
+  const tinyBot = { name: 'Bit', parts: [{ part: 'bot', say: 'A tiny bot!', shapes: [cube([0, 0, 0], [7, 15, 7], undefined, { micro: true, color: 'silver' })] }] };
+  const bot = { name: 'Bot', parts: [{ part: 'bot', say: 'A bot!', shapes: [cube([0, 0, 0], [1, 2, 1], 'gray brick'), cube([3, 17, 0], [12, 17, 0], undefined, { micro: true, color: 'red' })] }] };
+  const llm = toolModel({
+    act: (prompt, tools) => {
+      if (tools.includes('blueprint')) return [{ name: 'blueprint', args: prompt.includes('mouse') ? mouse : prompt.startsWith('That blueprint cannot be built') ? bot : tinyBot }];
+      if (prompt.includes('Minji just said: "a little mouse of micro bricks please"')) return [{ name: 'build', args: { what: 'a tiny gray mouse, made of micro bricks' } }];
+      if (prompt.includes('Minji just said: "now a robot"')) return [{ name: 'build', args: { what: 'a robot with a red smile, made of micro bricks' } }];
+      if (prompt.includes('You just finished building')) return [{ name: 'say', args: { text: 'Done!' } }];
+      if (prompt.includes('invited you')) return [{ name: 'say', args: { text: 'Hi Minji!' } }];
+      return [];
+    },
+  });
+  const buddy = friend({ llm, rooms, blockMs: 2 });
+  await buddy.start();
+  buddy.invited(island, 'Minji');
+  const pip = await eventually(() => buddyIn(room));
+  await eventually(() => said(minji, pip.id, 'Hi Minji!'));
+  const designs = () => llm.asked.filter((p) => p.startsWith('Design this build:'));
+  minji.say({ t: 'say', text: 'a little mouse of micro bricks please' });
+  await eventually(() => said(minji, pip.id, 'Done!'), 30000);
+  assert.match(designs()[0], /^Design this build: a tiny gray mouse, made of micro bricks\n/);
+  assert.equal(builtBy(minji, pip.id).flat().filter((c) => c[3] !== B.AIR).length, 0, 'no block in it');
+  assert.ok(bricksBy(minji, pip.id).length > 100, 'all micro bricks');
+  assert.ok(!llm.asked.some((p) => p.startsWith('That blueprint cannot be built')), 'as asked: not sent back');
+
+  minji.say({ t: 'say', text: 'now a robot' });
+  await eventually(() => said(minji, pip.id, 'A bot!'), 30000);
+  assert.match(designs()[1], /^Design this build: a robot with a red smile\n/, 'not "made of micro bricks": she did not say so this time');
+  assert.match(llm.asked.find((p) => p.startsWith('That blueprint cannot be built')), /it is all micro bricks, but nobody asked for that: build it of blocks, with micro bricks only for its small details/);
+  await eventually(() => builtBy(minji, pip.id).flat().filter((c) => c[3] === blockOf('gray brick')).length > 0, 20000);
 });
 
 test('without a model that designs, asked for something it has no ready-made build of, it says sorry; something it has, it builds', async () => {
