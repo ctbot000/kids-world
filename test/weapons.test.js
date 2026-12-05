@@ -48,16 +48,17 @@ function meadow(weapon) {
   return { room, time, w, c, x, z, monster, pid: c.all('welcome')[0].you };
 }
 
-test('the shop has the weapons by price, and the mightiest, the dearest, each hit harder than everything cheaper but the Diamond Hammer', () => {
+test('the shop has the weapons by price, and the mightiest, the dearest, each hit harder than everything cheaper but the Diamond Hammer and the aimed ones', () => {
   assert.deepEqual(
     WEAPONS.map((w) => w.key),
-    ['sword', 'blaster', 'hammer', 'lavablade', 'bombrod', 'bow', 'thunderspear', 'diamondhammer', 'galaxyblade', 'rainbowray', 'meteorstaff', 'punchglove'],
+    ['sword', 'blaster', 'hammer', 'lavablade', 'bombrod', 'bow', 'slingshot', 'thunderspear', 'diamondhammer', 'galaxyblade', 'rainbowray', 'starcannon', 'meteorstaff', 'punchglove'],
   );
   for (const [i, w] of WEAPONS.entries()) if (i) assert.ok(w.price > WEAPONS[i - 1].price, `${w.name} dearer than the ${WEAPONS[i - 1].name}`);
   // From the Thunder Spear on, each harder than everything cheaper, but the
   // Diamond Hammer: a Star Hammer paid for in diamonds, which goes by what
-  // they would sell for.
-  const plain = WEAPONS.filter((w) => w.key !== 'diamondhammer');
+  // they would sell for; and the aimed ones, which hit as hard as your aim is
+  // good (aim.test.js).
+  const plain = WEAPONS.filter((w) => w.key !== 'diamondhammer' && !w.aim);
   for (const [i, w] of plain.entries()) {
     if (i < 6) continue;
     // The King's Punch Glove's bop is seven hearts, like a Galaxy Blade's; its

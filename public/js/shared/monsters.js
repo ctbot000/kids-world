@@ -28,6 +28,15 @@
 // goes pop. Being a flyer, it crosses the water, where the others cannot
 // follow, but it keeps out of the safe places like any of them.
 //
+// And a Sky Bat, a fuzzy purple bat that flies higher still (BAT), far out
+// of reach of any arm, weapon or jump: it circles round whoever it is after,
+// and every few seconds stops still in the air over them to drop a squishy
+// berry, a red ring on the ground showing where it will splat (step out of
+// it). Nothing bops it up there: shoot it down with a weapon you aim
+// yourself (shop.js aim: the Pebble Slingshot or the Star Cannon), leading
+// it as it circles — or catch it hanging still as it drops one. Being a
+// flyer, it crosses the water, but keeps out of the safe places.
+//
 // And a giant spider, low and wide on eight legs, mostly out at night: it
 // scuttles as quick as a mosquito darts, quicker than you walk (never as
 // quick as you run), so run away from one rather than walk. Unlike a Spiky
@@ -190,6 +199,8 @@ export const CUB_BODY = { radius: 0.3, height: 0.55 };
 // A Storm Nest (Toon Isle's, isle-battles.js): a grumpy little thundercloud
 // sitting on the ground, about your height and wide.
 export const NEST_BODY = { radius: 0.95, height: 1.5 };
+// A Sky Bat's: as wide as its wings, and short.
+export const BAT_BODY = { radius: 0.6, height: 0.7 };
 // King Grumble and the other bosses (bosses.js): big, slow and with bigger
 // hops, getting about the quicker the crosser they get (rage: 0, 1 at two
 // thirds of their hearts, 2 at a third), never as quick as you run.
@@ -338,6 +349,10 @@ export const KINDS = {
   nest: { hearts: 12, bump: 0, land: 0, still: true, move: { walk: 0, run: 0, jump: 0 }, cross: { walk: 0, run: 0, jump: 0 } },
   // A Gummy Cub: quick, one heart, one landing.
   cub: { hearts: 1, bump: 1, land: Infinity, move: { walk: 2.4, run: 4.8, jump: 8 }, cross: { walk: 2.4, run: 6.2, jump: 8 }, pounce: { ...POUNCE, windup: 500, far: 3.2, tired: 1000 } },
+  // A Sky Bat flies high (BAT), round whoever it is after, quicker than you
+  // walk; it bumps nobody (up there it cannot), and nobody lands on it: its
+  // berries do the hurting. Three hearts: two pebbles, or one star.
+  skybat: { hearts: 3, bump: 0, land: 0, flies: true, notice: 16, hover: { high: 5.5, low: 5.5, up: 3 }, move: { walk: 2.4, run: 3.6 }, cross: { walk: 2.4, run: 4.4 } },
   // A fox of the Wild Isle (the third episode), grumpy in Old Murk's fog:
   // quick on its feet, three bops, and one landing on it sends it off.
   fox: { hearts: 3, bump: 1, land: Infinity, move: { walk: 2.6, run: 5.4, jump: 8 }, cross: { walk: 2.6, run: 6.6, jump: 8 }, pounce: { ...POUNCE, windup: 500, speed: 12, far: 4.4, tired: 1000 } },
@@ -352,7 +367,9 @@ export const pounceOf = (m) => (m.plan || m.march || isBoss(m.kind) ? null : (KI
 export const kindPounces = (kind) => !isBoss(kind) && !isBeast(kind) && Boolean(KINDS[kind]?.pounce);
 // Which kind comes out, by day and at night: the rest are blobs. A giant
 // spider is hardly ever about by day and oftener at night.
-const TOUGH = { day: { spiky: 0.2, mosquito: 0.12, spider: 0.08, mole: 0.1 }, night: { big: 0.2, spiky: 0.25, mosquito: 0.2, spider: 0.16, mole: 0.14 } };
+// (A Sky Bat last, out of the blobs' share, so the others come as often as
+// they did before there were any.)
+const TOUGH = { day: { spiky: 0.2, mosquito: 0.12, spider: 0.08, mole: 0.1, skybat: 0.1 }, night: { big: 0.2, spiky: 0.25, mosquito: 0.2, spider: 0.16, mole: 0.14, skybat: 0.04 } };
 // How often the one that comes out is a beast (beasts.js), and of those how
 // often one of the mightiest: by day hardly ever, and none of those.
 const WILD = { day: { share: 0.04, mighty: 0 }, night: { share: 0.12, mighty: 0.25 } };
@@ -376,6 +393,14 @@ export const GHOST_FIRE = { first: 1500, every: 3200, windup: 750, ms: 1000, rea
 // round it, taking this many bumps' worth of HP off whoever is in it, once.
 // The next one comes every this long.
 export const SPORES = { first: 1800, every: 4200, windup: 900, reach: 2.8, bumps: 1 };
+// A Sky Bat (see KINDS.skybat for how high it flies): it circles round
+// whoever it is after this far off, side to side, each way about at a share
+// of its pace (spin); once a while has gone by (first, then every, in ms),
+// near them, it hangs still in the air for hold, then drops a berry (what)
+// at where they stand then, which falls for fall, splatting whoever is
+// within reach of that spot for bumps' worth of HP; and it hangs there
+// still for rest after, before it circles on.
+export const BAT = { ring: 7, spin: 1, first: 1800, every: [2800, 4200], hold: 700, rest: 500, fall: 900, reach: 1.3, bumps: 1, what: 'berry' };
 // How high a Lava Ghost floats over the ground (or the lava) beneath it: low
 // enough to bop, high enough that nobody lands on it by jumping.
 export const GHOST_HOVER = { high: 1.5, chase: 1.0, up: 2.5 };
@@ -386,9 +411,9 @@ const LAND_PAD = 0.9;
 
 // New states and kinds go on the end: the wire sends the index.
 export const MONSTER_STATES = ['idle', 'hop', 'chase', 'giggle', 'stomp', 'dazed', 'breathe', 'dig', 'puff', 'rear', 'charge', 'hurl', 'leap', 'heap', 'howl', 'blink', 'crouch', 'pounce'];
-export const MONSTER_KINDS = ['blob', 'king', 'big', 'spiky', 'mosquito', 'spider', 'knight', 'golem', 'ghost', 'mole', 'queen', 'snapper', 'shroom', 'yeti', 'gummy', 'cub', 'clawbeard', 'puffcap', 'frostfang', 'gumbo', 'bogmaw', 'moltok', 'rattle', 'stinger', 'wolf', 'hawk', 'mimic', 'oak', 'wizard', 'hydra', 'cyclops', 'rex', 'scarabold', 'glimmershell', 'baronboo', 'sprocket', 'nimbus', 'dotty', 'bushytail', 'bumble', 'blendalot', 'inkwell', 'mochi', 'grizzle', 'mummy', 'fox', 'boar', 'ironclaw', 'bramblepaw', 'gnasher', 'curlhorn', 'murk', 'nest', 'bluster', 'goldmimic', 'woodmimic', 'shadowpaw', 'coralclaw', 'embermane', 'frostantler', 'gloomwing'];
+export const MONSTER_KINDS = ['blob', 'king', 'big', 'spiky', 'mosquito', 'spider', 'knight', 'golem', 'ghost', 'mole', 'queen', 'snapper', 'shroom', 'yeti', 'gummy', 'cub', 'clawbeard', 'puffcap', 'frostfang', 'gumbo', 'bogmaw', 'moltok', 'rattle', 'stinger', 'wolf', 'hawk', 'mimic', 'oak', 'wizard', 'hydra', 'cyclops', 'rex', 'scarabold', 'glimmershell', 'baronboo', 'sprocket', 'nimbus', 'dotty', 'bushytail', 'bumble', 'blendalot', 'inkwell', 'mochi', 'grizzle', 'mummy', 'fox', 'boar', 'ironclaw', 'bramblepaw', 'gnasher', 'curlhorn', 'murk', 'nest', 'bluster', 'goldmimic', 'woodmimic', 'shadowpaw', 'coralclaw', 'embermane', 'frostantler', 'gloomwing', 'skybat'];
 
-export const bodyOf = (kind) => BOSSES[kind]?.body ?? BEASTS[kind]?.body ?? ({ big: BIG_BODY, spiky: SPIKY_BODY, mosquito: MOSQUITO_BODY, spider: SPIDER_BODY, knight: KNIGHT_BODY, golem: GOLEM_BODY, ghost: GHOST_BODY, mole: MOLE_BODY, queen: QUEEN_BODY, snapper: SNAPPER_BODY, shroom: SHROOM_BODY, yeti: YETI_BODY, gummy: GUMMY_BODY, cub: CUB_BODY, mummy: MUMMY_BODY, fox: FOX_BODY, nest: NEST_BODY })[kind] ?? MONSTER_BODY;
+export const bodyOf = (kind) => BOSSES[kind]?.body ?? BEASTS[kind]?.body ?? ({ big: BIG_BODY, spiky: SPIKY_BODY, mosquito: MOSQUITO_BODY, spider: SPIDER_BODY, knight: KNIGHT_BODY, golem: GOLEM_BODY, ghost: GHOST_BODY, mole: MOLE_BODY, queen: QUEEN_BODY, snapper: SNAPPER_BODY, shroom: SHROOM_BODY, yeti: YETI_BODY, gummy: GUMMY_BODY, cub: CUB_BODY, mummy: MUMMY_BODY, fox: FOX_BODY, nest: NEST_BODY, skybat: BAT_BODY })[kind] ?? MONSTER_BODY;
 // Whether Mr. Mole is under the ground, from his state as the wire sends
 // it: up out of it he only ever hops or giggles (see step).
 export const moleUnder = (kind, state) => kind === 'mole' && state !== 'hop' && state !== 'giggle';
@@ -840,6 +865,8 @@ export class MonsterSim {
       }
       // King Grumble's stomp only ever counts down while he is after someone.
       if (!target) m.stompAt = 0;
+      // A Sky Bat with nobody to drop a berry on lets go of none.
+      if (!target && m.drop) m.drop = 0;
       // A Lava Ghost's breath of fire counts down only while it is after
       // someone too: with nobody to breathe at, it gives up on one (and a
       // Puffshroom on its spores).
@@ -1049,6 +1076,8 @@ export class MonsterSim {
         }
         m.state = m.wander ? 'hop' : 'idle';
       }
+      // A Sky Bat after someone circles round them, dropping berries.
+      if (m.kind === 'skybat' && m.state === 'chase') ({ mx, mz } = this.batMove(m, target, dt, now, rng, havens));
       // Never into a safe place (round its edge instead), nor, on the
       // ground, into the water or a tent (a mosquito flies over both).
       if (mx || mz) {
@@ -1222,6 +1251,43 @@ export class MonsterSim {
       }
     }
     return bumps;
+  }
+
+  // A Sky Bat after target (BAT): round and round them, ring away from
+  // them, quickly enough to keep up with where on the ring it is going; and
+  // when its berry is due, near enough, still in the air over them while it
+  // lets go of one (state 'hurl'), and a moment after. Returns which way it
+  // goes, as { mx, mz }. (Nobody in a safe place has one dropped on them.)
+  batMove(m, target, dt, now, rng, havens) {
+    const b = m.body;
+    if (m.drop || now < (m.still ?? 0)) {
+      m.state = 'hurl';
+      if (m.drop && now >= m.drop) {
+        m.drop = 0;
+        m.still = now + BAT.rest;
+        m.dropAt = now + rng.range(BAT.every[0], BAT.every[1]);
+        const safe = havens.some((h) => campDistance(h, target.x, target.z) < h.r);
+        if (!safe) this.hurls.push({ monster: m, what: BAT.what, from: { x: b.x, y: b.y, z: b.z }, to: [{ x: target.x, y: target.y, z: target.z }], ms: BAT.fall, reach: BAT.reach, bumps: BAT.bumps });
+      }
+      return { mx: 0, mz: 0 };
+    }
+    const pace = paceOf(m, now).run;
+    if (m.orbit === undefined) {
+      m.orbit = Math.atan2(b.x - target.x, b.z - target.z);
+      m.spin = rng.chance(0.5) ? 1 : -1;
+    }
+    m.orbit += (m.spin * BAT.spin * pace * dt) / BAT.ring;
+    const gx = target.x + Math.sin(m.orbit) * BAT.ring - b.x;
+    const gz = target.z + Math.cos(m.orbit) * BAT.ring - b.z;
+    const d = Math.hypot(gx, gz);
+    if (!m.dropAt) m.dropAt = now + BAT.first;
+    else if (now >= m.dropAt && Math.hypot(target.x - b.x, target.z - b.z) < BAT.ring + 2) {
+      m.drop = now + BAT.hold;
+      m.yaw = Math.atan2(target.x - b.x, target.z - b.z);
+      m.state = 'hurl';
+      return { mx: 0, mz: 0 };
+    }
+    return d < 0.3 ? { mx: 0, mz: 0 } : { mx: gx / d, mz: gz / d };
   }
 
   // A boss (bosses.js) busy with one of its moves, or starting one at

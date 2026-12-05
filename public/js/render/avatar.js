@@ -218,6 +218,10 @@ export const SWINGS = {
 };
 // The Diamond Hammer (shop.js) comes down just as the Star Hammer does.
 SWINGS.diamondhammer = SWINGS.hammer;
+// The Pebble Slingshot is drawn back and let go as the Toy Bow is, and the
+// Star Cannon held up in both hands to fire as the Rainbow Ray is.
+SWINGS.slingshot = SWINGS.bow;
+SWINGS.starcannon = SWINGS.rainbowray;
 // The swings of the soul weapons (shared/souls.js), by their forms.
 export const SOUL_SWINGS = {
   // Starfall: drawn right back over the shoulder in both hands, and a great
@@ -2018,6 +2022,42 @@ export function weapon(kind) {
       star.rotation.x = Math.PI / 2;
       head.add(star);
       g.add(head);
+      break;
+    }
+    case 'slingshot': {
+      // A forked stick of yellow wood held up by its handle, a pink band
+      // stretched between its two prongs, a pebble in the pouch.
+      const wood = toon('#e0a85a');
+      g.add(mesh(cylinder(0.026, 0.03, 0.2, 10), wood, 0, 0.04, 0), mesh(sphere(), toon('#ff7fb2'), 0, -0.065, 0, 0.032));
+      for (const side of [-1, 1]) {
+        const prong = mesh(cylinder(0.02, 0.024, 0.2, 8), wood, side * 0.055, 0.22, 0);
+        prong.rotation.z = -side * 0.55;
+        g.add(prong, mesh(sphere(), toon('#9b7bea'), side * 0.11, 0.3, 0, 0.026));
+      }
+      g.add(mesh(cylinder(0.008, 0.008, 0.22, 6), toon('#ff5f8f'), 0, 0.3, -0.03).rotateZ(Math.PI / 2));
+      g.add(mesh(sphere(), toon('#8d929c'), 0, 0.3, -0.04, 0.03));
+      g.add(tipAt(0.32));
+      break;
+    }
+    case 'starcannon': {
+      // A chunky toy cannon of deep blue, gold rings round it, a yellow star
+      // on each side and a twinkling star waiting in its mouth.
+      const blue = toon('#3b4fb8');
+      const gold = toon('#ffcf3f', { emissive: 0.2 });
+      g.add(
+        mesh(cylinder(0.03, 0.03, 0.14, 10), toon('#2b2f5a'), 0, -0.02, -0.06),
+        mesh(cylinder(0.065, 0.075, 0.42, 16), blue, 0, 0.2, 0),
+        mesh(cylinder(0.085, 0.08, 0.06, 16), gold, 0, 0.42, 0),
+        shaftRing(0.078, 0.012, '#ffcf3f', 0.05),
+        shaftRing(0.072, 0.012, '#ffcf3f', 0.25),
+        mesh(sphere(1, 10, 8), toon('#fff3a0', { emissive: 0.9 }), 0, 0.45, 0, 0.04),
+      );
+      for (const side of [-1, 1]) {
+        const star = mesh(cylinder(0.05, 0.05, 0.015, 5), toon('#ffd23f', { emissive: 0.3 }), side * 0.075, 0.2, 0);
+        star.rotation.z = Math.PI / 2;
+        g.add(star);
+      }
+      g.add(tipAt(0.47));
       break;
     }
     case 'diamondhammer': {

@@ -56,6 +56,7 @@ import { applyStroke, blankPicture, cleanStroke, decodePicture, encodePicture, i
 import { cleanPiece } from './song.js';
 import { canWatch } from './watch.js';
 import { hasPower, METEOR_FALL_MS, ROD_LOB_MS, weaponOf } from './shop.js';
+import { fairShot } from './aim.js';
 import { duelWorld, SoulDuel } from './nod/duel.js';
 import { packBoss } from './book/bosses.js';
 import { soulOf, soulWeapon } from './souls.js';
@@ -140,7 +141,7 @@ const BLASTS = {
 const BOLT_LEAP = 5;
 const WOLF_MS = 300;
 // How many of someone's last swings the island keeps, critical or not, for the
-// bops of each (an arrow can land after the next swing has gone).
+// bops of each (an arrow, or an aimed shot, can land after the next swing has gone).
 const SWINGS_KEPT = 4;
 // What someone has come by of soul weapons is told no oftener than this. A part
 // comes out of a chest (a golden one, or very rarely a wooden one) opened no
@@ -752,6 +753,14 @@ export class Room {
         break;
       case 'bop':
         this.bop(p, msg);
+        break;
+      // A shot of an aimed weapon (shop.js aim) fired, for friends to see it
+      // fly (aim.js); and one that hit a monster, as the shooter's page saw it.
+      case 'fling':
+        this.fling(conn, p, msg);
+        break;
+      case 'shot':
+        this.shot(p, msg);
         break;
       // What a popped monster dropped, walked up to: picked up (loot.js).
       case 'loot':
@@ -2596,6 +2605,47 @@ export class Room {
       }
     }
     this.popMonster(p, m, now, crit, end);
+  }
+
+  // Whether p's blows land on m at all: one roaming about only on an island
+  // that has them roam; one of a camp's, one marching, and a Golden or Wooden
+  // Mimic out of a fake chest (springFake) on any. Never while p sits dizzy.
+  bopsLand(p, m, now) {
+    return Boolean(m) && (m.camp || m.march || isFakeMimic(m.kind) || this.settings.monsters) && (p.dizzyUntil ?? 0) <= now;
+  }
+
+  // An aimed weapon's shot fired (shop.js aim), from the shooter's hand
+  // (msg.f, [x, y, z]) at msg.v ([vx, vy, vz], blocks a second): friends
+  // see it fly, and land where it lands, as their own page has it (aim.js).
+  fling(conn, p, msg) {
+    const weapon = weaponOf(p?.look?.weapon);
+    const ok = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+    if (!weapon?.aim || !ok(msg.f) || !ok(msg.v)) return;
+    // From their hand, so near where they stand, and no quicker than it shoots.
+    if (Math.hypot(msg.f[0] - p.s[0], msg.f[1] - p.s[1] - 1, msg.f[2] - p.s[2]) > 3) return;
+    const speed = Math.hypot(...msg.v);
+    if (!(speed > 0)) return;
+    const k = Math.min(1, weapon.aim.speed / speed);
+    const round = (a, by = 1) => a.map((n) => +(n * by).toFixed(2));
+    this.broadcast({ t: 'fx', kind: 'fling', pid: p.id, w: weapon.key, f: round(msg.f), v: round(msg.v, k) }, conn);
+  }
+
+  // An aimed weapon's shot that hit the monster msg.id where the shooter's
+  // page saw it (msg.x, msg.y, msg.z), of their swing numbered msg.n: a blow
+  // of theirs (as a bolt's or a blast's is, weaponBlow), if it is near there
+  // and within the weapon's range of them (aim.js fairShot) — once a swing.
+  shot(p, msg) {
+    if (!p || !Number.isInteger(msg.id) || !isSwing(msg.n)) return;
+    const now = this.now();
+    const weapon = weaponOf(p.look?.weapon);
+    const m = this.monsters.get(msg.id);
+    if (!weapon?.aim || !this.bopsLand(p, m, now) || m.under) return;
+    // Of a swing of theirs, and one shot for each.
+    if (!p.swings?.has(msg.n) || p.shot?.has(msg.n)) return;
+    if (!fairShot(weapon, { x: p.s[0], y: p.s[1], z: p.s[2] }, m.body, { x: +msg.x, y: +msg.y, z: +msg.z })) return;
+    (p.shot ??= new Set()).add(msg.n);
+    while (p.shot.size > SWINGS_KEPT) p.shot.delete(p.shot.values().next().value);
+    this.weaponBlow(p, m, now, weapon, { x: p.s[0], y: p.s[1], z: p.s[2] }, this.critOf(p, msg.n));
   }
 
   // A monster marching on a tower defense island tapped (or landed on):

@@ -43,6 +43,8 @@ import { shownBox } from './monster-figures.js';
 import { setFurLayers } from './dog-fur.js';
 import { MonsterModel } from './monster-model.js';
 import { MosquitoModel, QueenMosquitoModel } from './mosquito-model.js';
+import { SkyBatModel } from './skybat-model.js';
+import { Shots } from './shot-fx.js';
 import { PetModel, petSeat } from './pet-models.js';
 import { SpiderModel } from './spider-model.js';
 import { MoleModel } from './mole-model.js';
@@ -70,6 +72,9 @@ import { isVista } from './vista/themes.js';
 const MAX_PREVIEW = MAX_EDIT_CELLS;
 // Nearer than this along the view, more than half of a block is dissolved.
 const SEE_THROUGH = (NEAR_FADE[0] + NEAR_FADE[1]) / 2;
+// How far up the camera looks with an aimed weapon in hand (orbit): high
+// enough to shoot at a Sky Bat right over you.
+const AIM_UP = -1.15;
 // The ways of looking the camera button steps through, in order.
 export const VIEWS = {
   behind: { dist: 8, pitch: 0.45 },
@@ -241,6 +246,8 @@ export class Renderer {
     };
     this.sky = new Sky(this.scene);
     this.effects = new Effects(this.scene, this.camera);
+    // What aimed weapons fire, in flight (shot-fx.js).
+    this.shots = new Shots(this.scene, this.effects);
     this.jolted = new Jolt();
     // Anyone who asks their device for less motion gets a nudge, not a jolt.
     this.joltScale = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0.3 : 1;
@@ -862,12 +869,12 @@ export class Renderer {
   // the giant mosquito, 'queen' for the Queen Mosquito, 'spider' for the
   // giant spider, 'mole' for Mr. Mole, 'snapper' for a Snappy Crab,
   // 'shroom' for a Puffshroom (isle-monsters.js), 'mummy' for a Mummy
-  // (mummy-model.js), the other bosses' (boss-models.js) and the beasts'
+  // (mummy-model.js), 'skybat' for a Sky Bat (skybat-model.js), the other bosses' (boss-models.js) and the beasts'
   // (beasts.js).
   addMonster(id, kind = 'blob') {
     this.removeMonster(id);
     // The Wild Isle's animals as real ones (real-animals.js).
-    const m = isRealAnimal(kind, Boolean(this.real) || this.vistaOn) ? new RealAnimal(kind, this.world?.theme) : kind === 'nest' ? new NestModel() : kind === 'king' ? new KingModel(this.world?.theme, STOMP.reach) : isBoss(kind) ? makeBoss(kind, this.world?.theme) : isBeast(kind) ? makeBeast(kind, this.world?.theme) : kind === 'mosquito' ? new MosquitoModel(this.world?.theme, id) : kind === 'queen' ? new QueenMosquitoModel(this.world?.theme, id) : kind === 'spider' ? new SpiderModel(this.world?.theme, id) : kind === 'mole' ? new MoleModel(this.world?.theme, id) : kind === 'snapper' ? new SnapperModel(this.world?.theme, id) : kind === 'shroom' ? new ShroomModel(this.world?.theme, id) : kind === 'mummy' ? new MummyModel(this.world?.theme, id) : new MonsterModel(this.world?.theme, kind, id);
+    const m = isRealAnimal(kind, Boolean(this.real) || this.vistaOn) ? new RealAnimal(kind, this.world?.theme) : kind === 'nest' ? new NestModel() : kind === 'king' ? new KingModel(this.world?.theme, STOMP.reach) : isBoss(kind) ? makeBoss(kind, this.world?.theme) : isBeast(kind) ? makeBeast(kind, this.world?.theme) : kind === 'mosquito' ? new MosquitoModel(this.world?.theme, id) : kind === 'queen' ? new QueenMosquitoModel(this.world?.theme, id) : kind === 'spider' ? new SpiderModel(this.world?.theme, id) : kind === 'mole' ? new MoleModel(this.world?.theme, id) : kind === 'snapper' ? new SnapperModel(this.world?.theme, id) : kind === 'shroom' ? new ShroomModel(this.world?.theme, id) : kind === 'mummy' ? new MummyModel(this.world?.theme, id) : kind === 'skybat' ? new SkyBatModel(this.world?.theme, id) : new MonsterModel(this.world?.theme, kind, id);
     this.entities.add(m.group, m.shadow);
     this.monsters.set(id, m);
     return m;
@@ -1017,7 +1024,9 @@ export class Renderer {
     v.goal = null;
     v.yaw += dyaw;
     // Free (watching unseen), it looks up from under things too.
-    v.pitch = Math.min(this.free ? 1.55 : 1.35, Math.max(this.free ? -1.2 : -0.35, v.pitch + dpitch));
+    // (An aimed weapon in hand, game.js aiming, it looks up high too, for
+    // what flies.)
+    v.pitch = Math.min(this.free ? 1.55 : 1.35, Math.max(this.free ? -1.2 : this.aiming ? AIM_UP : -0.35, v.pitch + dpitch));
   }
 
   // Zooming all the way in looks out through your own eyes.

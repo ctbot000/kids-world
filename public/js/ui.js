@@ -2441,7 +2441,7 @@ export class UI {
                           return;
                         }
                         this.sound.play('fanfare');
-                        this.toast(w.icon, `You got the ${w.name}! Walk up to a monster and bop it with the button (or X)!`);
+                        this.toast(w.icon, w.aim ? `You got the ${w.name}! Turn the camera to put the cross-hairs on a monster, then fire with the button (or X)!` : `You got the ${w.name}! Walk up to a monster and bop it with the button (or X)!`);
                       }, !canPay(p.data, w)),
                   fix
                     ? button(`🔧 Fix ${isBroken(p.data.gear, w) ? '(broken)' : `(${usesLeft(p.data.gear, w)}/${w.uses})`} 🪙 ${fix}`, () => {
@@ -4179,6 +4179,12 @@ export class UI {
     on('chat', (e) => this.chatLine(e.detail));
     on('fly', (e) => $('btn-fly').classList.toggle('on', e.detail));
     on('aim', (e) => this.aimHint(e.detail));
+    // An aimed weapon's cross-hairs (game.js updateAim): where its shot goes.
+    on('crosshair', (e) => {
+      const el = $('crosshair');
+      el.hidden = !e.detail;
+      if (e.detail) el.style.top = `${((1 - e.detail.y) / 2) * 100}%`;
+    });
     // Come back to a conquered stage (a reconnect, say): on you go from it.
     this.nextStageNews();
     this.input.enabled = true;
@@ -9063,7 +9069,9 @@ export class UI {
     // where it breathes fire at them (game.js breath). A wild dragon near
     // shows it too, but only on foot: from a tame dragon's back there is no
     // bopping dragons.
-    const monsterNear = Boolean(me) && (!g.riding || g.riding.type === 'dragon') && [...g.monsters.values()].some(({ model: { group: { position: m } } }) => close(m));
+    // (An aimed weapon in hand reaches as far as it fires.)
+    const aimed = wornWeapon(this.profile.data.gear)?.aim;
+    const monsterNear = Boolean(me) && (!g.riding || g.riding.type === 'dragon') && [...g.monsters.values()].some(({ model: { group: { position: m } } }) => close(m, aimed && !g.riding ? Math.max(ATTACK_SHOW, aimed.range) : ATTACK_SHOW));
     const wildNear = Boolean(me) && !g.riding && [...g.critters.values()].some((c) => c.type === 'dragon' && c.fight && c.fight.mood !== 'tame' && close(c.model.group.position, ATTACK_SHOW + 6));
     // So does a door just ahead, on foot, for a swing to open or shut it.
     const doorNear = Boolean(me) && !g.riding && !g.aboard && !g.seat && Boolean(g.doorAhead());

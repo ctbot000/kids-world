@@ -338,8 +338,10 @@ test('a toy weapon is in the look the island sees while you have it on, and only
     assert.ok(boppers[i].power >= boppers[i - 1].power && boppers[i].king >= boppers[i - 1].king);
     assert.ok(boppers[i].power > boppers[i - 1].power || boppers[i].reach > boppers[i - 1].reach, `${boppers[i].name} does more`);
   }
-  // Each reaches further than an arm, and none far: no bopping from across the meadow.
-  for (const w of WEAPONS) assert.ok(w.reach > 0 && ARM_REACH + w.reach <= 8, `${w.name} reaches ${w.reach}`);
+  // Each reaches further than an arm, and none far: no bopping from across the
+  // meadow. (An aimed one bops nothing by itself: it fires where you aim it,
+  // as far as its range: aim.test.js.)
+  for (const w of WEAPONS.filter((w) => !w.aim)) assert.ok(w.reach > 0 && ARM_REACH + w.reach <= 8, `${w.name} reaches ${w.reach}`);
   // The mightiest come after them (weapons.test.js).
   assert.equal(WEAPONS[5].key, 'bow', 'the Toy Bow after them');
   for (const w of WEAPONS.slice(0, 5)) assert.ok(weaponOf('bow').reach > w.reach, `the bow shoots further than the ${w.name}`);

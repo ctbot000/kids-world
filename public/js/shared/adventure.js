@@ -49,7 +49,7 @@ import { BEASTS, GOLD_MIMIC, isBeast, isFakeMimic, mimicOf, WOOD_MIMIC } from '.
 import * as B from './blocks.js';
 import { standHeight } from './critters.js';
 import { BOSSES, breathMove, isBoss, planOf } from './bosses.js';
-import { bodyOf, BUMP_HP, campDistance, DAZED_HIT, GHOST_FIRE, kindOf, MAX_MONSTERS, SAFE_RADIUS } from './monsters.js';
+import { BAT, bodyOf, BUMP_HP, campDistance, DAZED_HIT, GHOST_FIRE, kindOf, MAX_MONSTERS, SAFE_RADIUS } from './monsters.js';
 import { bodyOverlapsSolid, MOVE } from './physics.js';
 import { MONSTER_LOG } from './stickers.js';
 import { isMonsterGashapon, MONSTER_GASHA } from './gashapon.js';
@@ -208,6 +208,7 @@ export const stageRaise = (base, stage) => {
 const BOOK = {
   blob: { icon: '👾', name: 'Grumpy Blob' },
   mosquito: { icon: '🦟', name: 'Giant Mosquito' },
+  skybat: { icon: '🦇', name: 'Sky Bat' },
   spiky: { icon: '🦔', name: 'Spiky' },
   mole: { icon: '🐹', name: 'Mr. Mole' },
   spider: { icon: '🕷️', name: 'Giant Spider' },
@@ -246,7 +247,9 @@ export function monsterStats(kind) {
   const k = kindOf(kind);
   const jump = k.land === Infinity ? 'Pops at once' : k.land ? `${Math.ceil(k.hearts / k.land)} jumps` : 'No jumping!';
   const fire = kind === 'ghost';
-  return { hp: k.hearts, atk: Math.round((fire ? GHOST_FIRE.bumps : k.bump) * BUMP_HP), fire, jump, speed: pct(k.move.run) };
+  // (A Sky Bat's berries do its hurting.)
+  const hurts = fire ? GHOST_FIRE.bumps : kind === 'skybat' ? BAT.bumps : k.bump;
+  return { hp: k.hearts, atk: Math.round(hurts * BUMP_HP), fire, jump, speed: pct(k.move.run) };
 }
 
 const FL = Math.floor;

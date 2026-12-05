@@ -2229,6 +2229,35 @@ body.touch.playing #joystick {
   }
 }
 
+/* An aimed weapon's cross-hairs (game.js aimNdc): a ring with a dot, white
+   with a dark edge so they show on sky and ground alike; ui.js sets top. */
+.crosshair {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px rgba(40, 30, 60, 0.7), inset 0 0 0 1.5px rgba(40, 30, 60, 0.7);
+  pointer-events: none;
+  /* Over the toasts (#toasts), which come and go where it is. */
+  z-index: 31;
+}
+.crosshair::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: #ff5f8f;
+  box-shadow: 0 0 0 1.5px #fff;
+}
+
 .aim-hint {
   position: absolute;
   left: 50%;

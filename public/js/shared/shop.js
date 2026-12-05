@@ -171,7 +171,12 @@ export const stillToFind = (data, level) => (level.diamonds ? level.diamonds - d
 // bolt leaps on to (room.js boltOn); spin, it bops all the way round you
 // (game.js attack); beam, it goes through all in a line (game.js attack);
 // blast, how far round where it lands it bops (room.js rodBlast); shock,
-// the charged King Punch its glove throws (room.js bop).
+// the charged King Punch its glove throws (room.js bop). And aim: it fires
+// its shot where you aim it, through the cross-hairs (aim.js), at its speed
+// (blocks a second), dropping as it goes (drop: how hard it is pulled down),
+// as far as its range: no reach of its own, as it never bops what is in
+// front of you by itself. A Sky Bat (monsters.js), up out of every other
+// weapon's reach, is shot down with one of these.
 export const WEAPONS = [
   { key: 'sword', name: 'Foam Sword', icon: '🗡️', price: 40, power: 2, push: 8, reach: 1, king: 1, uses: 60, does: 'Two bops pop a monster, and it reaches a step further than your arm.' },
   { key: 'blaster', name: 'Bubble Blaster', icon: '🫧', price: 100, power: 2, reach: 3.5, king: 1, uses: 80, does: 'Two bubbles pop a monster, a few steps in front of you.' },
@@ -179,10 +184,12 @@ export const WEAPONS = [
   { key: 'lavablade', name: 'Lava Blade', icon: '🔥', price: 400, power: 4, push: 10, reach: 1.2, king: 3, uses: 120, does: 'One bop pops any monster from a step away, and a boss feels every bop three times over.' },
   { key: 'bombrod', name: 'Bomb Rod', icon: '💣', price: 450, power: 2, push: 9, reach: 3.7, king: 1, uses: 70, does: 'Lobs a small bomb a few steps ahead: its pop bops every monster in the blast and shakes jewels out of gem rocks, without digging the ground.' },
   { key: 'bow', name: 'Toy Bow', icon: '🏹', price: 500, power: 3, reach: 3.8, king: 2, uses: 90, does: 'Shoots a suction-cup arrow at the monster in front of you: one pops it from a long way off, and a boss feels it twice.' },
+  { key: 'slingshot', name: 'Pebble Slingshot', icon: '🎯', price: 550, power: 2, reach: 0, king: 1, uses: 120, aim: { speed: 24, drop: 6, range: 30 }, does: 'Aim it yourself! Fires a pebble right where the cross-hairs point, a long way off: two pebbles pop a monster, even a Sky Bat high up in the air. Pebbles take a moment to get there and drop a little as they fly, so aim ahead of one on the move.' },
   { key: 'thunderspear', name: 'Thunder Spear', icon: '⚡', price: 800, power: 5, push: 12, reach: 2.6, king: 4, uses: 130, chain: 3, does: 'Stabs a bolt of lightning into the monster in front of you, and it leaps on to three more nearby: five hearts off each, and a boss feels it four times over.' },
   { key: 'diamondhammer', name: 'Diamond Hammer', icon: '💎', price: 1000, diamonds: 20, power: 3, push: 11, reach: 0.6, king: 3, uses: 150, does: 'One bop pops a monster right in front of you, and a boss feels every bop three times over. Paid for with 💎 diamonds, not coins!' },
   { key: 'galaxyblade', name: 'Galaxy Blade', icon: '🌌', price: 1200, power: 7, push: 13, reach: 2.2, king: 5, uses: 150, spin: true, does: 'Spin right round in a whirl of stars and bop every monster all round you: seven hearts off each, and a boss feels it five times over.' },
   { key: 'rainbowray', name: 'Rainbow Ray', icon: '🌈', price: 1800, power: 8, reach: 6.3, king: 6, uses: 110, beam: true, does: 'Fires a rainbow beam further than anything else, straight through every monster in a line: eight hearts off each, and a boss feels it six times over.' },
+  { key: 'starcannon', name: 'Star Cannon', icon: '🌠', price: 2000, power: 6, reach: 0, king: 5, uses: 100, aim: { speed: 40, drop: 2, range: 40 }, does: 'Aim it yourself! Blasts a shooting star right where the cross-hairs point, quicker and further than a pebble and hardly dropping at all: six hearts off whatever it hits, so one pops a Sky Bat, and a boss feels it five times over.' },
   { key: 'meteorstaff', name: 'Meteor Staff', icon: '☄️', price: 2500, power: 12, push: 14, reach: 4.4, king: 7, uses: 90, blast: 3.6, does: 'Calls a meteor down out of the sky a few steps ahead: twelve hearts off everything in its huge blast, jewels shaken out of gem rocks, and the ground never dug. A boss feels it seven times over.' },
   // shock: how many hearts the charged King Punch bops with this in hand
   // (room.js bop), and wave: how much further round than a bare fist it
@@ -212,6 +219,8 @@ export const ROD_LOB_MS = 550;
 // called (ms).
 export const METEOR_FALL_MS = 750;
 // (And the soul weapons nobody can buy: souls.js.)
+// Whether a weapon fires where you aim it (aim.js), rather than bopping.
+export const isAimed = (w) => Boolean(w?.aim);
 export const weaponOf = (key) => WEAPONS.find((w) => w.key === key) ?? soulWeapon(key);
 
 // Your look as the island sees it: with the weapon, clothes, shoes (or

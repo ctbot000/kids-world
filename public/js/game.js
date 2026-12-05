@@ -66,7 +66,8 @@ import { isValidCode } from './shared/codes.js';
 import { PROTOCOL } from './shared/room.js';
 import { RUMBLE_MS, SPLASH_HOT_MS, SPLASH_R } from './shared/volcano.js';
 import { cleanPiece, SONG_MAX_BYTES, songName, SongPieces, songPieces } from './shared/song.js';
-import { gearMove, METEOR_FALL_MS, POTION, ROD_LOB_MS, weaponOf, wornOutfit, wornWeapon } from './shared/shop.js';
+import { gearMove, isAimed, METEOR_FALL_MS, POTION, ROD_LOB_MS, weaponOf, wornOutfit, wornWeapon } from './shared/shop.js';
+import { flyShot, makeShot } from './shared/aim.js';
 import { facingFromYaw, STAMPS } from './shared/stamps.js';
 import { cleanRace, COUNT_MS, lapStep, lapTime, ordinal, raceTrack } from './shared/race.js';
 import { doorOpen, escapeHouse, puzzleNear, roomAt } from './shared/escape.js';
@@ -185,6 +186,13 @@ const VOLCANO_G = 11;
 const ROD_LEAVES_HAND = 0.1;
 // How fast the blaster's bubble flies (blocks a second).
 const BUBBLE_SPEED = 13;
+// An aimed weapon's cross-hairs (shop.js aim): this far up the screen from
+// its middle (as a share of half its height), over your head, looking from
+// behind you; right in the middle, looking through your own eyes.
+const AIM_NDC_Y = 0.3;
+// How long a shot of yours takes to come from your hand onto the line
+// through the cross-hairs it really flies along (seconds): fireAimed.
+const SHOT_BLEND = 0.12;
 // The Rainbow Ray's beam bops whatever it passes this close to, side to side
 // (a monster's own width over and above it).
 const BEAM_SIDE = 0.6;
@@ -252,6 +260,9 @@ const IMPACTS = {
   // What flies lands lighter, from further off.
   blaster: { color: '#9fe8ff', stop: 50, kick: 0.008, roll: 0.003, zoom: 0.01, burst: 0.7, buzz: 10, words: ['BLOOP!', 'SPLOSH!'] },
   bow: { color: '#ff8fc4', stop: 65, kick: 0.01, roll: 0.004, zoom: 0.014, burst: 0.8, buzz: 12, words: ['THWOP!', 'THUNK!'] },
+  // The aimed ones (shop.js aim), from far off: a pebble's ping, a star's burst.
+  slingshot: { color: '#c2c7cf', stop: 60, kick: 0.009, roll: 0.004, zoom: 0.012, burst: 0.8, buzz: 12, words: ['PING!', 'BONK!', 'GOTCHA!'] },
+  starcannon: { color: '#ffe14d', stop: 100, kick: 0.02, roll: 0.008, zoom: 0.03, burst: 1.3, buzz: 30, words: ['KA-POW!', 'BULLSEYE!', 'TWINKLE!'], lines: true },
   // The mightiest, each landing harder than what it comes after.
   thunderspear: { color: '#7fd4ff', stop: 120, kick: 0.024, roll: 0.014, zoom: 0.034, burst: 1.35, buzz: 32, words: ['ZAP!', 'KZZT!', 'CRACK!'], lines: true },
   galaxyblade: { color: SLASHES.galaxyblade.color, stop: 130, kick: 0.026, down: 0.008, roll: 0.016, zoom: 0.038, burst: 1.45, buzz: 36, words: ['SWOOSH!', 'WHIRRR!', 'TWINKLE!'], lines: true },
@@ -345,6 +356,7 @@ const TOUGH_TOLD = {
   big: { icon: '💪', text: 'A Big Bruiser! It bumps twice as much HP off you and takes six bops. Jumping on it takes three.' },
   spiky: { icon: '🦔', text: 'A Spiky! Don’t jump on it, ouch! Bop it four times instead.' },
   mosquito: { icon: '🦟', text: 'A giant mosquito! It darts at you out of the air, so don’t try to jump on it — swat it instead: two bops and it’s off!' },
+  skybat: { icon: '🦇', text: 'A Sky Bat! It flies too high to bop. Shoot it down with a weapon you aim yourself — the 🎯 Pebble Slingshot or the 🌠 Star Cannon from the 🛒 shop — a little ahead of it as it circles. When it stops to drop a berry, step out of the red ring!' },
   spider: { icon: '🕷️', text: 'A giant spider! It scuttles quicker than you walk, so run! You can jump on it — twice — or bop it four times.' },
   knight: { icon: '🛡️', text: 'A Grumble Knight! Its helmet and shield make it tough: eight bops, or four jumps on its helmet. Cross, it is nearly as quick as you run!' },
   golem: { icon: '🗿', text: 'A Stone Golem! Slow but very strong: a bump takes three times as much HP. Twelve bops — or six jumps — to see it off.' },
@@ -1139,6 +1151,7 @@ export class Game extends EventTarget {
         else if (msg.kind === 'firework') this.fireworkUp(msg);
         else if (msg.kind === 'lob' && msg.pid !== this.pid) this.lobBomb(msg.x, msg.y, msg.z, msg.tx, msg.tz);
         else if (msg.kind === 'bolt') this.boltNews(msg);
+        else if (msg.kind === 'fling' && msg.pid !== this.pid) this.friendShot(msg);
         else if (msg.kind === 'meteor' && msg.pid !== this.pid) this.callMeteor(msg.tx, msg.y - 1, msg.tz, Math.atan2(msg.tx - msg.x, msg.tz - msg.z));
         break;
       case 'vfx':
@@ -2901,6 +2914,8 @@ export class Game extends EventTarget {
     const now = performance.now();
     const weapon = wornWeapon(this.profile.data.gear);
     if (!this.soulSpend(weapon)) return null;
+    // An aimed weapon fires where the cross-hairs are, at nothing in particular.
+    if (isAimed(weapon)) return this.fireAimed(weapon, now);
     // Not again before this swing is over.
     this.attackAt = now + swingOf(weapon?.key).secs * 1000;
     const b = this.me.body;
@@ -3055,6 +3070,13 @@ export class Game extends EventTarget {
     if (this.bopDoor(b, fx, fz, reach)) return null;
     // Or balloons: a swing pops one.
     if (this.bopBalloons(b, fx, fz, reach)) return null;
+    // A Sky Bat overhead, out of reach of this: say what reaches it.
+    const bat = [...this.monsters.values()].some((e) => e.kind === 'skybat' && this.near(e.model.group.position.x, e.model.group.position.y, e.model.group.position.z, 16));
+    if (bat && now > (this.toldBat ?? 0)) {
+      this.toldBat = now + 20000;
+      this.emit('toast', { icon: '🦇', text: 'The Sky Bat is too high up to bop! Shoot it down with a 🎯 Pebble Slingshot or a 🌠 Star Cannon from the 🛒 shop.' });
+      return null;
+    }
     // A monster you can see but not reach: say how bopping works, now and then.
     const near = [...this.monsters.values()].some(({ model: { group: { position: m } } }) => Math.hypot(m.x - b.x, m.y - b.y, m.z - b.z) < 8);
     if (near && now > (this.toldReach ?? 0)) {
@@ -3062,6 +3084,115 @@ export class Game extends EventTarget {
       this.emit('toast', { icon: weapon?.icon ?? '👊', text: aimed ? 'Turn to face a monster a few steps away, then bop!' : 'Walk right up to a monster, then swing!' });
     }
     return null;
+  }
+
+  // Where an aimed weapon's cross-hairs are on the screen (-1..1 each way):
+  // over your head from behind you, in the middle through your own eyes.
+  aimNdc() {
+    return this.renderer.camDist <= 1.3 ? { x: 0, y: 0 } : { x: 0, y: AIM_NDC_Y };
+  }
+
+  // Whether an aimed weapon (shop.js aim) is in your hand now, ready to fire:
+  // on foot, on an island (not in a dream or a storybook).
+  aiming() {
+    return Boolean(this.me) && !this.riding && !this.aboard && !this.nod && !this.book && !this.watching && isAimed(wornWeapon(this.profile.data.gear));
+  }
+
+  // An aimed weapon (shop.js aim) fired: drawn back as the swing starts, and
+  // as it lets go, its shot flies off along the line through the cross-hairs
+  // (aimNdc), from the point on it nearest your hand, so it meets what they
+  // are on — if it gets there before that has moved on, and before it has
+  // dropped below it (stepShots). Friends see it fly (room.js fling).
+  fireAimed(weapon, now) {
+    this.attackAt = now + swingOf(weapon.key).secs * 1000;
+    const turn = this.renderer.ray(this.aimNdc().x, this.aimNdc().y).dir;
+    this.me.yaw = Math.atan2(turn.x, turn.z);
+    const avatar = this.players.get(this.pid)?.avatar;
+    const lands = avatar?.swing() ?? 0;
+    const swing = this.nextSwing();
+    this.send({ t: 'swing', n: swing.n });
+    this.sound.play('creak');
+    const world = this.world;
+    setTimeout(() => {
+      if (this.world !== world || !this.me) return;
+      const b = this.me.body;
+      const { origin: o, dir } = this.renderer.ray(this.aimNdc().x, this.aimNdc().y);
+      this.me.yaw = Math.atan2(dir.x, dir.z);
+      const hand = avatar?.muzzle() ?? { x: b.x + dir.x * 0.5, y: b.y + 1.3, z: b.z + dir.z * 0.5 };
+      const along = Math.max(0, (hand.x - o.x) * dir.x + (hand.y - o.y) * dir.y + (hand.z - o.z) * dir.z);
+      const start = { x: o.x + dir.x * along, y: o.y + dir.y * along, z: o.z + dir.z * along };
+      const shot = Object.assign(makeShot(start, dir, weapon.aim), { key: weapon.key, n: swing.n, crit: swing.crit, mine: true, world, off: { x: hand.x - start.x, y: hand.y - start.y, z: hand.z - start.z } });
+      shot.model = this.renderer.shots.add(weapon.key);
+      this.renderer.shots.place(shot.model, hand.x, hand.y, hand.z, 0);
+      (this.shots ??= []).push(shot);
+      this.send({ t: 'fling', f: [hand.x, hand.y, hand.z].map((n) => +n.toFixed(2)), v: [shot.vx, shot.vy, shot.vz].map((n) => +n.toFixed(2)) });
+      this.sound.play(weapon.key === 'starcannon' ? 'blink' : 'twang');
+    }, lands * 1000);
+    return null;
+  }
+
+  // A friend's shot fired (room.js fling), as their page fired it: flying
+  // from their hand, and stopping on whatever it meets here.
+  friendShot(msg) {
+    const aim = weaponOf(msg.w)?.aim;
+    const ok = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+    if (!aim || !ok(msg.f) || !ok(msg.v) || !this.near(msg.f[0], msg.f[1], msg.f[2], 60)) return;
+    const [x, y, z] = msg.f;
+    const shot = Object.assign(makeShot({ x, y, z }, { x: msg.v[0], y: msg.v[1], z: msg.v[2] }, aim), { key: msg.w, mine: false, world: this.world, off: { x: 0, y: 0, z: 0 } });
+    shot.model = this.renderer.shots.add(msg.w);
+    (this.shots ??= []).push(shot);
+    this.sound.play(msg.w === 'starcannon' ? 'blink' : 'twang', { near: 0.5 });
+  }
+
+  // Each frame, the shots of aimed weapons in flight (shared/aim.js): on, and
+  // drawn there (your own coming from your hand onto its line, SHOT_BLEND);
+  // and one that met something, gone with a burst. One of yours that hit a
+  // monster tells the island (room.js shot), and lands as any blow of yours.
+  stepShots(dt) {
+    if (!this.shots?.length) return;
+    const bodies = [];
+    for (const [id, entry] of this.monsters) {
+      if (moleUnder(entry.kind, entry.snaps.at(-1)?.state)) continue;
+      const m = entry.model.group.position;
+      const size = bodyOf(entry.kind);
+      bodies.push({ id, x: m.x, y: m.y, z: m.z, radius: size.radius, height: size.height, size });
+    }
+    const fx = this.renderer.effects;
+    for (const s of [...this.shots]) {
+      // (One fired on another island is gone with it.)
+      const met = s.world === this.world ? flyShot(s, dt, this.world, bodies) : { gone: true };
+      const k = Math.max(0, 1 - s.age / SHOT_BLEND);
+      this.renderer.shots.place(s.model, s.x + s.off.x * k, s.y + s.off.y * k, s.z + s.off.z * k, dt);
+      if (!met) continue;
+      this.shots.splice(this.shots.indexOf(s), 1);
+      this.renderer.shots.drop(s.model);
+      if (met.wall) {
+        fx.dust(met.x, met.y, met.z);
+        if (s.key === 'starcannon') fx.sparkles(met.x, met.y, met.z, 8, ['#ffe14d', '#ffffff']);
+      }
+      if (!met.hit) continue;
+      if (!s.mine) {
+        fx.sparkles(met.x, met.y, met.z, 8, [impactOf(s.key).color, '#ffffff']);
+        continue;
+      }
+      this.send({ t: 'shot', id: met.hit.id, n: s.n, x: +met.x.toFixed(2), y: +met.y.toFixed(2), z: +met.z.toFixed(2) });
+      this.strike([{ id: met.hit.id, size: met.hit.size }], s.key, [], s.crit);
+      this.wearOut();
+    }
+  }
+
+  // The cross-hairs of an aimed weapon in your hand (ui.js), where they are
+  // on the screen, or none; and the camera free to look up high while it is
+  // in hand (renderer.orbit), and back down to where it may look after.
+  updateAim() {
+    const aim = this.aiming() ? this.aimNdc() : null;
+    const key = aim ? `${aim.x},${aim.y}` : '';
+    if (key === this.aimShown) return;
+    this.aimShown = key;
+    const v = this.renderer.view;
+    if (!aim && this.renderer.aiming && !this.renderer.free) v.pitch = Math.max(v.pitch, -0.35);
+    this.renderer.aiming = Boolean(aim);
+    this.emit('crosshair', aim);
   }
 
   // Your Thunder Spear's stab: a bolt from its point to aim ({ x, y, z }, what it
@@ -9089,6 +9220,7 @@ export class Game extends EventTarget {
     this.seatPassengers(dt);
     this.updatePets(dt);
     this.updateMonsters(dt);
+    this.stepShots(dt);
     this.loot.update(dt);
     this.updateAdventure(dt);
     // The bop button held down (input.bop): a bare fist charges up a King
@@ -9118,6 +9250,7 @@ export class Game extends EventTarget {
     // Sitting or lying down, your eyes are lower than your hips are high.
     this.renderer.updateCamera(dt, this.seat ? { x: b.x, y: b.y - (this.me.anim === ANIM.sit ? 0.45 : 0.95), z: b.z } : this.pianoAt ? { x: b.x, y: b.y - BENCH_H, z: b.z } : b);
     this.selfVisible(this.renderer.camDist > 1.3);
+    this.updateAim();
     this.renderer.frame(dt, { time: env.time, weather: env.weather, tornado: foot, focus: { x: b.x, y: b.y, z: b.z }, ...this.seatMotion() });
     // The roar and crackle of a fire, louder the closer you are.
     // A campfire crackles softly, only close by.

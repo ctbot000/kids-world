@@ -629,7 +629,7 @@ export class Sound {
         } else if (kind === 'blaster') {
           this.tone(300 * r(), { decay: 0.1, gain: 0.3 * near, slide: 900, slideTime: 0.08 });
           this.noise(0.05, { type: 'lowpass', freq: 1600, gain: 0.25 * near });
-        } else if (kind === 'bow') {
+        } else if (kind === 'bow' || kind === 'slingshot') {
           this.tone(170 * r(), { decay: 0.1, gain: 0.34 * near, slide: 420, slideTime: 0.06 });
           this.noise(0.05, { type: 'lowpass', freq: 1400, gain: 0.25 * near });
         } else if (kind === 'thunderspear') {
@@ -642,7 +642,7 @@ export class Sound {
           this.noise(0.09, { type: 'bandpass', freq: 2600, sweep: 900, q: 1.2, gain: 0.5 * near });
           this.tone(150 * r(), { decay: 0.18, gain: 0.72 * near, slide: 52, slideTime: 0.16, attack: 0.002 });
           for (const [i, n] of [84, 88, 91].entries()) this.tone(NOTE(n) * r(), { at: 0.02 + i * 0.03, decay: 0.24, gain: 0.05 * near, type: 'triangle' });
-        } else if (kind === 'rainbowray') {
+        } else if (kind === 'rainbowray' || kind === 'starcannon') {
           // A bright zing, and a thump under it.
           this.tone(1500 * r(), { decay: 0.12, gain: 0.14 * near, type: 'triangle', slide: 500, slideTime: 0.1 });
           this.tone(150 * r(), { decay: 0.15, gain: 0.62 * near, slide: 58, slideTime: 0.13, attack: 0.002 });
