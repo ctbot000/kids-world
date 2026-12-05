@@ -770,7 +770,7 @@ function visitCard(code) {
     el.classList.toggle('home', Boolean(v.home));
     actions.hidden = Boolean(v.home);
     doing.replaceChildren(h('b', {}, 'Now: '), v.doing, v.thinking ? ' · thinking what to say' : '', v.planning ? ' · thinking what to build' : '');
-    builds.replaceChildren(...(v.home ? buildList(v) : []));
+    builds.replaceChildren(...buildList(v));
     talk.placeholder = `Say something to ${name}`;
     talk.setAttribute('aria-label', `Talk with ${name} on ${v.island}: what is said to it, it answers`);
     input.setAttribute('aria-label', `Something for ${name} to say on ${v.island}, as its own words`);
@@ -800,7 +800,8 @@ function visitCard(code) {
   return { el, update };
 }
 
-// What it is building on its own island, and what it built there lately.
+// What it is building on an island, block by block, and on its own island
+// what it built there lately.
 function buildList(v) {
   const p = v.project;
   const out = [];
@@ -809,13 +810,13 @@ function buildList(v) {
       h(
         'div',
         { class: 'project' },
-        `Building ${p.title}${p.name ? ` · “${p.name}”` : ''}`,
-        h('progress', { max: p.layers, value: p.layer, 'aria-label': `Layer ${p.layer} of ${p.layers}` }),
-        h('span', { class: 'muted' }, `${p.layer} / ${p.layers} layers`),
+        `Building ${p.title}${p.name ? ` · “${p.name}”` : ''}${p.for ? ` for ${p.for}` : ''}`,
+        h('progress', { max: p.blocks, value: p.done, 'aria-label': `Block ${p.done} of ${p.blocks}` }),
+        h('span', { class: 'muted' }, `${p.done} / ${p.blocks} blocks${p.part ? ` · ${p.part}` : ''}`),
       ),
     );
   }
-  if (v.builds.length) {
+  if (v.builds?.length) {
     const key = `friend-builds`;
     out.push(
       h(
@@ -908,6 +909,8 @@ function callCard(c) {
         [
           c.model ? `Model ${c.model}` : null,
           c.fellBack ? `the local model answered instead (${c.fellBack})` : null,
+          c.tools ? `tools: ${c.tools.join(', ')}` : null,
+          c.finish && c.finish !== 'stop' && c.finish !== 'tool_calls' ? `stopped: ${c.finish}${c.finish === 'length' ? ' (ran out of words)' : ''}` : null,
           c.options ? Object.entries(c.options).map(([k, v]) => `${k} ${v}`).join(', ') : null,
           waited ? `waited ${secs(waited)} for the questions before it` : null,
           o?.loadMs >= 100 ? `loading the model ${secs(o.loadMs)}` : null,
@@ -922,6 +925,7 @@ function callCard(c) {
       ),
       ...c.messages.map((m) => h('div', { class: `msg ${m.role}` }, h('b', {}, m.role), h('pre', {}, m.content))),
       c.state === 'failed' ? h('div', { class: 'msg error' }, h('b', {}, 'no answer'), h('pre', {}, c.error)) : null,
+      c.reasoning ? h('details', { class: 'fold' }, h('summary', {}, 'Its thinking'), h('pre', {}, c.reasoning)) : null,
       c.raw !== undefined ? h('div', { class: 'msg reply' }, h('b', {}, 'reply'), h('pre', {}, pretty(c.raw))) : c.answer !== undefined ? h('div', { class: 'msg reply' }, h('b', {}, 'answer'), h('pre', {}, JSON.stringify(c.answer, null, 2))) : null,
       c.schema ? h('details', { class: 'fold' }, h('summary', {}, 'Answer schema'), h('pre', {}, JSON.stringify(c.schema, null, 2))) : null,
     ),
@@ -1085,9 +1089,9 @@ function renderFriend(state) {
   friendForm.state = state;
   friendForm.fill(state);
   if (!friendView) {
-    friendView = { line: h('div', { class: 'friend-line' }), now: h('ul', { class: 'now', 'aria-label': 'What it is doing now' }), about: h('p', { class: 'muted' }), facts: h('div', { class: 'facts' }), usage: h('div', { class: 'usage-section' }), visits: h('div', { class: 'visits' }), history: h('div') };
+    friendView = { line: h('div', { class: 'friend-line' }), now: h('ul', { class: 'now', 'aria-label': 'What it is doing now' }), about: h('p', { class: 'muted' }), facts: h('div', { class: 'facts' }), usage: h('div', { class: 'usage-section' }), visits: h('div', { class: 'visits' }), history: h('div'), memory: h('div') };
     const f = friendView;
-    $('friend').replaceChildren(f.line, f.now, friendForm.form, f.about, f.facts, f.usage, f.visits, f.history, logView.el);
+    $('friend').replaceChildren(f.line, f.now, friendForm.form, f.about, f.facts, f.usage, f.visits, f.history, f.memory, logView.el);
   }
   const f = friendView;
   const s = state.settings;
@@ -1153,6 +1157,35 @@ function renderFriend(state) {
       ? [h('details', { class: 'fold', open: opened.has('friend-history') || null, ontoggle: (e) => (e.target.open ? opened.add('friend-history') : opened.delete('friend-history')) }, h('summary', {}, 'Activity log'), h('ol', { class: 'recent' }, ...state.history.slice(0, 30).map((e) => h('li', {}, h('time', {}, time.format(e.at)), ' ', e.text))))]
       : []),
   );
+  const memoryKey = JSON.stringify(state.memory ?? null);
+  if (f.memory.dataset.key !== memoryKey) {
+    f.memory.dataset.key = memoryKey;
+    f.memory.replaceChildren(...memoryView(state.memory));
+  }
+}
+
+// What it remembers (memory.js): each friend it knows by their login, with
+// what it remembers of them (fading ones paler) and the times they had, and
+// its own diary.
+function memoryView(memory) {
+  if (!memory || (!memory.friends.length && !memory.diary.length)) return [];
+  const fold = (key, summary, ...body) => h('details', { class: 'fold', open: opened.has(key) || null, ontoggle: (e) => (e.target.open ? opened.add(key) : opened.delete(key)) }, h('summary', {}, summary), ...body);
+  const fact = (m) => h('li', { style: `opacity: ${Math.max(0.45, Math.min(1, m.strength + 0.3)).toFixed(2)}`, title: `${Math.round(m.strength * 100)}% remembered` }, m.when ? h('time', {}, m.when) : null, m.when ? ' ' : '', m.text);
+  return [
+    fold(
+      'friend-memory',
+      `Memories (${plural(memory.friends.length, 'friend', 'friends')})`,
+      ...memory.friends.map((f) =>
+        fold(
+          `friend-memory-${f.username}`,
+          `${f.name}${f.name !== f.username ? ` (${f.username})` : ''} · met ${ago(f.met)} · ${plural(f.meetings, 'time', 'times')} · last ${ago(f.seen)}`,
+          f.facts.length ? h('ul', { class: 'recent' }, ...f.facts.map((m) => fact({ ...m, when: '' }))) : h('p', { class: 'muted' }, 'Nothing remembered about them yet.'),
+          f.times.length ? h('ol', { class: 'recent' }, ...f.times.map(fact)) : null,
+        ),
+      ),
+      memory.diary.length ? fold('friend-diary', `Its diary (${memory.diary.length})`, h('ol', { class: 'recent' }, ...memory.diary.map((d) => h('li', {}, h('time', {}, d.when), ' ', d.text)))) : null,
+    ),
+  ];
 }
 
 async function refreshFriend() {

@@ -8,10 +8,13 @@
 // its front, which is where a door or a gate is.
 //
 // findSite() looks for flat open ground for one, near where everyone comes
-// in, with its front that way; layersAt() puts it there, foundation first.
+// in (or near a friend), with its front that way; planAt() puts it there,
+// the ground cleared first, then block by block (as the AI friend builds
+// anything: design.js).
 import * as B from '../public/js/shared/blocks.js';
 import { Rng } from '../public/js/shared/rng.js';
 import { FACING, placeTemplate } from '../public/js/shared/stamps.js';
+import { buildOrder } from './design.js';
 
 export const COLORS = B.BRICK_COLORS.map(([key]) => key);
 const brick = (key) => B.TOY_BRICKS[Math.max(0, COLORS.indexOf(key))];
@@ -396,22 +399,24 @@ function groundOf(world, x, z) {
 }
 
 // Open ground for something reaching r from its middle, near where everyone
-// comes in but not in the way: natural ground in every column (trees and
-// flowers clear away; never water or anything built), no more than a step
-// or two up or down. Returns { x, z, r, base, facing } with its front
-// towards that spot, or null when there is no room left.
-export function findSite(world, r, { avoid = [], random = Math.random } = {}) {
+// comes in (or near, a friend's x and z, a few steps from them) but not in
+// the way: natural ground in every column (trees and flowers clear away;
+// never water or anything built), no more than a step or two up or down, and
+// no further than far from near. Returns { x, z, r, base, facing } with its
+// front towards that spot, or null when there is no room.
+export function findSite(world, r, { avoid = [], random = Math.random, near = null, far = Infinity } = {}) {
   const { W, D } = world;
   const ground = new Int16Array(W * D);
   for (let x = 0; x < W; x++) for (let z = 0; z < D; z++) ground[x * D + z] = groundOf(world, x, z);
-  const sp = world.spawn;
+  const sp = near ?? world.spawn;
+  const gap = near ? r + 3 : r + 8;
   const m = r + 1;
   const spots = [];
   for (let x = m; x < W - m; x += SITE_STEP) {
     for (let z = m; z < D - m; z += SITE_STEP) {
       const d = Math.hypot(x - sp.x, z - sp.z);
-      if (d < r + 8 || avoid.some((a) => Math.hypot(x - a.x, z - a.z) < r + a.r + 3)) continue;
-      spots.push({ x, z, d: d + random() * 8 });
+      if (d < gap || d > far + r || avoid.some((a) => Math.hypot(x - a.x, z - a.z) < r + a.r + 3)) continue;
+      spots.push({ x, z, d: d + random() * (near ? 3 : 8) });
     }
   }
   spots.sort((a, b) => a.d - b.d);
@@ -438,30 +443,34 @@ export function findSite(world, r, { avoid = [], random = Math.random } = {}) {
   return null;
 }
 
-// A build at a site, as the layers to put down one after another, each a
-// flat list x, y, z, block as edits are. The first clears the trees and
-// flowers off the site and fills the ground up level under it, with
-// whatever that ground is.
-export function layersAt(world, cells, site) {
-  const placed = placeTemplate(cells, site.x, site.base, site.z, site.facing);
-  const first = [];
+// A build at a site, as a person puts it down: { clear, blocks }, what to
+// clear and fill first (a flat list x, y, z, block, as edits are: the trees
+// and flowers off the site, the ground filled up level under it), then each
+// block, one by one in the order of cells ([dx, dy, dz, block, part], as
+// design.js lists them): [{ x, y, z, id, part }].
+export function planAt(world, cells, site) {
+  const placed = placeTemplate(cells.map(([x, y, z, id]) => [x, y, z, id]), site.x, site.base, site.z, site.facing);
+  const clear = [];
   const m = site.r + 1;
+  const up = Math.max(CLEAR_UP, ...cells.map((c) => c[1] + 2));
   for (let x = site.x - m; x <= site.x + m; x++) {
     for (let z = site.z - m; z <= site.z + m; z++) {
       const g = groundOf(world, x, z);
       if (g < 0) continue;
-      for (let y = g + 1; y < site.base + CLEAR_UP; y++) if (clears(world.get(x, y, z))) first.push(x, y, z, B.AIR);
+      for (let y = g + 1; y < site.base + up; y++) if (world.inBounds(x, y, z) && clears(world.get(x, y, z))) clear.push(x, y, z, B.AIR);
       const id = world.get(x, g, z);
-      for (let y = g + 1; y < site.base; y++) first.push(x, y, z, id);
+      for (let y = g + 1; y < site.base; y++) clear.push(x, y, z, id);
     }
   }
-  const rows = new Map();
-  for (const [x, y, z, id] of placed) {
-    if (!world.inBounds(x, y, z)) continue;
-    if (!rows.has(y)) rows.set(y, []);
-    rows.get(y).push(x, y, z, id);
-  }
-  const layers = [...rows.keys()].sort((a, b) => a - b).map((y) => rows.get(y));
-  // Clearing and filling first, then the bottom layer over what was cleared.
-  return first.length ? [first, ...layers] : layers;
+  const blocks = [];
+  placed.forEach(([x, y, z, id], i) => {
+    if (world.inBounds(x, y, z)) blocks.push({ x, y, z, id, part: cells[i][4] ?? 0 });
+  });
+  return { clear, blocks };
+}
+
+// A ready-made build as design.js's cells, in the order to build it:
+// [dx, dy, dz, block, part], all one part.
+export function projectPlan(key, color, big, seed) {
+  return buildOrder(projectCells(key, color, big, seed).map(([x, y, z, id]) => [x, y, z, id, 0]));
 }

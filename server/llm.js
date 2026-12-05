@@ -16,6 +16,10 @@ export const DEFAULT_URL = 'http://127.0.0.1:11434';
 export const DEFAULT_MODEL = 'gemma3:4b';
 export const ZAI_URLS = ['https://api.z.ai/api/paas/v4', 'https://api.z.ai/api/coding/paas/v4'];
 export const DEFAULT_ZAI_MODEL = 'glm-5.3-flash';
+// The AI friend thinks with Z.ai's best model too (buddy.js): GLM-5.4 calls
+// its tools natively (what it says and does), designs what it builds, and
+// sees pictures (what a friend shows it).
+export const DEFAULT_FRIEND_MODEL = 'glm-5.4';
 // CTB's workers do real work, so they think with Z.ai's best model unless
 // the admin page picks another (KIDS_WORLD_CTB_MODEL until then). GLM-5.4
 // (2026-11-23) sees pictures too, so they look at the game they change.
@@ -239,7 +243,9 @@ export class Zai {
   // schema describes. Throws when there is none in time. trace, when given,
   // is filled in for the admin page's model log, like Ollama's. opts: longer
   // answers and more time for them (maxTokens, timeoutMs), and temperature,
-  // for CTB's workers (ctb.js), who write code rather than one short line.
+  // for CTB's workers (ctb.js), who write code rather than one short line;
+  // and effort, how hard a model that thinks thinks first (reasoning_effort),
+  // as the AI friend asks for its quick answers.
   async chat(messages, schema, trace = null, opts = {}) {
     if (!this.key) throw new Error('Z.ai has no API key (ZAI_API_KEY)');
     const url = await this.pick();
@@ -254,7 +260,7 @@ export class Zai {
     const res = await this.fetch(`${url}/chat/completions`, {
       method: 'POST',
       headers: this.headers(),
-      body: JSON.stringify({ model: this.model, messages: said, stream: false, temperature: options.temperature, max_tokens: options.max_tokens, response_format: { type: 'json_object' } }),
+      body: JSON.stringify({ model: this.model, messages: said, stream: false, temperature: options.temperature, max_tokens: options.max_tokens, response_format: { type: 'json_object' }, ...(opts.effort ? { reasoning_effort: opts.effort } : {}) }),
       signal: AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS),
     });
     if (!res.ok) throw await this.trouble(res);
@@ -455,6 +461,33 @@ export class Fallback {
   // What the admin page shows of the two.
   states() {
     return [this.primary, this.local].map((llm) => ({ name: llm.name, url: llm.url, model: llm.model, problem: this.problems[llm.name] ?? '' }));
+  }
+
+  // Whether the first one takes pictures (the local one never does).
+  sees() {
+    return Boolean(this.primary.sees?.());
+  }
+
+  // The first one's next move as tool calls (Zai.act), or, when it cannot
+  // answer, the local one's answer to the same messages as a JSON object
+  // (opts.schema), made into calls by opts.calls(answer): a small local model
+  // calls no tools reliably. Without a schema, a failure is thrown.
+  async act(messages, tools, trace = null, opts = {}) {
+    const { schema, calls, ...rest } = opts;
+    let error;
+    try {
+      if (!this.primary.act) throw new Error(`${this.primary.name} calls no tools`);
+      const answer = await this.primary.act(messages, tools, trace, rest);
+      this.using = this.primary;
+      return answer;
+    } catch (e) {
+      error = e;
+    }
+    if (!schema || !calls) throw error;
+    if (trace) trace.fellBack = error.message;
+    const answer = await this.local.chat(messages, schema, trace, rest);
+    this.using = this.local;
+    return { content: '', reasoning: '', calls: calls(answer) };
   }
 
   // The first one's answer, or the local one's when it cannot (no key, no

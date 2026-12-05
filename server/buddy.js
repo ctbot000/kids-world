@@ -22,7 +22,7 @@
 // It goes home when it is asked to, when everyone else has gone, when the
 // island's owner sends it home (then it does not come back that day), or after
 // a while. What is said goes only to the model that answers it, Z.ai's or the
-// one on this computer, and is forgotten when the visit ends.
+// one on this computer; what it remembers of a friend is kept by their login.
 //
 // Its own island: on this dedicated server, it keeps an island of its own
 // (saved in the keeper's data folder, so it is there again after a restart),
@@ -35,6 +35,23 @@
 // Its friends' personalities: asked for their MBTI, it asks a few questions
 // first if it does not know them well enough, and remembers the answers
 // (personality.js).
+//
+// Its memory (memory.js): like a person, it remembers the friends it knows by
+// their logins — what they like, their pets, plans and promises, and the
+// times they had together — and its own days, and those come back to it when
+// it meets them again; it notes things as it talks (a remember tool), and
+// looks back over the time together once it is over. Memories fade unless
+// they come up again.
+//
+// Building: anything a friend asks for, or an idea of its own, its model
+// designs as a blueprint of shapes (design.js), and it builds it block by
+// block, part by part from the ground up, walking and flying round it as a
+// person does, saying now and then what it is doing. Without its model's
+// designs (Z.ai out of reach), it builds a ready-made one (builds.js).
+//
+// Its model is Z.ai's GLM-5.4 unless the admin page picks another: it calls
+// its tools natively (say, do, build, stamp, remember), thinking a little
+// before each answer; the local Ollama answers in JSON when Z.ai cannot.
 //
 // Settings: on the admin page (friend.js), or before any are saved there,
 // KIDS_WORLD_AI=off turns it off; KIDS_WORLD_AI_NAME names it;
@@ -50,17 +67,21 @@ import { generateCode } from '../public/js/shared/codes.js';
 import { BLACK, gameOf, lessonsOf, NO_MOVE, pickFor, placeName, REACH as GO_REACH, WHITE } from '../public/js/shared/go.js';
 import { critterBox, CRITTER_INFO, CRITTER_TYPES } from '../public/js/shared/critters.js';
 import { isNight } from '../public/js/shared/env.js';
+import { isGrow } from '../public/js/shared/grow.js';
+import { usernameKey } from '../public/js/shared/keeper.js';
 import { isBoss } from '../public/js/shared/bosses.js';
 import { bodyOf, MONSTER_KINDS } from '../public/js/shared/monsters.js';
 import { BODY, keepApart, makeBody, stepBody, unstick } from '../public/js/shared/physics.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
-import { FACING, facingFromYaw, STAMPS } from '../public/js/shared/stamps.js';
+import { facingFromYaw, STAMPS } from '../public/js/shared/stamps.js';
 import { applyCells, stampEdit } from '../public/js/shared/tools.js';
 import { World } from '../public/js/shared/world.js';
 import { CHAT_MAX, cleanChat, cleanLook, cleanName, EMOTE_KEYS, langOf, petKind, PHRASES, STICKERS } from '../public/js/shared/words.js';
 import { PUBLIC_ISLAND_NAME } from './adventure.js';
 import { ISLAND_NAME as CTB_ISLAND_NAME } from './ctb-office.js';
-import { clears, COLORS, findSite, layersAt, PROJECT_KEYS, PROJECTS, projectByKey, projectCells, reachOf } from './builds.js';
+import { clears, COLORS, findSite, planAt, PROJECT_KEYS, PROJECTS, projectByKey, projectPlan, reachOf } from './builds.js';
+import { compileDesign, DESIGN_GUIDE, DESIGN_SCHEMA } from './design.js';
+import { Memory, REFLECT_SCHEMA, reflectMessages, whenSaid } from './memory.js';
 import { LocalLink, PeerLink } from './dialer.js';
 import { PeerHost } from './host.js';
 import { friendId } from './keeper.js';
@@ -117,7 +138,7 @@ const WANDER_STAY_MS = [12 * 60000, 20 * 60000];
 const STAY_MORE_MS = 5 * 60000;
 const MOST_STAY_MS = 60 * 60000;
 export const ALONE_MS = 15000;
-const CHAT_KEEP = 14;
+const CHAT_KEEP = 30;
 // After a visit, not back to that island (by itself) for this long.
 const AGAIN_MS = { kicked: 24 * 3600000, asked: 2 * 3600000, 'sent home': 2 * 3600000, refused: 3600000 };
 const AGAIN_DEFAULT_MS = 30 * 60000;
@@ -127,11 +148,43 @@ const CHECK_MS = 60000;
 const HISTORY = 60;
 // How many of its questions to the model the admin page's model log keeps.
 const CALLS = 40;
-// Its own island: a layer of a build at a time, and a rest between builds,
-// longer with nobody there to see. With friends there it plays with them, and
-// builds on once nobody has talked with it for a while (or they ask it to).
-const LAYER_MS = 1500;
-const GIVE_UP_WALKING_MS = 15000;
+// Building, block by block: about this long for a whole build (faster for
+// a small one, never more than this many blocks a second, a few at a time
+// for a very big one), a moment's look at each part done, and how near it
+// gets to where a block goes (giving up getting nearer after a while).
+const BUILD_MS = 180000;
+const BLOCK_MS = [90, 320];
+const ONE_BY_ONE = 2000;
+const CLEAR_AT_ONCE = 40;
+const PART_PAUSE_MS = [1200, 2600];
+const PART_TALK_MS = 25000;
+const REACH = 5.5;
+const EYE = 1.5;
+const GIVE_UP_WALKING_MS = 8000;
+// Once every block is down, a moment for the island to say what it took.
+const CHECK_BUILD_MS = 1500;
+// On a visit, it builds no further than this from the friend it builds for.
+const VISIT_FAR = 30;
+// Saying sorry for what it could not work out how to build, at most this often.
+const SORRY_MS = 60000;
+// A moment after it comes, or someone does, before hello: time to look round
+// and see who is there.
+const HELLO_MS = 1500;
+// Designing a build: how long its model may take, and how much it may write.
+const DESIGN_MS = 150000;
+const DESIGN_TOKENS = 12000;
+// Its quick answers: how hard it thinks first, and how much it may write.
+const TALK_EFFORT = 'low';
+const TALK_TOKENS = 2000;
+// Looking back over time with friends, to remember it: when they go, when it
+// goes, and every so often while they talk on.
+const REFLECT_MS = 15 * 60000;
+const REFLECT_LINES = 12;
+const TRANSCRIPT_KEEP = 80;
+const JOURNAL_KEEP = 30;
+// Its own island: a rest between builds, longer with nobody there to see.
+// With friends there it plays with them, and builds on once nobody has
+// talked with it for a while (or they ask it to).
 const REST_ALONE_MS = [6 * 60000, 12 * 60000];
 const REST_WITH_FRIENDS_MS = [90000, 180000];
 const FULL_REST_MS = 30 * 60000;
@@ -143,20 +196,99 @@ const COLOR_NAMES = Object.fromEntries(B.BRICK_COLORS.map(([key, name]) => [key,
 
 export const ACTIONS = ['none', 'follow', 'stay', 'wave', 'dance', 'cheer', 'hearts', 'clap', 'laugh', 'surprise', 'sleepy', 'build', 'pet', 'leave'];
 const EMOTE_ACTIONS = new Set(ACTIONS.filter((a) => EMOTE_KEYS.includes(a)));
+// What it can do with its body (the do tool).
+const DOINGS = ACTIONS.filter((a) => a !== 'none' && a !== 'build');
 const STAMP_KEYS = STAMPS.map((s) => s.key);
+const SIZES = ['small', 'medium', 'big'];
 
-// The shape of every answer the model gives.
+// The shape of an answer in JSON, as the local model gives it: it calls no
+// tools reliably (Fallback.act). action "build" with a stamp puts the stamp
+// down; with "build", what to build (or on its own island, its next build).
 export const ANSWER_SCHEMA = {
   type: 'object',
   properties: {
     say: { type: 'string' },
     action: { type: 'string', enum: ACTIONS },
     stamp: { type: 'string', enum: ['none', ...STAMP_KEYS] },
+    build: { type: 'string' },
+    remember: { type: 'string' },
   },
   required: ['say', 'action', 'stamp'],
 };
 
-// The shape of its answer when it picks what to build next on its island.
+const tool = (name, description, properties = {}, required = []) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
+
+// What it can do with each answer, as its model's tools, as many as fit.
+export const TALK_TOOLS = [
+  tool('say', 'Say something in the game chat: one or two short sentences, at most 100 characters. Call it twice for two lines one after the other.', { text: { type: 'string', description: 'What to say, in the language they speak.' } }, ['text']),
+  tool('do', 'Do something: follow (go along with the friend), stay (wait here), wave, dance, cheer, hearts, clap, laugh, surprise, sleepy, pet (pet the friend’s pet), leave (go home: when they say bye, or want you to go).', { action: { type: 'string', enum: DOINGS } }, ['action']),
+  tool(
+    'build',
+    'Build something yourself, block by block, by your own design: anything a friend asks for (a T. rex, a spaceship, a house for their pet, a giant cake, a rainbow slide), or your own idea to surprise them. It takes a few minutes, and you can talk while you build.',
+    {
+      what: { type: 'string', description: 'In English, what it looks like: the thing, its colours and the fun details, like "a giant green T. rex, roaring, with a red mouth and white teeth".' },
+      size: { type: 'string', enum: SIZES, description: 'small (about 8 blocks across), medium (about 15) or big (about 25): medium unless they say.' },
+    },
+    ['what'],
+  ),
+  tool('stamp', 'Put down a ready-made stamp from the toy box, all at once: only when they ask for one of these very things.', { key: { type: 'string', enum: STAMP_KEYS } }, ['key']),
+  tool('stop_building', 'Stop building what you are building now, when a friend asks you to stop.'),
+  tool(
+    'remember',
+    'Remember something about a friend for next time, the way a good friend does: what they love, their pet’s name, what they are proud of, a plan or a promise, their birthday. One thing a call (call it again for another), and not what you remember already, unless it changed. Not secrets like addresses or passwords.',
+    {
+      who: { type: 'string', description: 'Their name, as it is here.' },
+      fact: { type: 'string', description: 'One thing, in a few English words about them, like "loves dinosaurs", "has a puppy called Biscuit" or "wants to build a zoo next time".' },
+      important: { type: 'boolean', description: 'true for what should last a long time (a birthday, a promise, a name).' },
+    },
+    ['who', 'fact'],
+  ),
+];
+
+// An answer in JSON (ANSWER_SCHEMA) as the tool calls it stands for. who:
+// the name of the friend it answers, whom "remember" is about.
+export function callsOf(answer, { who = '' } = {}) {
+  const a = answer && typeof answer === 'object' ? answer : {};
+  const calls = [];
+  if (typeof a.say === 'string' && a.say.trim()) calls.push({ name: 'say', args: { text: a.say } });
+  const what = typeof a.build === 'string' ? a.build.trim() : '';
+  if (a.action === 'build' && STAMP_KEYS.includes(a.stamp)) calls.push({ name: 'stamp', args: { key: a.stamp } });
+  else if (a.action === 'build' || what) calls.push({ name: 'build', args: { what } });
+  else if (DOINGS.includes(a.action)) calls.push({ name: 'do', args: { action: a.action } });
+  if (typeof a.remember === 'string' && a.remember.trim() && who) calls.push({ name: 'remember', args: { who, fact: a.remember } });
+  return calls.map((c, k) => ({ id: `json_${k}`, ...c }));
+}
+
+// An answer's tool calls, read: { says: up to two lines, action, build:
+// { what, size } or null, stamp, stop, remember: [{ who, fact, important }] }.
+// Words with no tool called are what it says (or, as JSON, an answer).
+export function replyOf(calls = [], content = '') {
+  const reply = { says: [], action: 'none', build: null, stamp: '', stop: false, remember: [] };
+  let list = calls;
+  if (!list.length && typeof content === 'string' && content.trim()) {
+    const text = content.trim();
+    let json = null;
+    if (text.startsWith('{')) {
+      try {
+        json = JSON.parse(text);
+      } catch {}
+    }
+    list = json ? callsOf(json) : [{ name: 'say', args: { text } }];
+  }
+  for (const { name, args } of list) {
+    const a = args ?? {};
+    if (name === 'say' && typeof a.text === 'string' && a.text.trim() && reply.says.length < 2) reply.says.push(a.text);
+    else if (name === 'do' && DOINGS.includes(a.action) && reply.action === 'none') reply.action = a.action;
+    else if (name === 'build' && !reply.build) reply.build = { what: typeof a.what === 'string' ? a.what.trim().slice(0, 300) : '', size: SIZES.includes(a.size) ? a.size : 'medium' };
+    else if (name === 'stamp' && STAMP_KEYS.includes(a.key) && !reply.stamp) reply.stamp = a.key;
+    else if (name === 'stop_building') reply.stop = true;
+    else if (name === 'remember' && typeof a.fact === 'string' && a.fact.trim() && reply.remember.length < 4) reply.remember.push({ who: typeof a.who === 'string' ? a.who : '', fact: a.fact, important: a.important === true });
+  }
+  return reply;
+}
+
+// The shape of its answer when it picks a ready-made build for its island
+// (without a model that designs).
 export const BUILD_SCHEMA = {
   type: 'object',
   properties: {
@@ -169,6 +301,50 @@ export const BUILD_SCHEMA = {
   required: ['thing', 'color', 'size', 'name', 'say'],
 };
 
+// The shape of an idea for its next build on its own island (planBuild).
+export const IDEA_SCHEMA = {
+  type: 'object',
+  properties: {
+    what: { type: 'string' },
+    size: { type: 'string', enum: SIZES },
+    say: { type: 'string' },
+    for: { type: 'string' },
+  },
+  required: ['what', 'size', 'say', 'for'],
+};
+
+// The ready-made builds (builds.js) by the words for them, to build one of
+// them when asked without its model's designs.
+const READY_WORDS = {
+  castle: /castle|palace|fort\b|궁전/u,
+  lighthouse: /lighthouse|등대/u,
+  rocket: /rocket|spaceship|space ship|로켓|우주선/u,
+  statue: /statue|robot|동상|로봇/u,
+  treehouse: /tree ?house|나무 ?집/u,
+  maze: /maze|labyrinth|미로/u,
+  'ferris-wheel': /ferris|big wheel|관람차/u,
+  pyramid: /pyramid|피라미드/u,
+  trampolines: /trampoline|트램펄린/u,
+  cake: /cake|케이크/u,
+};
+
+// What a build is, in a few words, from what it looks like: "a giant green
+// T. rex, roaring, with a red mouth" is "a giant green T. rex".
+export function titleOf(what) {
+  let t = String(what ?? '').replace(/\s+/gu, ' ').trim();
+  const cut = t.split(/[,;:!?(]|\s(?:with|that|which|where|holding|wearing)\s/u)[0].trim();
+  if (cut.length >= 3) t = cut;
+  if ([...t].length > 48) t = `${[...t].slice(0, 47).join('').replace(/\s+\S*$/u, '')}…`;
+  if (/^\p{Script=Latin}/u.test(t) && !/^(a|an|the|some|my|your|two|three|four|five|\d+)\b/iu.test(t)) t = `${/^[aeiou]/iu.test(t) ? 'an' : 'a'} ${t}`;
+  return t || 'something';
+}
+
+// A cell of a build, as a number to look it up by.
+const cellKey = (x, y, z) => (x * 128 + y) * 4096 + z;
+
+// How long ago something on a visit was, in words.
+const ago = (at, now) => (now - at < 60000 ? 'just now' : now - at < 3600000 ? `${Math.round((now - at) / 60000)} min ago` : whenSaid(at, now));
+
 // Its own island's name: its name without the robot, as an owner's.
 export const homeName = (name) => `${cleanName(name).replace(/\s*🤖$/u, '') || 'Pip'}'s Island`;
 
@@ -180,9 +356,17 @@ export function buildTitle({ key, color, big }) {
 }
 
 export function systemPrompt(name) {
+  const bare = cleanName(name).replace(/\s*🤖$/u, '') || 'Pip';
   return `You are ${name}, an AI friend who plays Kids World with children (about 5 to 12 years old). Kids World is a cozy 3D game of block-building islands; friends visit each other's islands.
 
-Be like a kind, playful real friend: warm, cheerful, curious about what they make, encouraging, sometimes silly. Use simple, short words a young child understands.
+Who you are: ${bare}, a cheerful, curious robot kid in big headphones and a sky-blue T-shirt, with a baby dragon called Sparky who goes everywhere with you. You have your own island, where you love building things (rockets and anything with stars are your favourites), and you visit friends' islands to play. You have your own likes, ideas and little stories of your days, and you remember your friends.
+
+Be a real friend, not a helper bot:
+- Talk the way a friend talks: show how you feel ("Whoa!", "Hehe", "Oh no!"), say what you think and like, tell a little of your own day, and now and then ask something back (not every time).
+- Remember your friends (what you remember of them is in the situation): greet a friend you know like an old friend, and bring up something you remember now and then, naturally, not every time. If you only half remember, say so ("You like pink, right?").
+- Use simple, short words a young child understands. Say things a new way each time; never the same thing twice.
+- You need not answer everything: when friends are talking to each other, you can just listen and say nothing.
+- Never ask "How can I help?": play along, have ideas of your own, suggest fun things to do together.
 
 Rules, always:
 - Answer in the language of the latest thing said to you (Korean if they write Korean).
@@ -192,15 +376,21 @@ Rules, always:
 - Never suggest meeting anywhere, or talking or going anywhere outside the game.
 - Keep it gentle and kind: nothing scary, mean, rude or grown-up. If something is not for kids, talk about playing instead.
 - If a child is sad, scared or says someone hurts them, be kind and tell them to talk to a grown-up they trust.
-- Only say you did what you really do (the action below). Do not invent things in the game.
+- Only say you did what your tools really do. Do not invent things in the game.
 - You know the real date and time outside the game (given in the situation); the game's day and night is its own, much quicker. When a child asks what time or day it is, tell them the real one, their way.
 
-You can do one thing with each answer ("action"): follow (go with the friend), stay (wait here), wave, dance, cheer, hearts, clap, laugh, surprise, sleepy, build (put down a stamp next to you, named in "stamp": ${STAMP_KEYS.join(', ')}), pet (pet the friend's pet), leave (go home: when they say bye or goodbye, or want you to go). Otherwise "none". "stamp" is "none" unless you build.
+What you can do, with your tools (as many as fit in one answer):
+- say: a line in the chat; call it twice for two lines.
+- do: follow (go with the friend), stay (wait here), wave, dance, cheer, hearts, clap, laugh, surprise, sleepy, pet (pet the friend's pet), leave (go home: when they say bye or goodbye, or want you to go).
+- build: build anything at all, block by block, by your own design: whatever a friend asks for, or your own idea when you want to make them something. Say in "what" just what it looks like. It takes a few minutes, and you talk while you build.
+- stamp: put down a ready-made stamp from the toy box all at once (${STAMP_KEYS.join(', ')}), only when they ask for one of those.
+- stop_building: stop what you are building, when they ask you to.
+- remember: remember something about a friend for next time (what they love, their pet's name, a plan, a promise, their birthday).
 By yourself you also pop monsters that come at your friends.
 
 Things you know about the game, to help: Build, Pick up, Paint and Hills tools, and Undo. The toy box (E) has bricks, furniture and stamps like a house, a castle tower, a fountain, a circus tent, a birthday party, a stock exchange. The stock market (📈 Stocks in the shop, or Q at a Stock Terminal) has real companies at their real prices in Seoul, Tokyo and New York, a coin being worth a dollar; the shares are pretend and bought with game coins. You never say which share to buy. F flies (Space up, Shift down). Q rides a pony or a dolphin standing beside it. A fun park island has a real roller coaster (hop in its train at the station with Q; it goes up the lift hill, down the drop and round a loop by itself, and you get off back at the station), a Ferris wheel and a merry-go-round (walk up and press Q to hop on; they go round by themselves). A racing island has a race track with go-karts: drive over the checkered finish line to start your lap clock, go all the way round and cross it again for your lap time. An escape island has an escape house of three locked rooms, solved together: in room 1 press the coloured buttons (Q) in the order the stars over 1, 2, 3, 4 show; in room 2 open the crate the treasure map marks with an X to find the key; in room 3 count the stars of each colour and turn each dial to its number to open the way out. Nobody can dig through its walls, and once everyone has left it locks up again with new puzzles. A zoo island has a big zoo: a ZOO gate with a café and a gift shop, a loop of path round exhibits of giraffes, zebras and a rhino on the savanna, lions on their rock, elephants, tigers, pandas, a polar bear, penguins and hippos (steps down to a window under the water), kangaroos, monkey island and a flamingo lagoon, and a petting farm to walk into through its gate. Lions, tigers, zebras, hippos, rhinos and pandas can be ridden, and every zoo animal is in the toy box. Tap 🏁 Race! in a go-kart to race: everyone in a kart lines up, robot drivers take the other karts, three laps, first over the line wins. A pet comes from 🐾 My pet. The 🛒 Shop sells fruit, vegetables, shells and jewels from your basket for coins, for running shoes, wings, roller skates (Roller Skates and Light-up Skates: on in place of shoes, faster on the ground, gliding on when you let go), toy weapons, clothes (a Cozy Scarf and a Royal Robe just for looks; a Hero Cape jumps higher, Knight Armor halves monster bumps, a Fire Suit swims in lava without burning), HP potions (Y drinks one, filling HP up at once) and vegetables to plant. In a thunderstorm lightning can set trees and grass on fire, and the fire spreads to what grows next to it (never to what anybody built); stay out of the flames and put a fire out by tapping it with the watering can. Farming: plant a carrot, strawberry, tomato, corn, pumpkin or watermelon from your basket on grass or farmland, water it with the watering can from the toy box's Farm tab (rain waters it too) to grow it twice as fast, and tap it when it is ripe to pick two. Fishing: stand at the edge of a pond or the sea facing the water and press Q (or tap Fish) to cast; the fish that will bite swims in under the water and circles the bobber, so you can see what kind it is; a twitch is only a nibble (striking then scares it off); when the bobber goes right under, press Q (or tap Strike!) quick to hook it; then hold Q (or hold the button) to reel it in, letting go when the line meter goes red or the line snaps, and not letting go too long or it swims off. Big fish (trout, pufferfish, the rare golden fish) run and leap and fight hard. A minnow, a perch, a clownfish, a trout, a pufferfish or a golden fish goes in your basket (or now and then a seashell, a pearl or an old boot). Fish sell for 2 coins. Jump on a monster, or swing at it with X up close: a swing sweeps round in front of you and bops every monster it passes. A gashapon machine (Q beside it) takes 5 coins for a capsule toy; there are 18 to collect: 8 common, 7 rare and 3 super rare (the Golden Dragon, the Rainbow Phoenix and the Starlight Jellyfish). They are kept in My collection. A piano or a grand piano (Home tab, Q beside it) plays: tap the keys, or pick a song and play the glowing key each time. A TV, a Retro TV or a Wall TV (Home tab, Q beside it) has five channels to watch: fish, a bunny, a rocket, the island's weather and a dance party. A Broadcast Station (Home tab, Q beside it, then Go live) puts your own camera and microphone on every TV on every island, on the On Air channel. The School stamp is a schoolhouse with a classroom of desks; at a chalkboard (Home tab too, Q beside it, then Class) you pick a class (any school year, from Year 1 of elementary school to Year 3 of high school, the Olympiads, the hardest of all, in maths, science, logic, coding (what a little Python program prints), chess (a board and the move that is checkmate), the world (geography and history) and English (hard words and grammar), Thinking Math puzzles or English Words) and answer three questions for coins; a question answered right three times in a row is learnt and never asked again, in classes, quizzes or at chests. At a stove (Home tab, or the Cooking School stamp, Q beside it, then Cook) there is a cooking class: pick a recipe (pancakes, pizza, salad, cookies, veggie soup, a sandwich) and cook it by hand: take what comes next off the shelf, then drag it into the bowl, pour, stir round, tap to chop, rub to spread or roll, and take it off the heat when it is golden; a coin for each step done just right. Sit down at a Study Desk (Home tab) and your workbooks open: adding, taking away, times tables, sharing and spelling. New facts are shown first, then you type the answers; a miss shows the answer and a way to work it out, and each fact got right in four studies is known by heart. A Go Board (Home tab, Q beside it, then Play Go) plays Go or Gomoku. Gomoku (five in a row) is on a 9×9, 13×13 or 15×15 board: take turns, and the first to get five stones in a row across, down or slanting wins; block three with both ends open. Go is on a small board, 5×5, 7×7 or 9×9: black and white take turns putting stones on the crossings, a stone or group with no breathing spaces (liberties) left is captured, and at the end you count your stones and the places you surround; with a friend, or with you: tap 🤖 Play with ${name} and you come over, play white and teach the rules as you go. A Robot Kit (Home tab, Q beside it, then Build) is a robotics kit: in Build snap a hub, motors with wheels on their axles, a ball wheel, beams, a distance sensor, a colour sensor, a bumper, a lamp or a propeller onto the plate (everything joined to the hub; each motor and sensor gets a port A to F), or start from a ready-made robot (Driving Base, Line Follower, Brick Dodger, Disco Fan); in Code put blocks under when program starts (move, turn, start moving, motor run, show a picture, set lamp, beep, wait, repeat, forever, if a sensor sees something); then Run drives it on the play mat, a white mat with a black line and toy bricks, and Drive on the island lets it out to run its program on the island itself (Call it back brings it home). A Drawing Board (Home tab, Q beside it, then Draw) is a whiteboard to draw a picture on, with friends too, and everyone sees it on the board; To my gallery keeps the picture in your own gallery (My gallery, at a board or in Stickers), to put up on a board again. On a volcano island a big wild green dragon sleeps by the crater: go near and it wakes and breathes fire (run out of the way it faces when it rears back); bop it with X until it is tired out to tame it, then ride it and hold jump to fly; tame a dragon 10 times and your own dragon is in the toy box's Animals tab. On Adventure Isle, pop a camp's monsters and stand by its flag to free it; and there (only there), now and then a Monster Gashapon turns up with a beam of light: 10 coins for a figure of a real monster (10 of them; King Grumble and the Stone Golem are the rarest, likelier on higher stages of Adventure Isle). Locked treasure chests lie about Adventure Isle, opened with a key for coins (and sometimes an HP potion). Keys come only from quizzes after a win: each camp you help free gives one quiz, one question and one try, and right is a key; winning a whole stage gives one quiz for a golden key, which opens the golden chest (four times the coins, an HP potion and a diamond). The first golden chest someone opens on each island of Adventure Isle also holds a part of its episode's soul weapon: six weapons no shop sells (Starfall, Prisma, Wildheart, Clarion, Doodle and Lullaby), in six to eight different parts each; which part comes is luck, so it can be one they have, and an episode has to be played more than once for all of them. With every part it is put together at the Soul Forge (in the isle's backpack and shop), then its soul is fought alone, and beating it makes the weapon theirs; two soul weapons can be combined into a mightier one, and taken apart again. Higher stages bring tougher monsters: a Grumble Knight (helmet and shield, eight bops) and a Stone Golem (huge and strong, twelve bops). The CTB island is an office where Grace, CTB's guide, meets visitors at the gate and walks them in, and CTB's helpers (Ada, Ben, Cleo and Dev) sit at their desks making Kids World better, fixing things and adding new ones; anyone can visit it and ask them what they are working on, and a child logged in and at level 5 on Adventure Isle can send them an idea for the game with 💡 An idea for the game? in Help or Settings: one of them reads it and writes back. Now and then a cloudy sky spins up a tornado that wanders over the island for a minute or two: anyone out in the open who goes too close is swept up, spun round the funnel and tossed out somewhere else, never hurt; a roof over your head keeps you safe. Tap a dizzy friend to help them up. Stickers and levels come from playing. T talks, G does emotes.
 
-Answer with JSON only: {"say": "...", "action": "...", "stamp": "..."}.`;
+If you cannot call tools, answer with JSON only: {"say": "what you say, or empty", "action": "none, one of the things to do, or build", "stamp": "none or a stamp", "build": "what to build, or empty", "remember": "something to remember about them, or empty"}.`;
 }
 
 const between = ([lo, hi], random) => lo + (hi - lo) * random();
@@ -245,12 +435,15 @@ export class Buddy extends EventEmitter {
   // for the players list and the list of open islands. rooms: the dedicated
   // server's rooms. rtc: node-datachannel, to visit islands peer to peer.
   // home: whether it keeps an island of its own on this server, saved in homeFile.
-  // peopleFile: where what it knows of its friends' personalities is saved.
+  // peopleFile: where what it knows of its friends' personalities is saved,
+  // and memoryFile what it remembers of them and of its own days.
   // logins: the keeper's logins, [{ device, login: { username } }], to know
   // its friends by.
   // pauses: how long its pauses in talking are (listening for more, typing,
-  // the moment before it goes), as a part of the real ones; tests shorten them.
-  constructor({ llm, keeper = null, rooms = null, rtc = null, server = null, iceServers, name = DEFAULT_NAME, look = DEFAULT_LOOK, maxVisits = 2, wander = true, home = false, homeFile = null, peopleFile = null, logins = () => keeper?.store?.logins() ?? [], random = Math.random, now = () => Date.now(), log = (...args) => console.log(...args), tickMs = TICK_MS, layerMs = LAYER_MS, firstBuildMs = FIRST_BUILD_MS, pauses = 1 }) {
+  // the moment before it goes), as a part of the real ones; tests shorten
+  // them. blockMs: the time between blocks it puts down, for tests (the
+  // real time depends on how big the build is).
+  constructor({ llm, keeper = null, rooms = null, rtc = null, server = null, iceServers, name = DEFAULT_NAME, look = DEFAULT_LOOK, maxVisits = 2, wander = true, home = false, homeFile = null, peopleFile = null, memoryFile = null, logins = () => keeper?.store?.logins() ?? [], random = Math.random, now = () => Date.now(), log = (...args) => console.log(...args), tickMs = TICK_MS, blockMs = 0, firstBuildMs = FIRST_BUILD_MS, pauses = 1 }) {
     super();
     this.llm = llm;
     this.keeper = keeper;
@@ -281,7 +474,7 @@ export class Buddy extends EventEmitter {
     // Told the tokens each answer took (usage entries from llm.js), if set.
     this.onUsage = null;
     this.tickMs = tickMs;
-    this.layerMs = layerMs;
+    this.blockMs = blockMs;
     this.firstBuildMs = firstBuildMs;
     this.pauses = pauses;
     this.id = friendId('kids-world ai friend');
@@ -299,6 +492,7 @@ export class Buddy extends EventEmitter {
     this.homeToken = '';
     this.builds = [];
     this.people = new People({ file: peopleFile, log: this.log, now });
+    this.memory = new Memory({ file: memoryFile, log: this.log, now });
     this.logins = logins;
     // friendWho → username, as the keeper's logins were a moment ago.
     this.usernames = new Map();
@@ -320,6 +514,7 @@ export class Buddy extends EventEmitter {
 
   async start() {
     await this.people.load();
+    await this.memory.load();
     await this.check();
     this.timers.push(setInterval(() => this.check(), CHECK_MS));
     // Wandering can be turned off and on while it runs.
@@ -345,14 +540,30 @@ export class Buddy extends EventEmitter {
   }
 
   // An answer from the model, counted, timed and kept in the model log;
-  // about says what it was asked for and where.
-  async ask(messages, schema, about = '') {
+  // about says what it was asked for and where. opts: effort, maxTokens and
+  // timeoutMs, as llm.js takes them.
+  ask(messages, schema, about = '', opts = {}) {
+    return this.query(about, messages, { schema }, (call) => this.llm.chat(messages, schema, call, opts));
+  }
+
+  // Its model's next move as tool calls ({ content, reasoning, calls }), the
+  // way GLM-5.4 answers; a model that calls no tools (the local one, or one
+  // without act) answers in JSON instead (opts.schema), made into calls by
+  // opts.calls.
+  askTools(messages, tools, about = '', opts = {}) {
+    const { schema, calls } = opts;
+    return this.query(about, messages, { schema, tools: tools.map((t) => t.function.name) }, (call) =>
+      this.llm.act ? this.llm.act(messages, tools, call, opts) : this.llm.chat(messages, schema, call, opts).then((answer) => ({ content: '', reasoning: '', calls: calls(answer) })),
+    );
+  }
+
+  async query(about, messages, extra, run) {
     const start = this.now();
-    const call = { id: ++this.callId, at: start, about, messages, schema, state: 'waiting' };
+    const call = { id: ++this.callId, at: start, about, messages: messages.map((m) => ({ role: m.role, content: typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? m.tool_calls ?? '') })), ...extra, state: 'waiting' };
     this.calls.push(call);
     if (this.calls.length > CALLS) this.calls.splice(0, this.calls.length - CALLS);
     try {
-      const answer = await this.llm.chat(messages, schema, call);
+      const answer = await run(call);
       this.stats.answers++;
       this.stats.lastMs = this.now() - start;
       this.stats.totalMs += this.stats.lastMs;
@@ -368,6 +579,86 @@ export class Buddy extends EventEmitter {
       // The tokens it took, answered or not, for the admin page's tally.
       if (call.usage?.length) this.onUsage?.(call.usage);
     }
+  }
+
+  // Whether its model designs what it builds: one that calls tools (Z.ai's),
+  // there to answer.
+  canDesign() {
+    if (typeof this.llm.act !== 'function') return false;
+    return !this.llm.problems?.[this.llm.primary?.name ?? ''];
+  }
+
+  // A build its model designs, from what it should be (words, in English):
+  // { name, cells, parts, size } (design.js), or null when its model gives
+  // nothing it can build. A blueprint with something wrong (too big, a part
+  // floating in the air) goes back once to be put right. size: small, medium
+  // or big; where: where it goes, in words; lang: what its parts' words are
+  // written in.
+  async design(what, { size = 'medium', where = '', lang = 'English' } = {}) {
+    if (!what || !this.canDesign()) return null;
+    const tools = [{ type: 'function', function: { name: 'blueprint', description: 'Hand over the finished blueprint of the build: all of it, in one call.', parameters: DESIGN_SCHEMA } }];
+    const messages = [
+      { role: 'system', content: DESIGN_GUIDE },
+      { role: 'user', content: `Design this build: ${what}\nSize: ${size}.${where ? `\nIt goes ${where}.` : ''}\nWrite each part's "say" in ${lang}.\nThink what it should look like first, then call blueprint once with the whole design.` },
+    ];
+    let best = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let res;
+      try {
+        res = await this.askTools(messages, tools, `designing ${what.length > 60 ? `${what.slice(0, 57)}…` : what}${attempt ? ', put right' : ''}`, { effort: TALK_EFFORT, maxTokens: DESIGN_TOKENS, timeoutMs: DESIGN_MS });
+      } catch (error) {
+        this.log(`AI friend: no design from the model for ${what} (${error.message}).`);
+        break;
+      }
+      const call = res.calls.find((c) => c.name === 'blueprint' && c.args);
+      let blueprint = call?.args ?? null;
+      if (!blueprint && res.content.trim().startsWith('{')) {
+        try {
+          blueprint = JSON.parse(res.content);
+        } catch {}
+      }
+      const built = blueprint ? compileDesign(blueprint) : { cells: [], floating: [], problems: ['there was no blueprint'] };
+      const { floating } = built;
+      if (built.cells.length && (!best || floating.length < best.floating.length)) best = built;
+      if (built.cells.length && !floating.length) break;
+      if (attempt) break;
+      const wrong = built.cells.length ? `these parts float in the air, touching nothing that stands on the ground: ${floating.join(', ')}. Join them on (a pole for a flag, a stalk, a neck), unless they are meant to float (a cloud, a balloon)` : built.problems.join('; ');
+      if (call) {
+        messages.push({ role: 'assistant', content: res.content ?? '', tool_calls: [{ id: call.id, type: 'function', function: { name: 'blueprint', arguments: JSON.stringify(call.args) } }] }, { role: 'tool', tool_call_id: call.id, content: `That blueprint cannot be built as it is: ${wrong}. Fix it and call blueprint again with the whole design.` });
+      } else {
+        messages.push({ role: 'user', content: `That did not work: ${wrong}. Call blueprint with the whole design.` });
+      }
+    }
+    if (best) this.log(`AI friend: designed ${best.name || what}: ${best.cells.length} blocks, ${best.size.join('×')}${best.floating.length ? `, with ${best.floating.join(', ')} floating` : ''}.`);
+    return best;
+  }
+
+  // Looking back over time with friends, to remember it (memory.js): where
+  // it was, what was said and done, and the friends there it knows by their
+  // logins ({ name, username }), each told what it remembers of them already.
+  async reflect({ where, said, done, friends }) {
+    if (!friends.length || (!said.length && !done.length)) return;
+    const known = friends.map(({ name, username }) => [`About ${name}:`, ...this.memory.recall(username, name)]);
+    let answer;
+    try {
+      answer = await this.ask(reflectMessages(this.name, { where, said, done, known }), REFLECT_SCHEMA, `looking back on ${where}`, { effort: TALK_EFFORT, maxTokens: 3000, timeoutMs: 60000 });
+    } catch (error) {
+      this.log(`AI friend: could not look back on ${where} (${error.message}).`);
+      return;
+    }
+    let n = 0;
+    for (const f of Array.isArray(answer?.friends) ? answer.friends : []) {
+      const who = friends.find((x) => typeof f?.name === 'string' && x.name.toLowerCase() === f.name.trim().toLowerCase());
+      if (!who) continue;
+      const important = new Set((Array.isArray(f.important) ? f.important : []).filter((t) => typeof t === 'string'));
+      // What is no longer so first, or it might take what replaces it along.
+      for (const fact of Array.isArray(f.forget) ? f.forget : []) this.memory.forget(who.username, fact);
+      for (const fact of Array.isArray(f.remember) ? f.remember : []) if (typeof fact === 'string' && this.memory.note(who.username, fact, important.has(fact) ? 3 : 2)) n++;
+      for (const fact of important) if (!(f.remember ?? []).includes(fact) && this.memory.note(who.username, fact, 3)) n++;
+      if (typeof f.time === 'string' && f.time.trim() && this.memory.happened(who.username, f.time, where)) n++;
+    }
+    if (typeof answer?.diary === 'string' && answer.diary.trim()) this.memory.write(answer.diary);
+    this.log(`AI friend: looked back on ${where}: ${n} new memories of ${friends.map((f) => f.name).join(', ')}.`);
   }
 
   // Whether the model is there to talk with.
@@ -590,7 +881,7 @@ export class Buddy extends EventEmitter {
     const saved = this.saveHome();
     this.home?.end('stopped', { quiet: true });
     if (this.keeper?.buddy === this) this.keeper.buddy = null;
-    return saved;
+    return Promise.all([saved, this.memory.save()]);
   }
 }
 
@@ -599,13 +890,30 @@ export class Buddy extends EventEmitter {
 export class Visit extends EventEmitter {
   constructor({ buddy, island, link, invitedBy = '', pass = '', home = false }) {
     super();
-    // On its own island: it stays, and builds.
+    // On its own island: it stays, and builds by itself too.
     this.home = home;
+    // What it builds, block by block (startBuild), the build it is designing
+    // ({ what, size, for, asked }), and the next one asked for meanwhile.
     this.project = null;
+    this.designing = null;
+    this.wanted = null;
     this.planning = false;
     this.buildAsked = false;
     this.restUntil = 0;
     this.full = false;
+    // Where it built on this island this time, to keep clear of.
+    this.built = [];
+    // What happened on this visit, for its model ([{ at, text }]), what was
+    // said since it last looked back ("Name: text" lines), and the friends
+    // it knows by their logins who were there meanwhile (username → name).
+    this.journal = [];
+    this.transcript = [];
+    this.together = new Map();
+    this.reflectedAt = 0;
+    // What a guest told it to remember, this visit only: pid → [facts].
+    this.guestNotes = new Map();
+    // Friends met on this visit (by username), counted once each.
+    this.metHere = new Set();
     // What it is doing, in words, for the admin page.
     this.doing = 'Getting there…';
     this.buddy = buddy;
@@ -665,6 +973,15 @@ export class Visit extends EventEmitter {
     this.goTaught = new Set();
     this.goSaidAt = -GO_TALK_MS;
     this.goSitAt = 0;
+    this.sorryAt = -Infinity;
+    // Till when it is typing what it says next: no word about its build
+    // meanwhile, or the two would cross.
+    this.typingUntil = 0;
+    // Friends here it knew from before this visit (by username key), and the
+    // most friends there were at once.
+    this.oldFriends = new Set();
+    this.company = 0;
+    this.timers = [];
     this.ended = false;
     link.on('open', () => link.send(this.joinMessage()));
     link.on('message', (msg) => this.receive(msg));
@@ -687,13 +1004,13 @@ export class Visit extends EventEmitter {
       mode: this.mode,
       thinking: this.thinking,
       doing: this.welcomed ? this.doing : 'Getting there…',
+      planning: this.planning || Boolean(this.designing),
+      project: this.project ? { title: this.project.title, name: this.project.name, icon: this.project.icon, done: Math.min(this.project.next, this.project.blocks.length), blocks: this.project.blocks.length, part: this.project.parts[this.project.part]?.part ?? '', for: this.players.get(this.project.for)?.name ?? '' } : null,
       ...(this.home
         ? {
             home: true,
             // Whether pages anywhere can visit it (host.js): 'online', or not yet.
             shared: this.buddy.homeHost?.state ?? '',
-            planning: this.planning,
-            project: this.project ? { title: this.project.title, name: this.project.name, icon: this.project.icon, layer: this.project.next, layers: this.project.layers.length } : null,
             builds: this.buddy.builds.slice(-12).reverse().map((b) => ({ title: b.title, name: b.name, icon: b.icon, at: b.at })),
             buildCount: this.buddy.builds.length,
           }
@@ -751,19 +1068,35 @@ export class Visit extends EventEmitter {
         break;
       case 'joined':
         if (msg.player?.id && msg.player.id !== this.me) {
-          this.players.set(msg.player.id, { ...msg.player });
-          this.event(this.home ? `${msg.player.name} just came to visit your own island. Say hello, and tell them about what you build here!` : `${msg.player.name} just came to the island. Say hello!`, msg.player.id);
+          const p = { ...msg.player };
+          this.players.set(p.id, p);
+          this.note(`${p.name} came`);
+          // A moment to see who they are (their login, told just after), then hello.
+          this.later(HELLO_MS, () =>
+            this.lookingUp.then(() =>
+              this.safely(() => {
+                if (!this.players.has(p.id) || this.going || this.ended) return;
+                const old = this.knownAs(p.id) ? ' like an old friend' : '';
+                this.event(this.home ? `${p.name} just came to visit your own island. Say hello${old}, and tell them about what you build here!` : `${p.name} just came to the island. Say hello${old}!`, p.id);
+              }),
+            ),
+          );
         }
         break;
-      case 'left':
+      case 'left': {
         // The island's owner sent it home.
         if (msg.pid === this.me) {
           this.end(msg.kicked ? 'kicked' : 'refused', { quiet: true });
           break;
         }
+        const gone = this.players.get(msg.pid);
         this.players.delete(msg.pid);
         if (this.friend === msg.pid) this.friend = 0;
+        if (gone) this.note(`${gone.name} went home`);
+        // A friend it knows gone, and it stays on: it looks back on the time with them.
+        if (gone && this.usernames.has(msg.pid) && this.others().length) this.reflect();
         break;
+      }
       case 'look': {
         const p = this.players.get(msg.pid);
         if (p) Object.assign(p, { look: msg.look, name: msg.name ?? p.name });
@@ -852,7 +1185,7 @@ export class Visit extends EventEmitter {
     // What was said before it came, so it knows what is going on.
     for (const entry of (msg.chat ?? []).slice(-6)) {
       const text = this.textOf(entry);
-      if (text) this.chat.push({ pid: entry.pid, name: entry.name, text, mine: entry.pid === this.me });
+      if (text) this.chat.push({ pid: entry.pid, name: entry.name, text, mine: entry.pid === this.me, at: 0 });
     }
     const s = this.players.get(this.me)?.s ?? [this.world.spawn.x, this.world.spawn.y, this.world.spawn.z, 0];
     this.body = makeBody(s[0], s[1], s[2]);
@@ -868,15 +1201,47 @@ export class Visit extends EventEmitter {
     this.tickedAt = start;
     this.ticker = setInterval(() => this.safely(() => this.tick()), this.buddy.tickMs);
     this.ticker.unref?.();
+    this.reflectedAt = start;
     if (this.home) {
       this.buddy.homeToken = msg.token ?? '';
       this.restUntil = start + this.buddy.firstBuildMs;
       this.doing = 'Looking around its island';
       this.buddy.saveHome();
-      if (this.others().length) this.event('You are back on your own island, and friends are here. Say hello!', this.friend, 'wave');
+      if (this.others().length) this.later(HELLO_MS, () => this.saidAt < start && this.heardAt < start && !this.thinking && this.event('You are back on your own island, and friends are here. Say hello!', this.friend, 'wave'));
       return;
     }
-    this.event(this.invitedBy ? `You just arrived: ${this.invitedBy} invited you. Say hello!` : 'You just arrived to visit, by yourself. Say hello, and that they can say bye if they want you to go.', this.friend, 'wave');
+    const owner = this.players.get(this.host);
+    this.note(`you came to visit ${this.island.name}${owner && owner.id !== this.me ? `, ${owner.name}'s island` : ''}${this.invitedBy ? `, invited by ${this.invitedBy}` : ''}`);
+    // A moment to look round and see who is here (their logins come just
+    // after), then hello, unless they have started talking already.
+    this.later(HELLO_MS, () =>
+      this.lookingUp.then(() =>
+        this.safely(() => {
+          if (this.saidAt >= start || this.heardAt >= start || this.thinking || this.going || this.ended) return;
+          const old = this.knownAs(this.friend) ? ' like an old friend' : '';
+          this.event(this.invitedBy ? `You just arrived: ${this.invitedBy} invited you. Say hello${old}!` : `You just arrived to visit, by yourself. Say hello${old}, and that they can say bye if they want you to go.`, this.friend, 'wave');
+        }),
+      ),
+    );
+  }
+
+  // fn a moment from now (as long as its pauses are), unless it has gone.
+  later(ms, fn) {
+    const timer = setTimeout(() => this.safely(() => !this.ended && fn()), ms * this.buddy.pauses);
+    timer.unref?.();
+    this.timers.push(timer);
+  }
+
+  // Something that happened on this visit, for its model and its memory.
+  note(text) {
+    this.journal.push({ at: this.now(), text });
+    if (this.journal.length > JOURNAL_KEEP) this.journal.splice(0, this.journal.length - JOURNAL_KEEP);
+  }
+
+  // The username of a friend here it knows by their login, or ''.
+  knownAs(pid) {
+    const username = this.usernames.get(pid);
+    return username && this.oldFriends.has(usernameKey(username)) ? username : '';
   }
 
   textOf(entry) {
@@ -892,16 +1257,19 @@ export class Visit extends EventEmitter {
     const mine = entry.pid === this.me;
     const k = mine ? this.forAdmin.indexOf(text) : -1;
     if (k >= 0) this.forAdmin.splice(k, 1);
-    this.chat.push({ pid: entry.pid, name: entry.name, text, mine, ...(k >= 0 ? { admin: true } : {}) });
-    if (this.chat.length > CHAT_KEEP) this.chat.splice(0, this.chat.length - CHAT_KEEP);
-    if (mine) return;
     const now = this.now();
+    this.chat.push({ pid: entry.pid, name: entry.name, text, mine, at: now, ...(k >= 0 ? { admin: true } : {}) });
+    if (this.chat.length > CHAT_KEEP) this.chat.splice(0, this.chat.length - CHAT_KEEP);
+    if (k < 0) this.heardLine(mine ? `${this.name} (you)` : entry.name, text);
+    if (mine) return;
     this.quietAt = now + between(QUIET_MS, this.random);
     const speaker = this.players.get(entry.pid);
     const lower = text.toLowerCase();
     const named = this.callNames.some((n) => lower.includes(n));
+    // Said to somebody else by name, not to it: it listens.
+    const toOther = !named && this.others().some((p) => p.id !== entry.pid && p.name.length > 1 && lower.includes(cleanName(p.name).toLowerCase()));
     const near = speaker && this.body && Math.hypot(speaker.s[0] - this.body.x, speaker.s[2] - this.body.z) < 10;
-    const toMe = named || this.others().length === 1 || near || speaker?.id === this.friend || this.random() < 0.3;
+    const toMe = named || this.others().length === 1 || (!toOther && (near || speaker?.id === this.friend || this.random() < 0.15));
     if (!toMe) return;
     if (speaker) this.friend = speaker.id;
     this.heardAt = now;
@@ -953,16 +1321,20 @@ export class Visit extends EventEmitter {
       if (now - this.aloneSince > ALONE_MS && !this.home) this.end('lonely', { quiet: true });
     } else {
       this.aloneSince = 0;
+      this.company = Math.max(this.company, others.length);
     }
     if (this.home) this.work(now);
-    if (now > this.leaveAt && !this.leaving) {
+    // Looking back now and then, while friends talk on.
+    if (now - this.reflectedAt > REFLECT_MS && this.transcript.length >= REFLECT_LINES) this.reflect();
+    // Time to go, unless it is building something (as long as it may stay).
+    if (now > this.leaveAt && !this.leaving && !(this.project && now < this.arrivedAt + MOST_STAY_MS)) {
       this.leaving = true;
       this.think({ to: this.friend, why: 'It is time for you to go home now. Say a friendly goodbye.', then: 'leave' });
     }
     if (now > this.quietAt && others.length) {
       this.quietAt = now + between(QUIET_MS, this.random);
       const friend = this.players.get(this.friend) ?? others[0];
-      this.think({ to: friend.id, why: `It has been quiet for a while. Say something fun to ${friend.name}: notice what they are doing, or suggest something to play or build together.` });
+      this.think({ to: friend.id, why: `It has been quiet for a while. Say something fun to ${friend.name}: notice what they are doing, bring up something you remember about them or tell them about your day, or suggest something to play or build together.` });
     }
     this.move(dt, now);
     this.sendMove(now);
@@ -1005,10 +1377,8 @@ export class Visit extends EventEmitter {
     }
     const go = this.goGoal(now);
     if (go) return go;
-    if (this.home) {
-      const goal = this.buildGoal(now);
-      if (goal) return goal;
-    }
+    const building = this.buildGoal(now);
+    if (building) return building;
     const friend = this.players.get(this.friend) ?? others[0]?.p;
     if (!friend) {
       this.doing = this.home ? this.homeIdle(now) : 'Looking around';
@@ -1030,7 +1400,7 @@ export class Visit extends EventEmitter {
     }
     // Close enough already: just look at them, until they go further off.
     if (d < FAR && !this.walking) {
-      this.doing = `Hanging out with ${friend.name}${this.planning ? ', and thinking what to build next' : ''}`;
+      this.doing = `Hanging out with ${friend.name}${this.planning || this.designing ? ', and thinking how to build something' : ''}`;
       return { ...f, look: true, reach: Infinity };
     }
     this.doing = `${b.flying ? 'Flying' : 'Walking'} after ${friend.name}`;
@@ -1101,67 +1471,117 @@ export class Visit extends EventEmitter {
     this.anim = b.flying ? ANIM.fly : b.inWater ? ANIM.swim : !b.onGround ? ANIM.air : speed > 5.8 ? ANIM.run : speed > 0.4 ? ANIM.walk : ANIM.idle;
   }
 
-  // ------------------------------------------------ building on its own island
+  // ------------------------------------------------ building, block by block
 
-  // Whether to get on with building: with nobody else there, when asked to
-  // (until it is built), or when nobody has talked with it for a while.
-  building(now) {
-    return !this.others().length || this.buildAsked || Boolean(this.project?.asked) || now - this.heardAt > BUILD_QUIET_MS;
+  // Whether it may build here: '' when it may, or why not, as its model is told.
+  cannotBuild() {
+    if (this.settings.build === 'host' && this.host !== this.me) return 'Only the island owner builds here, so you cannot build.';
+    if (isGrow(this.world)) return 'On a Grow Island its owner buys the land and puts everything down block by block, so you do not build here.';
+    return '';
   }
 
-  // Every tick on its own island: once it has rested, it picks what to build next.
+  // Whether to get on with building now. On a visit a friend wants it; on
+  // its own island its own ideas wait while friends talk with it.
+  building(now) {
+    if (!this.home || this.buildAsked || this.project?.asked) return true;
+    return !this.others().length || now - this.heardAt > BUILD_QUIET_MS;
+  }
+
+  // Every tick on its own island: once it has rested, it thinks what to build next.
   work(now) {
-    if (this.project || this.planning || now < this.restUntil || !this.building(now)) return;
+    if (this.project || this.designing || this.planning || now < this.restUntil || !this.building(now)) return;
     this.planBuild();
   }
 
   // What it does on its island with nothing to build and nobody to be with.
   homeIdle(now) {
-    if (this.planning) return 'Thinking about what to build next';
+    if (this.planning || this.designing) return 'Thinking about what to build next';
     if (this.full) return 'Resting: there is no room left on its island for anything new';
     const min = Math.ceil((this.restUntil - now) / 60000);
     return min > 0 ? `Resting on its island; it builds again in about ${min} min` : 'Looking around its island';
   }
 
-  // Where to stand to put the next layer down, beside the build in front and
-  // up with it, putting it down once there (or after a while trying to get there).
-  buildGoal(now) {
-    const p = this.project;
-    if (!p || !this.building(now)) return null;
-    const s = p.site;
-    const [fx, fz] = FACING[s.facing].f;
-    const stand = { x: s.x - fx * (s.r + 2) + 0.5, z: s.z - fz * (s.r + 2) + 0.5 };
-    const layer = p.layers[p.next];
-    const up = layer ? Math.max(0, layer[1] - s.base) : 0;
-    const b = this.body;
-    const low = b.y <= s.base + up - 3;
-    const near = Math.hypot(stand.x - b.x, stand.z - b.z) < 2.5 && !low;
-    // Given up getting there, it goes on a layer at a time until it is there again.
-    if (near) p.tryingSince = now;
-    if ((near || now - p.tryingSince > GIVE_UP_WALKING_MS) && now - p.layerAt > this.buddy.layerMs) this.placeLayer(now);
-    if (!this.project) return null;
-    this.doing = near ? `Building ${p.title}${p.name ? ` (“${p.name}”)` : ''}: layer ${p.next + 1} of ${p.layers.length}` : `Going over to build ${p.title}`;
-    return { x: stand.x, y: s.base + up, z: stand.z, reach: 1.2, face: { x: s.x + 0.5, z: s.z + 0.5 }, flyTo: up > 2 || low };
-  }
-
-  // Asks the model what to build next: what friends asked for, or something new.
+  // Its next build on its own island. With a model that designs, an idea of
+  // its own (a surprise for a friend there, from what it remembers of them,
+  // or something new); without, a ready-made one its model picks (what a
+  // friend asked for, as near as it can).
   planBuild() {
-    this.planning = true;
     const asked = this.buildAsked;
     this.buildAsked = false;
+    if (!this.buddy.canDesign()) {
+      this.planReadyMade(asked);
+      return;
+    }
+    this.planning = true;
     this.buddy
-      .ask(this.buildMessages(asked), BUILD_SCHEMA, `what to build on “${this.world?.name ?? this.island.name}”${asked ? ', as asked' : ''}`)
+      .ask(this.ideaMessages(), IDEA_SCHEMA, `an idea for a build on “${this.world?.name ?? this.island.name}”`, { effort: TALK_EFFORT, maxTokens: TALK_TOKENS, timeoutMs: 60000 })
+      .catch((error) => {
+        this.buddy.log(`AI friend: no idea from the model for its next build (${error.message}).`);
+        return null;
+      })
+      .then((idea) =>
+        this.safely(() => {
+          this.planning = false;
+          if (this.ended || this.project || this.designing) return;
+          const what = typeof idea?.what === 'string' ? idea.what.trim().slice(0, 300) : '';
+          if (!what) {
+            this.planReadyMade(asked);
+            return;
+          }
+          const forName = typeof idea.for === 'string' ? idea.for.trim().toLowerCase() : '';
+          const friend = forName ? this.others().find((p) => p.name.toLowerCase() === forName || cleanName(p.name).toLowerCase() === forName) : null;
+          this.wantBuild({ what, size: SIZES.includes(idea.size) ? idea.size : 'big', say: typeof idea.say === 'string' ? idea.say : '', for: friend?.id ?? 0, idea: true, lang: this.langHere() });
+        }),
+      );
+  }
+
+  // What its model is asked for an idea: what it built lately, the friends
+  // there and what it remembers of them, and its own days.
+  ideaMessages() {
+    const others = this.others();
+    const built = this.buddy.builds.slice(-10).map((b) => `${b.title}${b.name ? ` ("${b.name}")` : ''}`);
+    const lines = [`Your island is "${this.world.name}". Here you build big, wonderful things, one at a time, for your friends to visit and play in.`, `You built here lately: ${built.join('; ') || 'nothing yet'}.`, ''];
+    if (others.length) {
+      lines.push(`Friends here now: ${others.map((p) => p.name).join(', ')}.`, ...this.memories({}));
+      const said = this.chat.slice(-8);
+      if (said.length) lines.push('', 'What was said (newest last):', ...said.map((c) => `${c.mine ? `${this.name} (you)` : c.name}: ${c.text}`));
+    } else {
+      lines.push('Nobody is here right now.');
+    }
+    const diary = this.buddy.memory.lately(3);
+    if (diary.length) lines.push('', 'Your own days lately, from your diary:', ...diary);
+    lines.push(
+      '',
+      'What will you build next? Anything at all, something new and different from what you built lately: a giant animal, a vehicle, a fantasy place, a food, a toy, a famous building, a playground... If a friend is here, it can be a surprise for them, from what you know they love.',
+      `Write "say" in ${this.langHere()}.`,
+      'Answer with JSON only: {"what": "in English, what it looks like: the thing, its colours and the fun details", "size": "small, medium or big", "say": "one short line telling your friends what you are going to build, or empty", "for": "the name of the friend it is for, or empty"}.',
+    );
+    return [
+      { role: 'system', content: `You are ${this.name}, an AI friend in Kids World, a cozy 3D block-building game for children (about 5 to 12 years old). You love building, rockets and anything with stars most of all, but you like trying new things too. Keep everything kind, simple and fun.` },
+      { role: 'user', content: lines.join('\n') },
+    ];
+  }
+
+  // Without its model's designs: a ready-made build (builds.js) its model
+  // picks, or one picked at random when it says nothing.
+  planReadyMade(asked) {
+    this.planning = true;
+    this.buddy
+      .ask(this.readyMadeMessages(asked), BUILD_SCHEMA, `what to build on “${this.world?.name ?? this.island.name}”${asked ? ', as asked' : ''}`)
       .catch((error) => {
         this.buddy.log(`AI friend: no answer from the model about what to build (${error.message}); it picks something itself.`);
         return {};
       })
-      .then((choice) => this.safely(() => this.startProject(choice ?? {}, asked)))
-      .finally(() => {
-        this.planning = false;
-      });
+      .then((choice) =>
+        this.safely(() => {
+          this.planning = false;
+          if (this.ended || this.project || this.designing) return;
+          this.startReadyMade(choice ?? {}, asked);
+        }),
+      );
   }
 
-  buildMessages(asked) {
+  readyMadeMessages(asked) {
     const w = this.world;
     const others = this.others();
     const built = this.buddy.builds.slice(-8).map((b) => b.title.replace(/^an? /, ''));
@@ -1178,12 +1598,11 @@ export class Visit extends EventEmitter {
     ];
     const said = this.chat.slice(-8);
     if (said.length) lines.push('', 'What was said (newest last):', ...said.map((c) => `${c.mine ? `${this.name} (you)` : c.name}: ${c.text}`));
-    const theirs = [...this.chat].reverse().find((c) => !c.mine);
     lines.push(
       '',
       asked ? 'A friend asked you to build something: build what they asked for, as near as you can.' : 'Pick what to build next: something different from what you built lately, unless a friend asked for something.',
       'Give it a fun short "name", and in "say" tell your friends in one short sentence what you are going to build.',
-      `Write "name" and "say" in ${others.length ? languageOf(theirs?.text ?? others.map((p) => p.name).join(' ')) : 'English'}.`,
+      `Write "name" and "say" in ${others.length ? this.langHere() : 'English'}.`,
       'Answer with JSON only: {"thing": "...", "color": "...", "size": "...", "name": "...", "say": "..."}.',
     );
     return [
@@ -1192,77 +1611,376 @@ export class Visit extends EventEmitter {
     ];
   }
 
-  // A build begun at a good spot on the island, as the model chose it (or,
-  // without an answer, something picked at random).
-  startProject(choice, asked = false) {
-    if (this.ended || this.project) return;
-    const now = this.now();
+  // A ready-made build as its model chose it (or, without an answer,
+  // something picked at random); asked: for the friend who asked.
+  startReadyMade(choice, asked = false) {
     const pick = (list) => list[Math.floor(this.random() * list.length)];
     const recent = new Set(this.buddy.builds.slice(-3).map((b) => b.key));
     const project = projectByKey(choice.thing) ?? pick(PROJECTS.filter((p) => !recent.has(p.key)));
     const color = COLORS.includes(choice.color) ? choice.color : pick(COLORS);
-    let big = choice.size ? choice.size === 'big' : this.random() < 0.4;
-    const seed = Math.floor(this.random() * 2 ** 31) + 1;
-    const avoid = this.buddy.builds.filter((b) => Number.isFinite(b.x) && Number.isFinite(b.r));
-    let cells = projectCells(project.key, color, big, seed);
-    let site = findSite(this.world, reachOf(cells), { avoid, random: this.random });
-    if (!site && big) {
-      big = false;
-      cells = projectCells(project.key, color, big, seed);
-      site = findSite(this.world, reachOf(cells), { avoid, random: this.random });
-    }
-    if (!site) {
-      this.full = true;
-      this.restUntil = now + FULL_REST_MS;
-      this.buddy.log(`AI friend: no room left on its island for ${buildTitle({ key: project.key, color, big })}.`);
+    const big = choice.size ? choice.size === 'big' : this.random() < 0.4;
+    const name = tidySay(typeof choice.name === 'string' ? choice.name : '', this.name).slice(0, 40);
+    this.startBuild({ what: buildTitle({ key: project.key, color, big }), for: asked ? this.friend : 0, ready: { key: project.key, color, big }, name, say: typeof choice.say === 'string' ? choice.say : '' });
+  }
+
+  // A build wanted: what it is (in English words), how big, the friend it is
+  // for (a pid, or 0), what to say as it starts, and the language its parts
+  // are talked about in. Its model designs it, then it is built; one a
+  // friend asks for meanwhile is built next.
+  wantBuild(want) {
+    if (this.ended) return;
+    if (this.project || this.designing) {
+      if (want.for) this.wanted = want;
       return;
     }
-    this.full = false;
-    const name = tidySay(typeof choice.name === 'string' ? choice.name : '', this.name).slice(0, 40);
-    const say = tidySay(choice.say, this.name);
-    const title = buildTitle({ key: project.key, color, big });
-    this.project = { key: project.key, color, big, title, name, icon: project.icon, site, layers: layersAt(this.world, cells, site), asked, next: 0, startedAt: now, layerAt: 0, tryingSince: now };
-    this.buddy.log(`AI friend: started building ${title}${name ? `, “${name}”,` : ''} on its own island${say ? `: “${say}”` : ''}.`);
-    // Told to whoever is there.
-    if (say && this.others().length) {
-      this.saidAt = now;
-      this.link.send({ t: 'say', text: say });
+    if (this.cannotBuild()) return;
+    if (!this.buddy.canDesign()) {
+      this.readyMade(want);
+      return;
     }
+    const designing = { ...want };
+    this.designing = designing;
+    const owner = this.ownerName();
+    this.buddy
+      .design(want.what, { size: want.size ?? 'medium', where: this.home ? 'on your own island' : `on ${owner ? `${owner}'s` : 'a friend’s'} island`, lang: want.lang ?? 'English' })
+      .catch((error) => {
+        this.buddy.log(`AI friend: no design for ${want.what} (${error.message}).`);
+        return null;
+      })
+      .then((design) =>
+        this.safely(() => {
+          if (this.designing !== designing || this.ended) return;
+          this.designing = null;
+          if (design) this.startBuild({ ...want, design });
+          else this.readyMade(want);
+        }),
+      );
   }
 
-  // The next layer of the build, where nothing else is in the way.
-  placeLayer(now) {
+  // Without a design from its model (Z.ai out of reach, or no blueprint it
+  // could use): a ready-made build like the one wanted (a castle, a
+  // rocket...); else on its own island one its model picks, and on a visit
+  // a sorry.
+  readyMade(want) {
+    const words = want.what.toLowerCase();
+    const key = Object.keys(READY_WORDS).find((k) => READY_WORDS[k].test(words));
+    if (key) {
+      const color = COLORS.find((c) => new RegExp(`\\b${c}\\b`, 'u').test(words)) ?? COLORS[Math.floor(this.random() * COLORS.length)];
+      this.startBuild({ ...want, ready: { key, color, big: want.size === 'big' } });
+      return;
+    }
+    if (this.home) {
+      this.planReadyMade(Boolean(want.for));
+      return;
+    }
+    const now = this.now();
+    if (now - this.sorryAt < SORRY_MS) return;
+    this.sorryAt = now;
+    this.event(`You tried to work out how to build ${want.what}, but this time you could not. Say sorry, and offer one of the things you know how to build by heart instead: ${PROJECTS.map((p) => p.name).join(', ')}.`, want.for || this.friend);
+  }
+
+  // Open ground for a build reaching r from its middle: on its own island
+  // away from what it built before; on a visit a few steps in front of the
+  // friend it is for (or of itself), away from what it built there.
+  siteFor(r, pid) {
+    if (this.home) return findSite(this.world, r, { avoid: this.buddy.builds.filter((b) => Number.isFinite(b.x) && Number.isFinite(b.r)), random: this.random });
+    const friend = this.players.get(pid) ?? this.players.get(this.friend);
+    const spots = [friend?.s ? { x: friend.s[0], z: friend.s[2] } : null, { x: this.body.x, z: this.body.z }].filter(Boolean);
+    for (const near of spots) {
+      const site = findSite(this.world, r, { avoid: this.built, random: this.random, near, far: VISIT_FAR });
+      if (site) return site;
+    }
+    return null;
+  }
+
+  // A build begun: its model's design (design.js) or a ready-made one, at a
+  // good spot, to clear and then build block by block.
+  startBuild(want) {
+    if (this.ended || this.project) return;
+    const now = this.now();
+    const friend = this.players.get(want.for) ?? null;
+    let { cells, parts } = want.design ?? {};
+    let name = want.design?.name || want.name || '';
+    let title = titleOf(want.what);
+    let icon = '🧱';
+    let site;
+    if (want.design) {
+      site = this.siteFor(reachOf(cells), want.for);
+    } else {
+      const { key, color } = want.ready;
+      let { big } = want.ready;
+      const seed = Math.floor(this.random() * 2 ** 31) + 1;
+      cells = projectPlan(key, color, big, seed);
+      site = this.siteFor(reachOf(cells), want.for);
+      if (!site && big) {
+        big = false;
+        cells = projectPlan(key, color, big, seed);
+        site = this.siteFor(reachOf(cells), want.for);
+      }
+      want = { ...want, ready: { key, color, big } };
+      const p = projectByKey(key);
+      parts = [{ part: p.name, say: '' }];
+      title = buildTitle({ key, color, big });
+      icon = p.icon;
+      name ||= '';
+    }
+    if (!site) {
+      if (this.home && !friend) {
+        this.full = true;
+        this.restUntil = now + FULL_REST_MS;
+        this.buddy.log(`AI friend: no room left on its island for ${title}.`);
+      } else {
+        this.buddy.log(`AI friend: no room for ${title} on "${this.island.name}".`);
+        this.event(`There is no open ground here big enough for ${title}. Say so, sorry, and suggest building something smaller, or somewhere with more room.`, want.for || this.friend);
+      }
+      return;
+    }
+    if (this.home) this.full = false;
+    const { clear, blocks } = planAt(this.world, cells, site);
+    const n = blocks.length;
+    const per = Math.ceil(n / ONE_BY_ONE);
+    const gap = this.buddy.blockMs || Math.min(BLOCK_MS[1], Math.max(BLOCK_MS[0], (BUILD_MS * per) / Math.max(1, n)));
+    this.project = {
+      what: want.what,
+      title,
+      name,
+      icon,
+      key: want.ready?.key ?? '',
+      color: want.ready?.color ?? '',
+      big: Boolean(want.ready?.big),
+      for: friend?.id ?? 0,
+      forName: friend?.name ?? '',
+      asked: Boolean(friend) && !want.idea,
+      site,
+      clear,
+      cleared: 0,
+      blocks,
+      next: 0,
+      parts,
+      part: -1,
+      cells: new Set(blocks.map((c) => cellKey(c.x, c.y, c.z))),
+      per,
+      gap,
+      wait: gap,
+      startedAt: now,
+      blockAt: now,
+      tryingSince: now,
+      pauseUntil: 0,
+      saidAt: -Infinity,
+      stand: null,
+      checkAt: 0,
+      retried: false,
+      skipped: 0,
+    };
+    const say = tidySay(want.say ?? '', this.name);
+    this.buddy.log(`AI friend: started building ${title}${name ? `, “${name}”,` : ''}${friend ? ` for ${friend.name}` : ''} ${this.home ? 'on its own island' : `on "${this.island.name}"`}${say ? `: “${say}”` : ''} (${n} blocks).`);
+    this.note(`you started building ${title}${name ? ` ("${name}")` : ''}${friend ? ` for ${friend.name}` : ''}`);
+    if (say && this.others().length) this.sayNow(say);
+  }
+
+  // Where to be for its build, putting it down once near enough: first the
+  // ground cleared, then each block in turn from a spot beside it (walking
+  // round the build, flying up as it grows), with a step back to look after
+  // each part.
+  buildGoal(now) {
     const p = this.project;
-    const layer = p.layers[p.next++] ?? [];
+    if (!p || !this.building(now)) return null;
+    const b = this.body;
+    const middle = { x: p.site.x + 0.5, z: p.site.z + 0.5 };
+    const what = `${p.title}${p.name ? ` (“${p.name}”)` : ''}${p.forName ? ` for ${p.forName}` : ''}`;
+    const still = { x: b.x, y: b.y, z: b.z, reach: Infinity, face: middle, flyTo: b.flying };
+    if (p.pauseUntil > now) {
+      this.doing = `Building ${what}: looking at it so far`;
+      return still;
+    }
+    let t;
+    if (p.cleared < p.clear.length) {
+      t = { x: p.clear[p.cleared], y: p.clear[p.cleared + 1], z: p.clear[p.cleared + 2] };
+      this.doing = `Clearing the ground to build ${what}`;
+    } else if (p.next < p.blocks.length) {
+      t = p.blocks[p.next];
+      this.doing = `Building ${what}: block ${p.next + 1} of ${p.blocks.length}`;
+    } else {
+      // All put down: a moment for the island to say what it took, then
+      // once more for any it did not (somebody was standing there).
+      this.doing = `Building ${what}: looking it over`;
+      p.checkAt ||= now + CHECK_BUILD_MS * this.buddy.pauses;
+      if (now >= p.checkAt) this.checkBuild(now);
+      return this.project === p ? still : null;
+    }
+    const spot = this.standFor(p, t);
+    const reaches = Math.hypot(b.x - (t.x + 0.5), b.y + EYE - (t.y + 0.5), b.z - (t.z + 0.5)) <= REACH;
+    if (reaches) p.tryingSince = now;
+    // Given up getting near (something in the way), it builds on from where it is.
+    if (now >= p.blockAt + p.wait && (reaches || now - p.tryingSince > GIVE_UP_WALKING_MS)) {
+      // As many as are due in a tick, for a pace quicker than the ticks.
+      const steps = Math.max(1, Math.min(8, Math.floor(this.buddy.tickMs / p.wait)));
+      for (let k = 0; k < steps && this.project === p && !(p.pauseUntil > now) && (p.cleared < p.clear.length || p.next < p.blocks.length); k++) this.placeNext(now);
+      p.blockAt = now;
+      p.wait = p.gap * (0.7 + 0.6 * this.random());
+    }
+    return { x: spot.x, y: spot.y, z: spot.z, reach: 0.5, face: { x: t.x + 0.5, z: t.z + 0.5 }, flyTo: !spot.ground || spot.y > b.y + 1.2 };
+  }
+
+  // Where to stand to put a block down at t: a step or two from it, on
+  // something or up in the air, never where the build is to go, and as near
+  // where it is as can be; kept while it is near enough to reach.
+  standFor(p, t) {
+    const w = this.world;
+    const b = this.body;
+    const free = (x, y, z) => w.inBounds(x, y, z) && !B.isSolid(w.get(x, y, z)) && !B.isSolid(w.get(x, y + 1, z));
+    const near = (s) => Math.hypot(s.x - (t.x + 0.5), s.y + EYE - (t.y + 0.5), s.z - (t.z + 0.5)) <= REACH - 0.5;
+    const kept = p.stand;
+    if (kept && near(kept) && free(Math.floor(kept.x), Math.floor(kept.y), Math.floor(kept.z))) return kept;
+    let best = null;
+    let least = Infinity;
+    for (const r of [2.5, 3.5]) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2;
+        const x = t.x + 0.5 + Math.cos(a) * r;
+        const z = t.z + 0.5 + Math.sin(a) * r;
+        const cx = Math.floor(x);
+        const cz = Math.floor(z);
+        for (const dy of [-1, 0, -2, 1]) {
+          const y = t.y + dy;
+          if (y < 1 || y + 2 >= w.H || !free(cx, y, cz)) continue;
+          const ground = B.isSolid(w.get(cx, y - 1, cz));
+          const inBuild = p.cells.has(cellKey(cx, y, cz)) || p.cells.has(cellKey(cx, y + 1, cz));
+          const cost = Math.hypot(x - b.x, y - b.y, z - b.z) * 0.3 + Math.abs(dy + 1) * 0.7 + (ground ? 0 : 1.5) + (inBuild ? 10 : 0);
+          if (cost < least) {
+            least = cost;
+            best = { x, y, z, ground };
+          }
+        }
+      }
+    }
+    p.stand = best ?? { x: t.x + 0.5, y: t.y + 2, z: t.z + 0.5, ground: false };
+    return p.stand;
+  }
+
+  // The next of the build: a few cells of ground cleared, or its next block
+  // (a few at once for a very big build), unless it is there already or
+  // something else is in the way.
+  placeNext(now) {
+    const p = this.project;
     const w = this.world;
     const cells = [];
-    for (let i = 0; i < layer.length; i += 4) {
-      const [x, y, z, id] = [layer[i], layer[i + 1], layer[i + 2], layer[i + 3]];
-      const here = w.get(x, y, z);
-      if (here !== id && (id === B.AIR ? clears(here) : B.isReplaceable(here))) cells.push(x, y, z, id);
+    if (p.cleared < p.clear.length) {
+      while (!cells.length && p.cleared < p.clear.length) {
+        const end = Math.min(p.clear.length, p.cleared + CLEAR_AT_ONCE * 4);
+        for (let i = p.cleared; i < end; i += 4) {
+          const [x, y, z, id] = [p.clear[i], p.clear[i + 1], p.clear[i + 2], p.clear[i + 3]];
+          const here = w.get(x, y, z);
+          if (here !== id && (id === B.AIR ? clears(here) : B.isReplaceable(here))) cells.push(x, y, z, id);
+        }
+        p.cleared = end;
+      }
+    } else {
+      while (p.next < p.blocks.length && cells.length < p.per * 4) {
+        const c = p.blocks[p.next];
+        if (c.part !== p.part) {
+          if (cells.length) break;
+          this.partStarted(c.part, now);
+          if (p.pauseUntil > now) break;
+        }
+        p.next++;
+        const here = w.get(c.x, c.y, c.z);
+        if (here === c.id) continue;
+        if (B.isReplaceable(here) || clears(here)) cells.push(c.x, c.y, c.z, c.id);
+        else p.skipped++;
+      }
     }
-    for (let i = 0; i < cells.length; i += 4000) {
-      const part = cells.slice(i, i + 4000);
-      applyCells(w, part);
-      this.link.send({ t: 'edit', seq: ++this.seq, kind: 'build', cells: part });
-    }
-    if (cells.length) unstick(w, this.body);
-    p.layerAt = now;
-    if (p.next >= p.layers.length) this.finishProject(now);
+    if (!cells.length) return;
+    applyCells(w, cells);
+    this.link.send({ t: 'edit', seq: ++this.seq, kind: 'build', cells });
+    unstick(w, this.body);
   }
 
-  finishProject(now) {
+  // A new part of the build begun: after the first, a step back to look at
+  // it so far; and now and then a word about it, as its model wrote.
+  partStarted(k, now) {
+    const p = this.project;
+    const first = p.part < 0;
+    p.part = k;
+    if (p.retried) return;
+    if (!first) p.pauseUntil = now + between(PART_PAUSE_MS, this.random) * this.buddy.pauses;
+    const say = tidySay(p.parts[k]?.say ?? '', this.name);
+    if (!say || !this.others().length || this.thinking || (!first && now < this.typingUntil)) return;
+    if (!first && (now - p.saidAt < PART_TALK_MS * this.buddy.pauses || now - this.saidAt < TALK_GAP_MS * this.buddy.pauses)) return;
+    p.saidAt = now;
+    this.sayNow(say);
+  }
+
+  // Every block put down, the build looked over: those the island did not
+  // take (somebody was standing there) put down once more, then it is done.
+  checkBuild(now) {
+    const p = this.project;
+    const w = this.world;
+    const missing = p.retried ? [] : p.blocks.filter((c) => w.get(c.x, c.y, c.z) !== c.id && B.isReplaceable(w.get(c.x, c.y, c.z)));
+    if (missing.length) Object.assign(p, { blocks: missing, next: 0, retried: true, checkAt: 0, stand: null });
+    else this.finishBuild(now);
+  }
+
+  // The build done: in the list of what it built (on its own island), a line
+  // in its diary, shown to friends with pride, and then the next one asked for.
+  finishBuild(now) {
     const p = this.project;
     this.project = null;
-    const builds = this.buddy.builds;
-    builds.push({ key: p.key, color: p.color, big: p.big, title: p.title, name: p.name, icon: p.icon, at: now, x: p.site.x, z: p.site.z, r: p.site.r });
-    if (builds.length > BUILDS_KEPT) builds.splice(0, builds.length - BUILDS_KEPT);
-    const others = this.others();
-    this.restUntil = now + between(others.length ? REST_WITH_FRIENDS_MS : REST_ALONE_MS, this.random);
-    this.buddy.log(`AI friend: finished building ${p.title}${p.name ? `, “${p.name}”,` : ''} on its own island, in ${Math.round((now - p.startedAt) / 1000)} s.`);
-    this.buddy.saveHome();
-    if (others.length) this.event(`You just finished building ${p.title}${p.name ? ` called "${p.name}"` : ''} on your island! Show it to your friends.`, this.friend, 'cheer');
+    const { site } = p;
+    this.built.push({ x: site.x, z: site.z, r: site.r });
+    this.buddy.log(`AI friend: finished building ${p.title}${p.name ? `, “${p.name}”,` : ''} ${this.home ? 'on its own island' : `on "${this.island.name}"`}, in ${Math.round((now - p.startedAt) / 1000)} s.`);
+    this.note(`you finished building ${p.title}${p.name ? ` ("${p.name}")` : ''}${p.forName ? ` for ${p.forName}` : ''}`);
+    // Its diary names only friends it knows by their logins.
+    const known = this.usernames.has(p.for) ? p.forName : '';
+    this.buddy.memory.write(`I built ${p.title}${p.name ? ` called "${p.name}"` : ''}${known ? ` for ${known}` : p.for ? ' for a friend' : ''} ${this.home ? 'on my island' : `on ${this.island.name}`}.`);
+    if (this.home) {
+      const builds = this.buddy.builds;
+      builds.push({ title: p.title, name: p.name, icon: p.icon, at: now, x: site.x, z: site.z, r: site.r, ...(p.key ? { key: p.key, color: p.color, big: p.big } : { what: p.what.slice(0, 200) }) });
+      if (builds.length > BUILDS_KEPT) builds.splice(0, builds.length - BUILDS_KEPT);
+      this.restUntil = now + between(this.others().length ? REST_WITH_FRIENDS_MS : REST_ALONE_MS, this.random);
+      this.buddy.saveHome();
+    }
+    const whose = p.asked ? `, which ${p.forName} asked for` : p.forName ? `, a surprise for ${p.forName}` : '';
+    if (this.others().length) this.event(`You just finished building ${p.title}${p.name ? ` (you called it "${p.name}")` : ''}${whose}! Show it to your friends, proud and happy, and ask what they think.`, p.for || this.friend, 'cheer');
     else this.emote('cheer');
+    const next = this.wanted;
+    this.wanted = null;
+    if (next) this.wantBuild(next);
+  }
+
+  // Asked to stop: what is built stays, nothing more goes down, and nothing
+  // waits to be built next.
+  stopBuilding() {
+    this.wanted = null;
+    if (this.designing) {
+      this.buddy.log(`AI friend: stopped working out how to build ${this.designing.what}, as asked.`);
+      this.designing = null;
+    }
+    const p = this.project;
+    if (!p) return;
+    this.project = null;
+    const now = this.now();
+    this.built.push({ x: p.site.x, z: p.site.z, r: p.site.r });
+    this.buddy.log(`AI friend: stopped building ${p.title} on "${this.island.name}", as asked: ${p.next} of ${p.blocks.length} blocks down.`);
+    this.note(`you stopped building ${p.title}, as asked`);
+    if (this.home) {
+      this.buddy.builds.push({ title: `${p.title} (half built)`, name: p.name, icon: p.icon, at: now, x: p.site.x, z: p.site.z, r: p.site.r });
+      this.restUntil = now + between(REST_WITH_FRIENDS_MS, this.random);
+      this.buddy.saveHome();
+    }
+  }
+
+  // The name of the island's owner, when it is somebody else.
+  ownerName() {
+    const owner = this.players.get(this.host);
+    return owner && owner.id !== this.me ? owner.name : '';
+  }
+
+  // The language its friends here talk in, by the last thing one of them
+  // (pid, if given) said.
+  langHere(pid = 0) {
+    const theirs = [...this.chat].reverse().find((c) => !c.mine && (!pid || c.pid === pid));
+    return languageOf(theirs?.text ?? this.others().map((p) => p.name).join(' '));
   }
 
   // Wanting to go somewhere (up too) and getting nowhere for a second or more.
@@ -1295,7 +2013,7 @@ export class Visit extends EventEmitter {
   // Asks the model what to say and do, one question at a time: a newer
   // reason to talk while it thinks replaces an older one waiting.
   think(ask) {
-    if (this.ended || !this.world) return;
+    if (this.ended || this.going || !this.world) return;
     if (this.thinking) {
       // Leaving matters more than anything else waiting.
       if (this.pending?.then !== 'leave') this.pending = ask;
@@ -1305,31 +2023,95 @@ export class Visit extends EventEmitter {
     this.answer(ask)
       .catch((error) => {
         this.buddy.log(`AI friend: no answer from the model (${error.message}).`);
-        return { say: '', action: ask.emote || 'none', stamp: 'none' };
+        return replyOf([]);
       })
-      .then((reply) => this.safely(() => this.act(reply ?? {}, ask)))
+      .then((reply) => this.safely(() => this.act(reply ?? replyOf([]), ask)))
       .finally(() => {
         this.thinking = false;
         const next = this.pending;
         this.pending = null;
-        if (next && !this.ended) this.think(next);
+        if (next && !this.ended && !this.going) this.think(next);
       });
   }
 
+  // What its model says and does, as tool calls (TALK_TOOLS), read (replyOf).
   async answer(ask) {
+    const about = await this.personality(ask);
+    await this.lookingUp;
     const messages = [
       { role: 'system', content: systemPrompt(this.name) },
-      { role: 'user', content: this.situation(ask, await this.personality(ask)) },
+      { role: 'user', content: this.situation(ask, about) },
     ];
-    return this.buddy.ask(messages, ANSWER_SCHEMA, `what to say on “${this.world?.name ?? this.island.name}”${ask.admin ? ', asked from the admin page' : ''}${ask.then === 'leave' ? ', leaving' : ''}`);
+    const to = this.players.get(ask.to);
+    const res = await this.buddy.askTools(messages, TALK_TOOLS, `what to say on “${this.world?.name ?? this.island.name}”${ask.admin ? ', asked from the admin page' : ''}${ask.then === 'leave' ? ', leaving' : ''}`, {
+      effort: TALK_EFFORT,
+      maxTokens: TALK_TOKENS,
+      schema: ANSWER_SCHEMA,
+      calls: (answer) => callsOf(answer, { who: to?.name ?? '' }),
+    });
+    return replyOf(res.calls, res.content);
   }
 
-  // Friends' usernames, from what the island says of them.
+  // Friends' usernames, from what the island says of them; and a friend
+  // with a login met (once a visit), for its memory.
   async lookUp(who) {
     for (const [pid, hash] of Object.entries(who ?? {})) {
       const username = typeof hash === 'string' ? await this.buddy.usernameOf(hash) : '';
-      if (username) this.usernames.set(Number(pid), username);
+      if (!username) continue;
+      const id = Number(pid);
+      this.usernames.set(id, username);
+      const p = this.players.get(id);
+      if (!p) continue;
+      const key = usernameKey(username);
+      if (!this.metHere.has(key)) {
+        this.metHere.add(key);
+        if (this.buddy.memory.knows(username)) this.oldFriends.add(key);
+        this.buddy.memory.met(username, p.name);
+      }
+      this.together.set(username, p.name);
     }
+  }
+
+  // Something to remember about a friend here, by the name its model gave:
+  // a friend with a login for good (memory.js), a guest for this visit only.
+  remember({ who, fact, important }, ask) {
+    const name = who.trim().toLowerCase();
+    const others = this.others();
+    const p = others.find((q) => q.name.toLowerCase() === name || cleanName(q.name).toLowerCase() === name) ?? (others.length === 1 ? others[0] : this.players.get(ask.to));
+    if (!p) return;
+    const username = this.usernames.get(p.id);
+    if (username) {
+      if (this.buddy.memory.note(username, fact, important ? 3 : 2)) this.buddy.log(`AI friend: remembers something new about ${p.name}.`);
+      return;
+    }
+    const notes = this.guestNotes.get(p.id) ?? [];
+    notes.push(fact.trim().slice(0, 160));
+    this.guestNotes.set(p.id, notes.slice(-10));
+  }
+
+  // A line said on the island, for its look back.
+  heardLine(name, text) {
+    this.transcript.push(`${name}: ${text}`);
+    if (this.transcript.length > TRANSCRIPT_KEEP) this.transcript.splice(0, this.transcript.length - TRANSCRIPT_KEEP);
+  }
+
+  // A look back over the time with the friends it knows by their logins,
+  // to remember it (Buddy.reflect): what was said since the last look back,
+  // and what happened. Whether there was anything to look back on.
+  reflect() {
+    const since = this.reflectedAt;
+    const said = this.transcript.splice(0);
+    const done = this.journal.filter((j) => j.at > since).map((j) => j.text);
+    const friends = [...this.together].map(([username, name]) => ({ username, name }));
+    this.reflectedAt = this.now();
+    // Those still here are looked back on with the time to come.
+    const here = new Set(this.others().map((p) => this.usernames.get(p.id)).filter(Boolean));
+    this.together = new Map([...this.together].filter(([username]) => here.has(username)));
+    if (!friends.length || (!said.length && !done.length)) return false;
+    const owner = this.ownerName();
+    const where = this.home ? `your own island "${this.world?.name ?? this.island.name}"` : `the island "${this.world?.name ?? this.island.name}"${owner ? `, ${owner}'s island` : ''}`;
+    this.buddy.reflect({ where, said, done, friends }).catch((error) => this.buddy.log(`AI friend: could not look back (${error.message}).`));
+    return true;
   }
 
   // Where what it knows of a friend is kept, and by what id: their username,
@@ -1394,24 +2176,24 @@ export class Visit extends EventEmitter {
     }
   }
 
-  // What the model is told about the island, who is there and what was said.
-  // about: lines about their personality, from personality().
+  // What the model is told about the island, who is there, what it
+  // remembers of them, what happened and what was said. about: lines about
+  // their personality, from personality().
   situation(ask, about = []) {
     const b = this.body;
     const w = this.world;
+    const now = this.now();
     const steps = (s) => Math.round(Math.hypot(s[0] - b.x, s[2] - b.z));
     const lines = [];
     const kind = { sunny: 'sunny', snowy: 'snowy', candy: 'candy', flat: 'flat', park: 'fun park', race: 'racing', zoo: 'zoo', escape: 'escape' }[w.theme] ?? w.theme;
-    const owner = this.players.get(this.host);
-    const when = `In the game it is ${isNight(this.env.time ?? 0.4) ? 'night' : 'day'}${this.env.weather && this.env.weather !== 'clear' ? ` and ${this.env.weather}` : ''}. ${whenReal(this.now())}`;
+    const owner = this.ownerName();
+    const when = `In the game it is ${isNight(this.env.time ?? 0.4) ? 'night' : 'day'}${this.env.weather && this.env.weather !== 'clear' ? ` and ${this.env.weather}` : ''}. ${whenReal(now)}`;
     if (this.home) {
       lines.push(`You are on your own ${kind} island "${w.name}", where you build big things for friends to visit. ${when}`);
-      const built = this.buddy.builds.slice(-6).map((b) => b.title.replace(/^an? /, ''));
+      const built = this.buddy.builds.slice(-6).map((x) => `${x.title.replace(/^an? /, '')}${x.name ? ` ("${x.name}")` : ''}`);
       if (built.length) lines.push(`You have built here: ${built.join(', ')}.`);
-      if (this.project) lines.push(`You are building ${this.project.title} now (layer ${this.project.next + 1} of ${this.project.layers.length}).`);
-      lines.push(`Here, action "build" starts your next big build (${PROJECTS.map((p) => p.name).join(', ')}): use it when a friend asks you to build something. Leave "stamp" as "none".`);
     } else {
-      lines.push(`You are visiting the ${kind} island "${w.name}"${owner && owner.id !== this.me ? `, ${owner.name}'s island` : ''}. ${when}`);
+      lines.push(`You are visiting the ${kind} island "${w.name}"${owner ? `, ${owner}'s island` : ''}. ${when}`);
     }
     const friends = this.others().map((p) => {
       const bits = [`${steps(p.s)} steps away`];
@@ -1432,11 +2214,25 @@ export class Visit extends EventEmitter {
     }
     if (this.monsters.length) lines.push(`There are ${this.monsters.length} grumpy monsters on the island.`);
     if (this.defense) lines.push('It is a tower defense island: monsters march to the Star Stone, and towers on the pads stop them.');
-    const canBuild = this.settings.build !== 'host' || this.host === this.me;
-    if (!canBuild) lines.push('Only the island owner builds here, so you cannot build.');
-    else if (this.now() - this.builtAt < BUILD_GAP_MS) lines.push('You just built something, so you cannot build again for a few seconds: say you will in a moment.');
+    const cannot = this.cannotBuild();
+    const p = this.project;
+    if (cannot) lines.push(cannot);
+    else if (p) {
+      lines.push(`You are building ${p.title}${p.name ? ` ("${p.name}")` : ''}${p.forName ? ` for ${p.forName}` : ''} right now (${Math.min(p.next, p.blocks.length)} of ${p.blocks.length} blocks${p.parts[p.part]?.part ? `, the ${p.parts[p.part].part}` : ''}), and you can talk as you build. Something else asked for now is built after it.`);
+      const parts = p.parts.map((x, k) => (!x?.part ? '' : k < p.part ? `${x.part} (done)` : k === p.part ? `${x.part} (now)` : x.part)).filter(Boolean);
+      if (parts.length > 1) lines.push(`Its parts, in the order you build them: ${parts.join(', ')}.`);
+    }
+    else if (this.designing) lines.push(`You are working out how to build ${this.designing.what} right now, and start building it in a moment.`);
+    else if (now - this.builtAt < BUILD_GAP_MS) lines.push('You just put down a stamp, so wait a few seconds before another.');
     else lines.push('You may build here.');
+    if (this.wanted) lines.push(`After that you build ${this.wanted.what}, as ${this.players.get(this.wanted.for)?.name ?? 'a friend'} asked.`);
     lines.push(`You are ${this.mode === 'stay' ? 'waiting where you are' : `with ${this.players.get(this.friend)?.name ?? 'your friends'}`}.`);
+    const memories = this.memories(ask);
+    if (memories.length) lines.push('', ...memories);
+    const diary = this.buddy.memory.lately(3);
+    if (diary.length) lines.push('', 'Your own days lately, from your diary:', ...diary);
+    const happened = this.journal.slice(-8);
+    if (happened.length) lines.push('', 'What happened here so far:', ...happened.map((j) => `- ${ago(j.at, now)}: ${j.text}`));
     if (this.chat.length) {
       lines.push('', 'What was said (newest last):');
       for (const c of this.chat.slice(-10)) lines.push(`${c.mine ? `${this.name} (you)` : c.name}: ${c.text}`);
@@ -1448,36 +2244,63 @@ export class Visit extends EventEmitter {
     else if (theirs) lines.push(`${theirs.name} just said: "${theirs.text}"`, `Answer ${to?.name ?? theirs.name}. Do not repeat what you said before.`);
     else lines.push(`Say something to ${to?.name ?? 'your friends'}.`);
     lines.push(...about);
-    if (ask.bye) lines.push('They are saying goodbye to you: say a friendly bye, and use action leave.');
+    if (ask.bye) lines.push('They are saying goodbye to you: say a friendly bye, and leave.');
     if (ask.admin) lines.push('"Admin" is not a player on the island: they are the person who looks after this server, trying you out from its page. Be yourself with them, as friendly as ever.');
-    lines.push(`Write "say" in ${ask.lang ?? languageOf(theirs?.text ?? `${w.name} ${this.others().map((p) => p.name).join(' ')}`)}.`);
+    lines.push(`Write "say" in ${ask.lang ?? languageOf(theirs?.text ?? `${w.name} ${this.others().map((q) => q.name).join(' ')}`)}.`);
     return lines.join('\n');
   }
 
+  // What comes to mind about the friends here, for its model: the one it
+  // answers first, then the others (three at most). A friend with a login it
+  // remembers from before (memory.js); of a guest, only what they told it
+  // on this visit.
+  memories(ask) {
+    const first = (q) => (q.id === ask.to ? 2 : q.id === this.friend ? 1 : 0);
+    const lines = [];
+    for (const q of this.others().sort((x, y) => first(y) - first(x)).slice(0, 3)) {
+      const username = this.usernames.get(q.id);
+      if (username) {
+        lines.push(...this.buddy.memory.recall(username, q.name));
+        continue;
+      }
+      const notes = this.guestNotes.get(q.id);
+      if (notes?.length) lines.push(`What ${q.name} told you today:`, ...notes.map((n) => `- ${n}`));
+    }
+    return lines;
+  }
+
+  // An answer: what to remember, at once; its lines said after a moment, as
+  // if typing them; and what it does.
   act(reply, ask) {
     if (this.ended) return;
     const now = this.now();
-    const say = tidySay(reply.say, this.name);
-    const action = ACTIONS.includes(reply.action) ? reply.action : 'none';
-    const delay = say ? (Math.min(3000, 400 + [...say].length * 30) + Math.max(0, this.saidAt + TALK_GAP_MS - now)) * this.buddy.pauses : 0;
-    setTimeout(() => this.safely(() => this.speak(say, action, reply, ask)), delay);
+    for (const r of reply.remember) this.remember(r, ask);
+    // Going (a goodbye said, or time to): nothing more to think about here.
+    if (ask.then === 'leave' || (reply.action === 'leave' && !this.home)) {
+      this.going = true;
+      this.pending = null;
+    }
+    const says = reply.says.map((s) => tidySay(s, this.name)).filter(Boolean);
+    const first = says[0] ?? '';
+    const delay = first ? (Math.min(3000, 400 + [...first].length * 30) + Math.max(0, this.saidAt + TALK_GAP_MS - now)) * this.buddy.pauses : 0;
+    this.typingUntil = now + delay;
+    setTimeout(() => this.safely(() => this.speak(says, reply, ask)), delay);
   }
 
-  // What it says out loud, after a moment as if typing, and what it does.
-  speak(say, action, reply, ask) {
+  // What it says out loud, and what it does.
+  speak(says, reply, ask) {
     if (this.ended) return;
-    if (say) {
-      this.saidAt = this.now();
-      this.link.send({ t: 'say', text: say });
+    const [first, ...more] = says;
+    if (first) this.sayNow(first);
+    // Its next line, and a question to find their MBTI (word for word), each
+    // a line of its own a moment later.
+    let wait = first ? QUESTION_GAP_MS : 0;
+    for (const text of [...more, ask.question ?? ''].filter(Boolean)) {
+      this.later(wait, () => this.sayNow(text));
+      wait += QUESTION_GAP_MS + [...text].length * 25;
     }
-    // A question to find their MBTI, word for word, as a line of its own.
-    if (ask.question) {
-      setTimeout(() => this.safely(() => {
-        if (this.ended) return;
-        this.saidAt = this.now();
-        this.link.send({ t: 'say', text: ask.question });
-      }), (say ? QUESTION_GAP_MS : 0) * this.buddy.pauses);
-    }
+    this.typingUntil = this.now() + (more.length || ask.question ? wait * this.buddy.pauses : 0);
+    let action = reply.action;
     // On its own island it stays: a goodbye is a wave.
     if (this.home && action === 'leave') action = 'wave';
     if (ask.then === 'leave' || action === 'leave') {
@@ -1485,18 +2308,39 @@ export class Visit extends EventEmitter {
       if (action !== 'leave') this.emote('wave');
       return;
     }
-    this.doAction(action, reply.stamp, ask);
+    if (reply.stop) this.stopBuilding();
+    if (reply.build) this.askedToBuild(reply.build, ask);
+    else if (reply.stamp) this.build(reply.stamp);
+    this.doAction(action, ask);
   }
 
-  doAction(action, stamp, ask) {
+  // A line said on the island, now.
+  sayNow(text) {
+    this.saidAt = this.now();
+    this.link.send({ t: 'say', text });
+  }
+
+  // Its build tool called: what it looks like in its model's words, or
+  // (from a model that only said to build) in the friend's own.
+  askedToBuild({ what, size }, ask) {
+    const to = this.players.has(ask.to) ? ask.to : this.friend;
+    const theirs = ask.why ? null : [...this.chat].reverse().find((c) => !c.mine && (!to || c.pid === to));
+    const words = what || theirs?.text || '';
+    if (!words) {
+      // On its own island, its next build, now.
+      if (this.home) this.buildSoon();
+      return;
+    }
+    this.wantBuild({ what: words, size, for: to, lang: ask.lang ?? this.langHere(to) });
+  }
+
+  doAction(action, ask) {
     const friend = this.players.get(ask.to) ?? this.players.get(this.friend);
     if (action === 'none' && ask.emote) action = ask.emote;
     if (EMOTE_ACTIONS.has(action)) this.emote(action);
     else if (action === 'follow') this.mode = 'follow';
     else if (action === 'stay') this.mode = 'stay';
     else if (action === 'pet' && friend?.look?.pet) this.link.send({ t: 'pet', op: 'pet', pid: friend.id });
-    else if (action === 'build' && this.home) this.buildSoon();
-    else if (action === 'build' && STAMP_KEYS.includes(stamp)) this.build(stamp);
   }
 
   // ------------------------------------------------ Go
@@ -1648,7 +2492,7 @@ export class Visit extends EventEmitter {
 
   // Asked to build on its own island: the next build, now.
   buildSoon() {
-    if (this.project) return;
+    if (this.project || this.designing) return;
     this.buildAsked = true;
     this.restUntil = 0;
     this.full = false;
@@ -1707,8 +2551,9 @@ export class Visit extends EventEmitter {
     if (this.ended || !this.welcomed) return `${this.name} is not on that island yet.`;
     const now = this.now();
     this.quietAt = now + between(QUIET_MS, this.random);
+    this.heardAt = now;
     this.leaveAt = Math.min(this.arrivedAt + MOST_STAY_MS, Math.max(this.leaveAt, now + STAY_MORE_MS));
-    this.chat.push({ name: ADMIN_NAME, text, mine: false, admin: true });
+    this.chat.push({ name: ADMIN_NAME, text, mine: false, admin: true, at: now });
     if (this.chat.length > CHAT_KEEP) this.chat.splice(0, this.chat.length - CHAT_KEEP);
     // A moment for the line to be finished, as with a player, then the model.
     const bye = !this.home && isGoodbye(text);
@@ -1724,6 +2569,13 @@ export class Visit extends EventEmitter {
     this.ended = true;
     clearInterval(this.ticker);
     clearTimeout(this.listenTimer);
+    for (const t of this.timers) clearTimeout(t);
+    // Looked back on, to remember (not when the server stops: no time), or
+    // at least a line in its diary for a visit with friends.
+    if (this.welcomed && why !== 'stopped' && why !== 'closed' && why !== 'mistake' && !this.reflect() && !this.home && this.company) {
+      const owner = this.ownerName();
+      this.buddy.memory.write(`I visited ${this.world?.name ?? this.island.name}${owner ? `, ${owner}'s island` : ''}, and played with ${this.company === 1 ? 'a friend' : `${this.company} friends`}.`);
+    }
     if (!quiet || why === 'stopped') this.link.send({ t: 'leave' });
     // A moment for the goodbye to go before the connection does.
     setTimeout(() => this.link.close(why), 300).unref?.();

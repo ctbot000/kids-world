@@ -8,7 +8,7 @@
 // islands it is on with what is said there, has it say something there as
 // its own words, talks with it there as a player would (the model's answer
 // said on the island), and sends it home from one. It keeps an island of its own,
-// where it builds what the model picks a layer at a time, kept over a
+// where it builds what the model picks block by block, kept over a
 // restart, and the admin page sees what it is doing there. The keeper lists it as a player to invite and
 // passes invitations on to it. The model here is a stand-in; visiting a
 // browser's island peer to peer is in e2e.test.js.
@@ -23,6 +23,7 @@ import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import * as B from '../public/js/shared/blocks.js';
 import { ALONE_MS, Buddy, BYE_MS, DEFAULT_NAME, isGoodbye, languageOf, systemPrompt, tidySay, whenReal } from '../server/buddy.js';
 import { PUBLIC_ISLAND_NAME, PublicAdventure } from '../server/adventure.js';
+import { compileDesign } from '../server/design.js';
 import { adminHandler } from '../server/admin.js';
 import { dayOf, FriendControl, TokenUsage, USAGE_FILE } from '../server/friend.js';
 import { createIdentity, Keeper, KeeperStore } from '../server/keeper.js';
@@ -551,7 +552,7 @@ test('the admin page saves its settings and applies them, shows where it is and 
   const put = (body, headers = { 'X-Kids-World-Admin': '1' }) => fetch(base, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
   let state = await (await fetch(base)).json();
-  assert.deepEqual(state.settings, { on: true, name: DEFAULT_NAME, model: 'glm-5.3-flash', wander: true, maxVisits: 2, home: true });
+  assert.deepEqual(state.settings, { on: true, name: DEFAULT_NAME, model: 'glm-5.4', wander: true, maxVisits: 2, home: true });
   assert.equal(state.saved, false, 'from the environment until saved');
   assert.equal(state.ready, true);
   assert.deepEqual(state.models, ['gemma3:4b', 'llama3.2:3b']);
@@ -573,7 +574,10 @@ test('the admin page saves its settings and applies them, shows where it is and 
   assert.equal(calls[0].about, 'what to say on “Maple Fields”');
   assert.deepEqual(calls[0].messages.map((m) => m.role), ['system', 'user']);
   assert.match(calls[0].messages[1].content, /Friends here: Minji/);
-  assert.deepEqual(calls[0].answer, { say: 'Hi Minji!', action: 'none', stamp: 'none' });
+  // What came back, as the tools it called (a model that calls none answers
+  // in JSON, its schema in the log too).
+  assert.deepEqual(calls[0].answer.calls.map((c) => [c.name, c.args]), [['say', { text: 'Hi Minji!' }]]);
+  assert.ok(calls[0].tools.includes('build') && calls[0].tools.includes('remember'));
   assert.ok(calls[0].schema.properties.say);
   assert.equal((await fetch(`${base}/llm`, { method: 'POST', headers: { 'X-Kids-World-Admin': '1' } })).status, 405);
 
@@ -656,7 +660,7 @@ test('the admin page saves its settings and applies them, shows where it is and 
   again.stop();
 });
 
-test('it keeps an island of its own, builds there what the model picks a layer at a time, and has it again after a restart', async () => {
+test('it keeps an island of its own, builds there what the model picks block by block, and has it again after a restart', async () => {
   const dir = await tempDir();
   const homeFile = join(dir, 'ai-friend-island.json');
   const llm = model((prompt) => {
@@ -667,7 +671,7 @@ test('it keeps an island of its own, builds there what the model picks a layer a
   });
   const rooms = new Map();
   const lines = [];
-  const buddy = friend({ llm, rooms, home: true, homeFile, layerMs: 30, firstBuildMs: 0, log: (text) => lines.push(text) });
+  const buddy = friend({ llm, rooms, home: true, homeFile, blockMs: 2, firstBuildMs: 0, log: (text) => lines.push(text) });
   await buddy.start();
   assert.equal(rooms.size, 1, 'an island of its own on this server');
   const [{ room }] = rooms.values();
@@ -679,9 +683,11 @@ test('it keeps an island of its own, builds there what the model picks a layer a
   assert.equal(room.listing().players, 1, 'on the list of open islands');
   assert.equal(buddy.wanderOnce(), null, 'never visiting itself');
 
-  // It picks what to build, walks over and builds it a layer at a time, saying what it does.
-  const doing = await eventually(() => buddy.home.summary().doing.match(/^Building a teal rocket \(“Star Zoomer”\): layer \d+ of \d+$/));
+  // It picks what to build, walks over and builds it block by block, saying what it does.
+  const doing = await eventually(() => buddy.home.summary().doing.match(/^Building a teal rocket \(“Star Zoomer”\): block \d+ of \d+$/));
   assert.ok(doing);
+  const project = buddy.home.summary().project;
+  assert.ok(project.blocks > 50 && project.done < project.blocks, 'one block after another');
   assert.match(llm.asked.find((p) => p.includes('Things you can build')), /- rocket: a rocket/);
   await eventually(() => buddy.builds.length === 1, 30000);
   assert.deepEqual(
@@ -704,10 +710,11 @@ test('it keeps an island of its own, builds there what the model picks a layer a
   await eventually(() => minji.of('say').some((m) => m.pid === pip.id && m.text === 'Bye Minji! See you!'));
   await new Promise((done) => setTimeout(done, 2 * BYE_MS * PAUSES));
   assert.ok(buddyIn(room), 'still on its own island');
+  // Asked for a castle, it builds one (without its model's designs, the
+  // ready-made castle), though the friend who asked was just talking with it.
   minji.say({ t: 'say', text: 'build a castle' });
-  await eventually(() => llm.asked.some((p) => p.includes('A friend asked you to build something')));
-  // Built though the friend who asked was just talking with it.
   await eventually(() => buddy.builds.length === 2, 30000);
+  assert.equal(buddy.builds[1].key, 'castle');
 
   // Stopped and started again, as after a restart: the same island, with the rocket, and it its owner.
   await buddy.stop();
@@ -725,6 +732,182 @@ test('it keeps an island of its own, builds there what the model picks a layer a
   assert.equal(room2.host, pip2.id);
   assert.equal(again.builds.length, 2);
   await again.stop();
+});
+
+// A model that calls tools, as GLM-5.4 does: act(prompt, tool names) gives
+// its calls; chat answers in JSON (an idea, a look back). Remembers what it
+// was asked.
+function toolModel({ act = () => [], chat = () => ({}) } = {}) {
+  const asked = [];
+  return {
+    model: 'stand-in',
+    asked,
+    problems: {},
+    problem: async () => '',
+    act: async (messages, tools) => {
+      const prompt = messages.at(-1).content;
+      asked.push(prompt);
+      const calls = act(prompt, tools.map((t) => t.function.name)) ?? [];
+      return { content: '', reasoning: '', calls: calls.map((c, k) => ({ id: `call_${asked.length}_${k}`, ...c })) };
+    },
+    chat: async (messages) => {
+      const prompt = messages.at(-1).content;
+      asked.push(prompt);
+      return chat(prompt);
+    },
+  };
+}
+
+const cube = (from, to, block, more = {}) => ({ shape: 'box', from, to, block, ...more });
+const said = (kid, pid, text) => kid.of('say').some((m) => m.pid === pid && m.text === text);
+// Its build edits, each a list of [x, y, z, block].
+const builtBy = (kid, pid) => kid.of('edit').filter((m) => m.by === pid && m.kind === 'build').map((m) => Array.from({ length: m.cells.length / 4 }, (_, i) => m.cells.slice(i * 4, i * 4 + 4)));
+
+test('asked to build anything, its model designs it, and it builds it block by block in front of the friend, talking as it goes; asked to stop, it stops', async () => {
+  const { room, rooms, island } = server();
+  const minji = child(room);
+  const dragon = {
+    name: 'Sparky Jr.',
+    parts: [
+      { part: 'legs', say: 'Legs first!', shapes: [cube([-2, 0, 0], [-2, 1, 0], 'green brick'), cube([2, 0, 0], [2, 1, 0], 'green brick')] },
+      { part: 'body', say: 'Now a big belly!', shapes: [cube([-2, 2, -1], [2, 4, 1], 'green brick')] },
+      { part: 'head', say: '', shapes: [cube([-1, 5, -2], [1, 6, 0], 'lime brick'), cube([0, 6, -2], [0, 6, -2], 'black brick')] },
+    ],
+  };
+  const tower = { name: 'Sky Tower', parts: [{ part: 'tower', say: 'Up and up!', shapes: [cube([-2, 0, -2], [2, 24, 2], 'stone', { hollow: true })] }] };
+  const llm = toolModel({
+    act: (prompt, tools) => {
+      if (tools.includes('blueprint')) return [{ name: 'blueprint', args: prompt.includes('tower') ? tower : dragon }];
+      if (prompt.includes('Minji just said: "build me a dragon"')) return [{ name: 'say', args: { text: 'A dragon? Yes!' } }, { name: 'say', args: { text: 'Let me think how.' } }, { name: 'build', args: { what: 'a small green dragon with a lime head', size: 'small' } }];
+      if (prompt.includes('Minji just said: "now a tall tower"')) return [{ name: 'say', args: { text: 'A tower, coming up!' } }, { name: 'build', args: { what: 'a tall stone tower', size: 'big' } }];
+      if (prompt.includes('Minji just said: "stop building please"')) return [{ name: 'say', args: { text: 'Okay, I stopped!' } }, { name: 'stop_building', args: {} }];
+      if (prompt.includes('You just finished building')) return [{ name: 'say', args: { text: 'Ta-da! Do you like it?' } }, { name: 'do', args: { action: 'cheer' } }];
+      if (prompt.includes('invited you')) return [{ name: 'say', args: { text: 'Hi Minji!' } }];
+      return [];
+    },
+  });
+  const buddy = friend({ llm, rooms, blockMs: 25 });
+  await buddy.start();
+  assert.equal(buddy.invited(island, 'Minji'), '');
+  const pip = await eventually(() => buddyIn(room));
+  await eventually(() => said(minji, pip.id, 'Hi Minji!'));
+  const before = { ...room.players.get(minji.me) };
+  minji.say({ t: 'say', text: 'build me a dragon' });
+  // Two lines, one after the other, then the design asked for.
+  await eventually(() => said(minji, pip.id, 'Let me think how.'));
+  const lines = minji.of('say').filter((m) => m.pid === pip.id).map((m) => m.text);
+  assert.ok(lines.indexOf('A dragon? Yes!') < lines.indexOf('Let me think how.'));
+  const design = await eventually(() => llm.asked.find((p) => p.startsWith('Design this build: a small green dragon with a lime head')));
+  assert.match(design, /Size: small\./);
+  assert.match(design, /Write each part's "say" in English\./);
+  await eventually(() => said(minji, pip.id, 'Legs first!'));
+  await eventually(() => said(minji, pip.id, 'Ta-da! Do you like it?'), 30000);
+  assert.match(llm.asked.find((p) => p.includes('You just finished building')), /You just finished building a small green dragon \(you called it "Sparky Jr\."\), which Minji asked for!/);
+
+  // One block at a time, every one of the design's, from the ground up.
+  const blocks = builtBy(minji, pip.id).filter((cells) => cells.every((c) => c[3] !== B.AIR));
+  const { cells } = compileDesign(dragon);
+  assert.equal(blocks.length, cells.length, 'every block');
+  assert.ok(blocks.every((e) => e.length === 1), 'one at a time');
+  const ys = blocks.map((e) => e[0][1]);
+  assert.ok(ys[0] < ys.at(-1) && ys.slice(0, 4).every((y) => y === ys[0] || y === ys[0] + 1), 'the legs first, on the ground');
+  for (const [[x, y, z, id]] of blocks) assert.equal(room.world.get(x, y, z), id, 'and there on the island');
+  const mid = { x: blocks.reduce((n, e) => n + e[0][0], 0) / blocks.length, z: blocks.reduce((n, e) => n + e[0][2], 0) / blocks.length };
+  assert.ok(Math.hypot(mid.x - before.s[0], mid.z - before.s[2]) < 15, 'a few steps from Minji');
+  const visit = buddy.visits.get(island.code);
+  assert.ok(visit.journal.some((j) => j.text === 'you finished building a small green dragon ("Sparky Jr.") for Minji'));
+  assert.equal(buddy.memory.diary.at(-1).text, 'I built a small green dragon called "Sparky Jr." for a friend on Maple Fields.', 'a guest, unnamed in its diary');
+
+  // Another build, stopped partway when she asks.
+  const done = blocks.length;
+  minji.say({ t: 'say', text: 'now a tall tower' });
+  await eventually(() => said(minji, pip.id, 'Up and up!'), 20000);
+  await eventually(() => builtBy(minji, pip.id).filter((cells) => cells.every((c) => c[3] !== B.AIR)).length > done + 5, 20000);
+  assert.match(visit.summary().doing, /^Building a tall stone tower \(“Sky Tower”\) for Minji: block \d+ of \d+$/);
+  assert.equal(visit.summary().project.for, 'Minji');
+  minji.say({ t: 'say', text: 'stop building please' });
+  await eventually(() => said(minji, pip.id, 'Okay, I stopped!'));
+  await eventually(() => !visit.project);
+  const stoppedAt = builtBy(minji, pip.id).length;
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(builtBy(minji, pip.id).length, stoppedAt, 'nothing more put down');
+  assert.ok(stoppedAt - done < compileDesign(tower).cells.length, 'the tower left half built');
+  assert.ok(visit.journal.some((j) => j.text === 'you stopped building a tall stone tower, as asked'));
+});
+
+test('without a model that designs, asked for something it has no ready-made build of, it says sorry; something it has, it builds', async () => {
+  const { room, rooms, island } = server();
+  const minji = child(room);
+  const llm = model((prompt) => {
+    if (prompt.includes('Minji just said: "build a purple dinosaur"')) return { say: 'Okay!', action: 'build', stamp: 'none', build: 'a purple dinosaur' };
+    if (prompt.includes('Minji just said: "a red rocket then"')) return { say: 'A rocket!', action: 'build', stamp: 'none', build: 'a red rocket' };
+    if (prompt.includes('this time you could not')) return { say: 'Oh no, I could not work that one out!', action: 'none', stamp: 'none' };
+    return { say: 'Hi!', action: 'none', stamp: 'none' };
+  });
+  const buddy = friend({ llm, rooms, blockMs: 2 });
+  await buddy.start();
+  buddy.invited(island, 'Minji');
+  const pip = await eventually(() => buddyIn(room));
+  await eventually(() => said(minji, pip.id, 'Hi!'));
+  minji.say({ t: 'say', text: 'build a purple dinosaur' });
+  await eventually(() => said(minji, pip.id, 'Oh no, I could not work that one out!'));
+  assert.match(llm.asked.at(-1), /You tried to work out how to build a purple dinosaur, but this time you could not\. Say sorry, and offer one of the things you know how to build by heart instead: castle, lighthouse, rocket/);
+  assert.ok(!builtBy(minji, pip.id).length, 'nothing built');
+  minji.say({ t: 'say', text: 'a red rocket then' });
+  const visit = buddy.visits.get(island.code);
+  await eventually(() => visit.journal.some((j) => j.text === 'you finished building a red rocket for Minji'), 30000);
+  const red = B.TOY_BRICKS[0];
+  assert.ok(builtBy(minji, pip.id).flat().filter((c) => c[3] === red).length > 20, 'a red rocket, block by block');
+});
+
+test('it remembers a friend by their login, what they told it and their time together, which come back to it the next time', async () => {
+  const dir = await tempDir();
+  const memoryFile = join(dir, 'ai-friend-memory.json');
+  const { room, rooms, island } = server();
+  const logins = async () => [{ device: 'minji-device', login: { username: 'minji_01' } }];
+  const minji = child(room, 'Minji', undefined, { friendWho: friendWho('minji-device') });
+  const llm = toolModel({
+    act: (prompt) => {
+      if (prompt.includes('Minji just said: "my puppy Biscuit loves dinosaurs too"')) return [{ name: 'say', args: { text: 'Biscuit and dinosaurs, so cool!' } }, { name: 'remember', args: { who: 'Minji', fact: 'has a puppy called Biscuit who loves dinosaurs', important: true } }];
+      if (prompt.includes('Minji just said: "bye Pip"')) return [{ name: 'say', args: { text: 'Bye Minji!' } }, { name: 'do', args: { action: 'leave' } }];
+      if (prompt.includes('Say hello')) return [{ name: 'say', args: { text: 'Hello!' } }];
+      return [];
+    },
+    chat: (prompt) => (prompt.includes('Look back over this time') ? { friends: [{ name: 'Minji', remember: ['loves dinosaurs'], important: [], forget: [], time: 'talked about dinosaurs and her puppy' }], diary: 'I met Minji and her puppy Biscuit today.' } : {}),
+  });
+  const buddy = friend({ llm, rooms, logins, memoryFile });
+  await buddy.start();
+  assert.equal(buddy.invited(island, 'Minji'), '');
+  const pip = await eventually(() => buddyIn(room));
+  await eventually(() => said(minji, pip.id, 'Hello!'));
+  const hello = llm.asked.find((p) => p.includes('Say hello'));
+  assert.match(hello, /You met Minji for the first time just now: this is your first time playing together\./);
+  assert.doesNotMatch(hello, /old friend/);
+  minji.say({ t: 'say', text: 'my puppy Biscuit loves dinosaurs too' });
+  await eventually(() => buddy.memory.recall('minji_01', 'Minji').includes('- has a puppy called Biscuit who loves dinosaurs'));
+  minji.say({ t: 'say', text: 'bye Pip' });
+  await eventually(() => buddy.visits.size === 0);
+  // Looked back on as it went: what was said, to remember it.
+  const look = await eventually(() => llm.asked.find((p) => p.includes('Look back over this time')));
+  assert.match(look, /Minji: my puppy Biscuit loves dinosaurs too/);
+  assert.match(look, /About Minji:\nYou met Minji for the first time/);
+  await eventually(() => buddy.memory.diary.some((d) => d.text === 'I met Minji and her puppy Biscuit today.'));
+  const known = buddy.memory.recall('minji_01', 'Minji');
+  assert.ok(known.includes('- loves dinosaurs'));
+  assert.ok(known.includes('- just now: talked about dinosaurs and her puppy'));
+
+  // Back another time: an old friend, with what it remembers in mind.
+  assert.equal(buddy.invited(island, 'Minji'), '');
+  await eventually(() => llm.asked.filter((p) => p.includes('Say hello')).length === 2);
+  const again = llm.asked.filter((p) => p.includes('Say hello'))[1];
+  assert.match(again, /Say hello like an old friend!/);
+  assert.match(again, /You know Minji: you first met just now, and this is time number 2 you play together/);
+  assert.match(again, /- has a puppy called Biscuit who loves dinosaurs/);
+  assert.match(again, /Your own days lately, from your diary:\n- just now: I met Minji and her puppy Biscuit today\./);
+  // Kept for after a restart.
+  await buddy.stop();
+  const kept = JSON.parse(await readFile(memoryFile, 'utf8'));
+  assert.ok(kept.friends.minji_01.facts.some((f) => f.text === 'has a puppy called Biscuit who loves dinosaurs' && f.weight === 3));
 });
 
 test('the Ollama client fills in a trace of each question for the model log', async () => {
