@@ -379,7 +379,7 @@ export function compileDesign(design, { maxBlocks = MAX_BLOCKS, maxSide = MAX_SI
   if (unknown.size) problems.push(`unknown blocks or colours left out: ${[...unknown].slice(0, 6).join(', ')}`);
   if (undrawable) problems.push(`${undrawable} micro bricks were on blocks nothing can be drawn on (glass, leaves, lamps, doors, furniture...) and are left out`);
   let cells = [...map.values()];
-  const micro = [...grids.values()].filter((g) => g.color.some(Boolean));
+  let micro = [...grids.values()].filter((g) => g.color.some(Boolean));
   const none = { name: '', cells: [], micro: [], bricks: 0, parts, floating: [], loose: [], looseAt: [] };
   if (!cells.length && !micro.length) return { ...none, size: [0, 0, 0], problems: [...problems, 'there are no blocks in it'] };
   if (micro.length > maxMicroCells) return { ...none, size: [0, 0, 0], problems: [...problems, `it has micro bricks in ${micro.length} blocks, more than ${maxMicroCells}: keep micro bricks to the details`] };
@@ -396,9 +396,14 @@ export function compileDesign(design, { maxBlocks = MAX_BLOCKS, maxSide = MAX_SI
   }
   // What floats (before what is inside goes, as that joins it on), a block
   // of micro bricks counting as a block.
-  const floating = floatingParts({ cells: [...cells, ...micro.map((g) => [g.x, g.y, g.z, B.MICRO, g.part[g.color.findIndex(Boolean)]])], parts });
   const at = new Map(cells.map((c) => [`${c[0]},${c[1]},${c[2]}`, c[3]]));
-  const bricks = microBricks(micro, at, parts);
+  // Micro bricks floating just off it pressed on, as a sticker is.
+  let bricks = microBricks(micro, at, parts);
+  if (bricks.pieces.length && pressOn(micro, at, bricks.pieces)) {
+    micro = micro.filter((g) => g.color.some(Boolean));
+    bricks = microBricks(micro, at, parts);
+  }
+  const floating = floatingParts({ cells: [...cells, ...micro.map((g) => [g.x, g.y, g.z, B.MICRO, g.part[g.color.findIndex(Boolean)]])], parts });
   if (bricks.count > maxBricks) return { ...none, size, problems: [...problems, `it takes ${bricks.count} micro bricks, more than ${maxBricks} (a block drawn on takes 64 for each side that shows): keep micro bricks to the details`] };
   // What nobody can see, inside a solid shape, is left out.
   const hidden = (x, y, z) => [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]].every(([dx, dy, dz]) => opaque(at.get(`${x + dx},${y + dy},${z + dz}`) ?? B.AIR)) && (y === 0 || opaque(at.get(`${x},${y - 1},${z}`) ?? B.AIR));
@@ -411,13 +416,97 @@ export function compileDesign(design, { maxBlocks = MAX_BLOCKS, maxSide = MAX_SI
   return { name, cells: buildOrder(cells), micro: buildOrder(bricks.steps), bricks: bricks.count, parts, size, shift, floating, loose: bricks.loose, looseAt, problems };
 }
 
+// Pieces of micro bricks floating close to the build (microBricks' pieces)
+// pressed onto it, as a sticker is pressed on: a face drawn on the front of
+// a head's box floats in front of the head where the head is round, all but
+// its middle. Each piece goes across its flattest side (a face drawn flat,
+// front to back), else the way it touches soonest, within PRESS_FAR: each
+// row of it along that way until it touches the build (not the ground); a
+// row with nothing ahead goes as far as the nearest that touched. Changes
+// grids (compileDesign's, adding to them where it must); whether it moved
+// any.
+const PRESS_FAR = 3 * MICRO_N;
+const PRESS_WAYS = [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 1, 0]];
+function pressOn(grids, at, pieces) {
+  const N = MICRO_N;
+  const cellOf = (v) => Math.floor(v / N);
+  const byCell = new Map(grids.map((g) => [`${g.x},${g.y},${g.z}`, g]));
+  const brick = (x, y, z) => {
+    const g = byCell.get(`${cellOf(x)},${cellOf(y)},${cellOf(z)}`);
+    return g ? [g, microIndex(x - g.x * N, y - g.y * N, z - g.z * N)] : [null, 0];
+  };
+  // The bricks of the pieces still floating: in the way, but nothing to touch.
+  const floating = new Set(pieces.flatMap((p) => p.bricks.map((b) => b.join())));
+  let moved = false;
+  for (const piece of pieces) {
+    const its = new Set(piece.bricks.map((b) => b.join()));
+    // Something to touch: a block or a micro brick of the build. In the way:
+    // the ground, and another piece still floating.
+    const solid = (x, y, z) => {
+      if (at.has(`${cellOf(x)},${cellOf(y)},${cellOf(z)}`)) return true;
+      const [g, j] = brick(x, y, z);
+      return Boolean(g?.color[j]) && !floating.has(`${x},${y},${z}`);
+    };
+    const inWay = (x, y, z) => y < 0 || (floating.has(`${x},${y},${z}`) && !its.has(`${x},${y},${z}`));
+    const size = [0, 1, 2].map((k) => piece.hi[k] - piece.lo[k] + 1);
+    let best = null;
+    for (const d of PRESS_WAYS) {
+      const across = d[0] ? [1, 2] : d[1] ? [0, 2] : [0, 1];
+      const rows = new Map();
+      for (const b of piece.bricks) {
+        const k = `${b[across[0]]},${b[across[1]]}`;
+        if (!rows.has(k)) rows.set(k, { at: [b[across[0]], b[across[1]]], bricks: [] });
+        rows.get(k).bricks.push(b);
+      }
+      for (const row of rows.values()) {
+        for (let n = 0; n < PRESS_FAR; n++) {
+          const next = row.bricks.map(([x, y, z]) => [x + d[0] * (n + 1), y + d[1] * (n + 1), z + d[2] * (n + 1)]);
+          if (next.some((q) => solid(...q))) {
+            row.go = n;
+            break;
+          }
+          if (next.some((q) => inWay(...q))) break;
+        }
+      }
+      const touch = [...rows.values()].filter((r) => r.go !== undefined);
+      if (!touch.length) continue;
+      const soonest = Math.min(...touch.map((r) => r.go));
+      const thick = size[d[0] ? 0 : d[1] ? 1 : 2];
+      if (!best || thick < best.thick || (thick === best.thick && soonest < best.soonest)) best = { d, rows: [...rows.values()], touch, soonest, thick };
+    }
+    if (!best) continue;
+    const { d } = best;
+    const moves = [];
+    for (const row of best.rows) {
+      // A row with nothing ahead: as far as the nearest one that touched.
+      const go = row.go ?? best.touch.reduce((a, r) => (Math.hypot(r.at[0] - row.at[0], r.at[1] - row.at[1]) < Math.hypot(a.at[0] - row.at[0], a.at[1] - row.at[1]) ? r : a)).go;
+      for (const [x, y, z] of row.bricks) moves.push([...brick(x, y, z), [x + d[0] * go, y + d[1] * go, z + d[2] * go]]);
+    }
+    const put = moves.map(([g, j, to]) => [to, g.color[j], g.part[j]]);
+    for (const [g, j] of moves) [g.color[j], g.part[j]] = [0, 0];
+    for (const [[x, y, z], color, part] of put) {
+      let [g, j] = brick(x, y, z);
+      if (!g) {
+        g = { x: cellOf(x), y: cellOf(y), z: cellOf(z), color: new Uint8Array(MICRO_CELLS), part: new Uint8Array(MICRO_CELLS) };
+        grids.push(g);
+        byCell.set(`${g.x},${g.y},${g.z}`, g);
+        j = microIndex(x - g.x * N, y - g.y * N, z - g.z * N);
+      }
+      [g.color[j], g.part[j]] = [color, part];
+    }
+    for (const k of its) floating.delete(k);
+    moved = true;
+  }
+  return moved;
+}
+
 // The micro bricks of a build's blocks of them (compileDesign's grids, its
 // blocks by cell in at), as steps of up to a page's change at a time: each
 // block's bricks of each part from the bottom up, [x, y, z, MICRO, part,
 // [gx, gy, gz, colour, ...]]. What nobody can see is left out. With them:
 // count, and the micro bricks floating, touching neither a block nor the
 // ground through the others: loose, the parts they are of, and pieces, each
-// piece's { parts, colors, n, lo, hi }.
+// piece's { parts, colors, n, lo, hi, bricks: [[gx, gy, gz]] }.
 function microBricks(grids, at, parts) {
   const N = MICRO_N;
   // Cells by number, for speed: a build's cells are well within ±256.
@@ -478,7 +567,7 @@ function microBricks(grids, at, parts) {
       colors.add(h.color[m]);
       for (let k = 0; k < 3; k++) [lo[k], hi[k]] = [Math.min(lo[k], b[k]), Math.max(hi[k], b[k])];
     }
-    pieces.push({ parts: [...names], colors: [...colors], n: piece.length, lo, hi });
+    pieces.push({ parts: [...names], colors: [...colors], n: piece.length, lo, hi, bricks: piece });
   });
   // What shows: a brick with a side open to the air.
   const shows = (gx, gy, gz) => SIDES.some(([dx, dy, dz]) => {

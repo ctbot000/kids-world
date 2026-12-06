@@ -21,7 +21,7 @@ import { Reassembler, sendText } from '../public/js/shared/framing.js';
 import { KEEPER_VERSION } from '../public/js/shared/keeper.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import * as B from '../public/js/shared/blocks.js';
-import { ALONE_MS, Buddy, BYE_MS, DEFAULT_NAME, isGoodbye, languageOf, madeOfMicro, systemPrompt, tidySay, whenReal, withoutMicro } from '../server/buddy.js';
+import { ALONE_MS, Buddy, BYE_MS, DEFAULT_NAME, isGoodbye, languageOf, madeOfMicro, sameBuild, systemPrompt, tidySay, whenReal, withoutMicro } from '../server/buddy.js';
 import { PUBLIC_ISLAND_NAME, PublicAdventure } from '../server/adventure.js';
 import { blockOf, compileDesign, microColorOf } from '../server/design.js';
 import { MICRO_N, microAt } from '../public/js/shared/micro.js';
@@ -368,6 +368,19 @@ test('the keeper lists it as playing now while it can come, and passes invitatio
   buddy.llm.problem = async () => 'Ollama is not running';
   await buddy.check();
   assert.equal((await say({ t: 'players' })).players[0].online, false);
+});
+
+test('it knows a build asked for again, put another way, from a new one', () => {
+  for (const [a, b, same] of [
+    ['a big happy face of Daisy on the ground', 'a big happy face of Daisy lying flat on the ground, with petals', true],
+    ['a red race car', 'a blue race car', true],
+    ['a castle', 'a castle with a moat', true],
+    ['a house for my puppy', 'a house for my kitten', false],
+    ['a big happy face of Daisy', 'a cozy little hideout house inside a big flower', false],
+    ['a unicorn', 'another unicorn', false],
+  ]) {
+    assert.equal(sameBuild(a, b), same, `${a} / ${b}`);
+  }
 });
 
 test('it knows a build said to be made of micro bricks, and takes that out where its friend did not ask for it', () => {
@@ -1077,6 +1090,60 @@ test('a build is all micro bricks only when its friend asks for that; its talk c
   assert.match(designs()[1], /^Design this build: a robot with a red smile\n/, 'not "made of micro bricks": she did not say so this time');
   assert.match(llm.asked.find((p) => p.startsWith('That blueprint cannot be built')), /it is all micro bricks, but nobody asked for that: build it of blocks, with micro bricks only for its small details/);
   await eventually(() => builtBy(minji, pip.id).flat().filter((c) => c[3] === blockOf('gray brick')).length > 0, 20000);
+});
+
+test('asked again for what it is building, put another way, it changes that one where it stands, never building a second beside it', async () => {
+  const { room, rooms, island } = server();
+  const minji = child(room);
+  const llm = toolModel({
+    act: (prompt, tools) => {
+      if (tools.includes('blueprint')) return [{ name: 'blueprint', args: letters(prompt.includes('in green') ? 'green brick' : prompt.startsWith('You built this before') ? 'yellow brick' : 'blue brick') }];
+      if (prompt.includes('Minji just said: "build letters Daily"')) return [{ name: 'build', args: { what: 'big block letters spelling "Daily"' } }];
+      // Its talk building it again, not changing it: while it is going up,
+      // and once it is done.
+      if (prompt.includes('Minji just said: "no, Daisy letters"')) return [{ name: 'build', args: { what: 'big block letters spelling "Daisy"' } }];
+      if (prompt.includes('Minji just said: "make them green"')) return [{ name: 'build', args: { what: 'big block letters spelling "Daisy", in green' } }];
+      if (prompt.includes('You just finished changing')) return [{ name: 'say', args: { text: 'Daisy now!' } }];
+      if (prompt.includes('You just finished building')) return [{ name: 'say', args: { text: 'Done!' } }];
+      if (prompt.includes('invited you')) return [{ name: 'say', args: { text: 'Hi Minji!' } }];
+      return [];
+    },
+  });
+  const buddy = friend({ llm, rooms, blockMs: 300 });
+  await buddy.start();
+  buddy.invited(island, 'Minji');
+  const pip = await eventually(() => buddyIn(room));
+  await eventually(() => said(minji, pip.id, 'Hi Minji!'));
+  minji.say({ t: 'say', text: 'build letters Daily' });
+  const put = () => builtBy(minji, pip.id).flat().filter((c) => c[3] !== B.AIR);
+  await eventually(() => put().length >= 4, 20000);
+  minji.say({ t: 'say', text: 'no, Daisy letters' });
+  await eventually(() => said(minji, pip.id, 'Daisy now!'), 30000);
+  const asks = () => llm.asked.filter((p) => p.startsWith('You built this before'));
+  assert.match(asks()[0], /A friend wants it changed: big block letters spelling "Daisy"\nWhat they said: "no, Daisy letters"\n/);
+  const visit = buddy.visits.get(island.code);
+  assert.ok(visit.journal.some((j) => /^you stopped building .*"Daily", to change it$/.test(j.text)), 'stopped as it was going up');
+  assert.ok(!said(minji, pip.id, 'Done!'));
+  // One sign, where it was begun: red on the left, yellow on the right.
+  const sign = (right) => {
+    const all = builtBy(minji, pip.id).flat();
+    for (const want of ['red brick', right].map(blockOf)) {
+      const these = all.filter((c) => c[3] === want && room.world.get(c[0], c[1], c[2]) === want);
+      assert.equal(these.length, 12, `twelve of ${want} standing`);
+    }
+    assert.deepEqual(
+      buddy.works.on(island.code).map((w) => w.design.blueprint),
+      [letters(right)],
+    );
+  };
+  sign('yellow brick');
+
+  // And once it is done: changed again, in green.
+  minji.say({ t: 'say', text: 'make them green' });
+  await eventually(() => minji.of('say').filter((m) => m.pid === pip.id && m.text === 'Daisy now!').length === 2, 30000);
+  assert.match(asks()[1], /A friend wants it changed: big block letters spelling "Daisy", in green\n/);
+  sign('green brick');
+  assert.equal(visit.journal.filter((j) => /^you started building/.test(j.text)).length, 1, 'one build begun, all along');
 });
 
 test('without a model that designs, asked for something it has no ready-made build of, it says sorry; something it has, it builds', async () => {

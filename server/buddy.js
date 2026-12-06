@@ -191,6 +191,9 @@ const REST_ALONE_MS = [6 * 60000, 12 * 60000];
 const REST_WITH_FRIENDS_MS = [90000, 180000];
 const FULL_REST_MS = 30 * 60000;
 const BUILD_QUIET_MS = 45000;
+// How long after building something it takes the same thing asked for again
+// as a change to it, not a second one.
+const JUST_BUILT_MS = 5 * 60000;
 const FIRST_BUILD_MS = 5000;
 const SAVE_MS = 5 * 60000;
 const BUILDS_KEPT = 100;
@@ -354,6 +357,20 @@ export function wordsOf(text) {
 export function named(which, name) {
   const have = new Set(wordsOf(name));
   return wordsOf(which).filter((w) => have.has(w)).length;
+}
+
+// Whether a build asked for is one asked for already, put another way ("a
+// big happy face of Daisy", then "a big happy face of Daisy lying flat"),
+// not a new one: most of the words of the shorter title in both, little and
+// size words aside, and not "another".
+const PLAIN_WORDS = new Set(['of', 'on', 'in', 'for', 'with', 'and', 'to', 'at', 'by', 'from', 'into', 'onto', 'over', 'under', 'made', 'big', 'small', 'little', 'tiny', 'giant', 'huge', 'large', 'cute', 'new', 'very', 'some', 'lying', 'standing', 'flat', 'tall', 'nice', 'pretty']);
+export function sameBuild(a, b) {
+  if (/\b(?:another|second|one more|two more|a few more)\b|하나 더/iu.test(b)) return false;
+  const words = (t) => new Set(wordsOf(titleOf(t)).filter((w) => !PLAIN_WORDS.has(w)));
+  const x = words(a);
+  const y = words(b);
+  const both = [...y].filter((w) => x.has(w)).length;
+  return both > 0 && both >= 0.6 * Math.min(x.size, y.size);
 }
 
 // What a build is, in a few words, from what it looks like: "a giant green
@@ -1730,10 +1747,26 @@ export class Visit extends EventEmitter {
   wantBuild(want) {
     if (this.ended) return;
     if (this.project || this.designing) {
+      // (Not one it is changing: a project with a change, a design of one with
+      // the work it changes.)
+      const busy = this.project ?? this.designing;
+      const changing = this.project ? this.project.change : this.designing.work;
+      if (want.for && !want.idea && busy.for === want.for && !changing && sameBuild(busy.what, want.what)) {
+        this.askedAgain(want);
+        return;
+      }
       if (want.for) this.wanted = want;
       return;
     }
     if (this.cannotBuild()) return;
+    // What it built for them a moment ago asked for again, put another way:
+    // changed where it stands, not built twice.
+    const last = this.buddy.works.on(this.island.code).at(-1);
+    if (want.for && !want.idea && last?.design && this.buddy.canDesign() && last.forName === this.players.get(want.for)?.name && this.now() - last.at < JUST_BUILT_MS && sameBuild(last.what, want.what)) {
+      this.buddy.log(`AI friend: asked again for ${last.title}, built a moment ago, as ${titleOf(want.what)}: changing it where it stands.`);
+      this.goBackTo({ change: { which: last.title, how: want.what } }, { to: want.for, lang: want.lang });
+      return;
+    }
     if (!this.buddy.canDesign()) {
       this.readyMade(want);
       return;
@@ -1755,6 +1788,24 @@ export class Visit extends EventEmitter {
           else this.readyMade(want);
         }),
       );
+  }
+
+  // What it is building (or working out) asked for again, put another way
+  // ("lying flat", "in blue"): changed where it stands as it is wanted now,
+  // or, nothing of it down yet, built as it is wanted now; never a second
+  // one beside it. Another build asked for meanwhile is still built after.
+  askedAgain(want) {
+    const p = this.project;
+    const queued = this.wanted;
+    const was = p?.title ?? titleOf(this.designing.what);
+    if (p?.next) {
+      this.buddy.log(`AI friend: asked again for ${was}, as ${titleOf(want.what)}: changing it where it stands.`);
+      this.goBackTo({ change: { which: p.title, how: want.what } }, { to: want.for, lang: want.lang });
+    } else {
+      this.stopBuilding(`to ${p ? 'build' : 'work out'} it as asked now (${titleOf(want.what)})`);
+      this.wantBuild(want);
+    }
+    if (queued && !this.wanted) this.wanted = queued;
   }
 
   // Without a design from its model (Z.ai out of reach, or no blueprint it

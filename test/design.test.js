@@ -214,10 +214,19 @@ test('micro bricks stand in the air beside a block, but not floating, nor on gla
   const out = compileDesign(robot('black', [nose]));
   assert.equal(bricksOf(out).filter((b) => b[3] === microColorOf('orange')).length, 4, 'a nose sticking out, in the air before the face');
   assert.deepEqual(out.loose, []);
-  const far = box([3, 12, -12], [4, 13, -12], undefined, { micro: true, color: 'orange' });
+  const near = box([3, 12, -12], [4, 13, -12], undefined, { micro: true, color: 'orange' });
+  const pressed = compileDesign(robot('black', [near]));
+  assert.deepEqual(pressed.loose, [], 'one floating a little way before it pressed on');
+  const faceAt = bricksOf(pressed).find((b) => b[3] === microColorOf('black'))[2];
+  assert.deepEqual(
+    bricksOf(pressed).filter((b) => b[3] === microColorOf('orange')).map((b) => b[2]),
+    [faceAt - 1, faceAt - 1, faceAt - 1, faceAt - 1],
+    'right against the face',
+  );
+  const far = box([3, 12, -40], [4, 13, -40], undefined, { micro: true, color: 'orange' });
   const loose = compileDesign(robot('black', [far]));
-  assert.deepEqual(loose.loose, ['eyes'], 'one floating before it, named');
-  assert.deepEqual(loose.looseAt, ['4 orange micro bricks of the eyes, from [3,12,-12] to [4,13,-12]'], 'and where it is, as the blueprint has it');
+  assert.deepEqual(loose.loose, ['eyes'], 'one floating far before it, named');
+  assert.deepEqual(loose.looseAt, ['4 orange micro bricks of the eyes, from [3,12,-40] to [4,13,-40]'], 'and where it is, as the blueprint has it');
   const spark = box([3, 40, 4], [3, 41, 4], undefined, { micro: true, color: 'gold' });
   assert.deepEqual(compileDesign(robot('black', [spark])).loose, [], 'two bricks may float, a sparkle');
   const glass = { name: 'Window', parts: [{ part: 'pane', shapes: [box([0, 0, 0], [1, 1, 0], 'glass'), box([2, 2, 0], [5, 5, 0], undefined, { micro: true, color: 'red' })] }] };
@@ -228,6 +237,34 @@ test('micro bricks stand in the air beside a block, but not floating, nor on gla
   const big = compileDesign(robot(), { maxBricks: 300 });
   assert.equal(big.cells.length + big.micro.length, 0);
   assert.match(big.problems.join(), /it takes 338 micro bricks, more than 300/);
+});
+
+test('micro bricks drawn just off a build are pressed onto it, as a sticker is: an eye on the front of a round head’s box', () => {
+  // A ball of a head, with an eye drawn on the front of its box, off to the
+  // side: in the air there, where the ball curves away.
+  const head = {
+    name: 'Ball',
+    parts: [
+      { part: 'head', shapes: [{ shape: 'ball', from: [-3, 0, 0], to: [3, 6, 6], block: 'blue brick' }] },
+      { part: 'eye', shapes: [box([-20, 30, 0], [-13, 37, 0], undefined, { micro: true, color: 'white' })] },
+    ],
+  };
+  const built = compileDesign(head);
+  assert.deepEqual(built.loose, []);
+  const eye = bricksOf(built).filter((b) => b[3] === microColorOf('white'));
+  assert.equal(eye.length, 64, 'every brick of it');
+  // Each row of it moved back, front to back, as far as the ball is there:
+  // each brick against a block of the ball behind it.
+  const plane = built.shift[2] * MICRO_N;
+  assert.ok(eye.every((b) => b[2] > plane));
+  assert.ok(new Set(eye.map((b) => b[2])).size > 1, 'the ball curving, not all as far');
+  const blocks = new Set(built.cells.map((c) => c.slice(0, 3).join()));
+  assert.ok(eye.every(([x, y, z]) => blocks.has([x, y, z + 1].map(cellOf).join())));
+  assert.deepEqual(
+    eye.map((b) => [b[0], b[1]].join()).sort(),
+    Array.from({ length: 64 }, (_, i) => [-20 + (i % 8), 30 + Math.floor(i / 8)].join()).sort(),
+    'nothing moved sideways or up',
+  );
 });
 
 test('something all of micro bricks stands on the ground, a little thing', () => {
