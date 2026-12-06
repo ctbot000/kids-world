@@ -1173,7 +1173,8 @@ function renderFriend(state) {
 // build, from its front and two other sides, each opened big in a tab of its
 // own. Open unless closed.
 function photosView(builds) {
-  if (!builds?.length) return [];
+  if (!builds) return [];
+  if (!builds.length) return [h('details', { class: 'fold' }, h('summary', {}, 'Pictures of its builds (0)'), h('p', { class: 'muted' }, 'None yet: the next build or change it finishes is pictured here.'))];
   const url = (file) => `/admin/api/friend/photos/${encodeURIComponent(file)}`;
   return [
     h(

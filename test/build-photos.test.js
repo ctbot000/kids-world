@@ -105,3 +105,13 @@ test('the admin page gets the pictures of the friend’s builds', async () => {
   assert.equal(await res.text(), 'picture 1.1');
   assert.equal((await fetch(`${base}/photos/nope-1.jpg`)).status, 404);
 });
+
+test('the process that takes the pictures starts and says how it went, even with no browser to take them with', async () => {
+  const dir = await tempDir();
+  const lines = [];
+  // (A module of it waiting on itself would never start: no result at all.)
+  const photos = new BuildPhotos({ dir, chrome: join(dir, 'no-chrome'), log: (t) => lines.push(t) });
+  assert.equal(await photos.take({ save: {}, box: { lo: [0, 0, 0], hi: [1, 1, 1] }, title: 'a kite' }), null);
+  assert.match(lines.join('\n'), /pictures of a kite could not be taken/);
+  assert.doesNotMatch(lines.join('\n'), /process stopped|not taken within/);
+});

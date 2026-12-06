@@ -407,7 +407,7 @@ server/                 the dedicated server and its WebSocket implementation
   friend.js             the AI friend's settings and what the admin page sees of it
   builds.js             the big things the AI friend builds on its own island
   design.js, works.js   the AI friend's designs, from its model's blueprints, and what it built on each island
-  build-photos.js       pictures of what the AI friend builds, for the admin page
+  build-photos*.js      pictures of what the AI friend builds, for the admin page (taken in a process of their own)
   memory.js             what the AI friend remembers of its friends, and its diary
   ctb.js, ctb-agent.js  CTB: its workers turning GitHub issues into pull requests, and one worker's steps on a task
   ctb-runs.js           CTB's run logs: every talk of a worker with its model, and the pictures it saw, for the admin page's sessions (admin/ctb-sessions.js)
