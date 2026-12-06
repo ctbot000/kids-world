@@ -46,7 +46,7 @@ test('the Z.ai client asks with the answer shape in words, and reads its JSON', 
   assert.deepEqual(trace.zai, { promptTokens: 90, tokens: 8, cachedTokens: 64, reasoningTokens: 3 });
   assert.equal(trace.reasoning, 'They said hi.', 'its thinking, for CTB’s run logs');
   assert.equal(trace.finish, 'stop');
-  assert.deepEqual(trace.usage, [{ name: 'Z.ai', model: 'glm-5.3-flash', promptTokens: 90, tokens: 8 }], 'its tokens, for the tally');
+  assert.deepEqual(trace.usage, [{ name: 'Z.ai', model: 'glm-5.3-flash', promptTokens: 90, cachedTokens: 64, tokens: 8 }], 'its tokens, for the tally');
   assert.ok(trace.sentAt > 0);
   assert.equal(sent[0].body.max_tokens, 1, 'one tiny question looks for its endpoint first');
   const asked = sent.at(-1);
@@ -76,7 +76,7 @@ test('the Z.ai client has a picture described by its vision model, whatever mode
   assert.equal(asked.reasoning_effort, 'low');
   assert.ok(asked.max_tokens >= 8000, 'room to think and then say it');
   assert.deepEqual(asked.messages[0].content, [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,/9j/' } }, { type: 'text', text: 'What is wrong?' }]);
-  assert.deepEqual(trace.usage, [{ name: 'Z.ai', model: ZAI_VISION_MODEL, promptTokens: 900, tokens: 6 }]);
+  assert.deepEqual(trace.usage, [{ name: 'Z.ai', model: ZAI_VISION_MODEL, promptTokens: 900, cachedTokens: 0, tokens: 6 }]);
   assert.ok(costOf('Z.ai', ZAI_VISION_MODEL, 1e6, 1e6) > 0, 'priced');
   assert.equal(llm.model, 'glm-5.3', 'its own model stays as it was');
   // A vision model that may be asked not to think is asked so, or it may think away every token and say nothing.
@@ -99,6 +99,8 @@ test('a Z.ai model says whether it sees pictures, and acts as hard as it is told
   assert.equal(zai('glm-5.3-flash').sees(), false);
   assert.equal(DEFAULT_CTB_MODEL, 'glm-5.4', 'CTB’s workers work with one that sees');
   assert.ok(costOf('Z.ai', 'glm-5.4', 1e6, 1e6) > 0, 'priced');
+  assert.equal(costOf('Z.ai', 'glm-5.4', 1e6, 0, 1e6), 0.26, 'a cached prompt at the cached price');
+  assert.equal(costOf('Z.ai', 'glm-5.4', 1e6, 1e6, 2e6), costOf('Z.ai', 'glm-5.4', 1e6, 1e6, 1e6), 'never more cached than sent');
   await zai('glm-5.4').act([{ role: 'user', content: 'hi' }], [], null, { effort: 'high' });
   assert.equal(sent.at(-1).reasoning_effort, 'high');
   await zai('glm-5.4').act([{ role: 'user', content: 'hi' }], []);
@@ -303,7 +305,7 @@ test('the Z.ai client calls tools natively, its thinking kept, and reads each ca
   assert.equal(trace.reasoning, 'Read all three.');
   assert.deepEqual(JSON.parse(trace.raw).tool_calls.map((c) => c.id), ['c1', 'c2', 'c3', 'c4', 'c5'], 'the answer as it came, for the run log');
   assert.deepEqual(trace.zai, { promptTokens: 900, tokens: 40, cachedTokens: 640, reasoningTokens: 12 });
-  assert.deepEqual(trace.usage, [{ name: 'Z.ai', model: 'glm-5.3', promptTokens: 900, tokens: 40 }]);
+  assert.deepEqual(trace.usage, [{ name: 'Z.ai', model: 'glm-5.3', promptTokens: 900, cachedTokens: 640, tokens: 40 }]);
   // Words with no tool called, and an answer with nothing in it.
   assert.deepEqual(await llm.act(messages, tools), { content: 'All done here.', reasoning: '', calls: [] });
   await assert.rejects(llm.act(messages, tools), /said nothing it could read/);

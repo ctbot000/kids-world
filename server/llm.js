@@ -34,45 +34,48 @@ const thinksAlways = (model) => /^glm-5\.4(-|$)/.test(model);
 
 const TIMEOUT_MS = 30000;
 
-// Z.ai's list prices, US dollars per million tokens in (the prompt) and out,
-// from https://docs.z.ai/guides/overview/pricing (2026-10-17; glm-5.4
-// 2026-12-05), for the admin
-// page's cost of each model. The cheaper price of a cached prompt is not
-// counted, so a cost is at most this much. Ollama runs locally at no cost.
+// Z.ai's list prices, US dollars per million tokens: in (the prompt), in
+// from its cache (the start of a prompt it saw lately), and out, from
+// https://docs.z.ai/guides/overview/pricing (2026-10-17; glm-5.4 2026-12-05;
+// cached 2026-12-07), for the admin page's cost of each model. A model with
+// no cached price is charged its full one. Ollama runs locally at no cost.
 const ZAI_PRICES = {
-  'glm-5.4': [1.4, 4.4],
-  'glm-5.3-flash': [0.15, 0.5],
-  'glm-5.3-flashx': [0.37, 1.25],
-  'glm-5.3': [1.4, 4.4],
-  'glm-5.2': [1.4, 4.4],
-  'glm-5.1': [1.4, 4.4],
-  'glm-5': [1, 3.2],
-  'glm-4.7': [0.6, 2.2],
-  'glm-4.6': [0.6, 2.2],
-  'glm-4.7-flashx': [0.07, 0.4],
-  'glm-4.5': [0.6, 2.2],
-  'glm-4.5-x': [2.2, 8.9],
-  'glm-4.5-air': [0.2, 1.1],
-  'glm-4.5-airx': [1.1, 4.5],
-  'glm-4-32b-0414-128k': [0.1, 0.1],
-  'glm-4.7-flash': [0, 0],
-  'glm-4.5-flash': [0, 0],
-  'glm-4.6v': [0.3, 0.9],
+  'glm-5.4': [1.4, 0.26, 4.4],
+  'glm-5.3-flash': [0.15, 0.03, 0.5],
+  'glm-5.3-flashx': [0.37, 0.075, 1.25],
+  'glm-5.3': [1.4, 0.26, 4.4],
+  'glm-5.2': [1.4, 0.26, 4.4],
+  'glm-5.1': [1.4, 0.26, 4.4],
+  'glm-5': [1, 0.2, 3.2],
+  'glm-4.7': [0.6, 0.11, 2.2],
+  'glm-4.6': [0.6, 0.11, 2.2],
+  'glm-4.7-flashx': [0.07, 0.01, 0.4],
+  'glm-4.5': [0.6, 0.11, 2.2],
+  'glm-4.5-x': [2.2, 0.45, 8.9],
+  'glm-4.5-air': [0.2, 0.03, 1.1],
+  'glm-4.5-airx': [1.1, 0.22, 4.5],
+  'glm-4-32b-0414-128k': [0.1, 0.1, 0.1],
+  'glm-4.7-flash': [0, 0, 0],
+  'glm-4.5-flash': [0, 0, 0],
+  'glm-4.6v': [0.3, 0.05, 0.9],
 };
 
 // What tokens of a model (by who serves it, as in spent) cost in US dollars,
-// or null when its price is not known.
-export function costOf(name, model, promptTokens, tokens) {
-  const price = name === 'Ollama' ? [0, 0] : name === 'Z.ai' ? ZAI_PRICES[model.toLowerCase()] : null;
-  return price ? (promptTokens * price[0] + tokens * price[1]) / 1e6 : null;
+// cachedTokens of the prompt at the cached price, or null when its price is
+// not known.
+export function costOf(name, model, promptTokens, tokens, cachedTokens = 0) {
+  const price = name === 'Ollama' ? [0, 0, 0] : name === 'Z.ai' ? ZAI_PRICES[model.toLowerCase()] : null;
+  if (!price) return null;
+  const cached = Math.min(cachedTokens, promptTokens);
+  return ((promptTokens - cached) * price[0] + cached * price[1] + tokens * price[2]) / 1e6;
 }
 
 // The tokens one answer took, added to the trace's usage: one entry for each
 // model that answered (Z.ai's, then Ollama's when it fell back), counted on
 // the admin page whether or not the answer was any good.
-function spent(trace, llm, promptTokens, tokens, model = llm.model) {
+function spent(trace, llm, promptTokens, tokens, model = llm.model, cachedTokens = 0) {
   const count = (n) => (Number.isFinite(n) && n >= 0 ? n : 0);
-  (trace.usage ??= []).push({ name: llm.name, model, promptTokens: count(promptTokens), tokens: count(tokens) });
+  (trace.usage ??= []).push({ name: llm.name, model, promptTokens: count(promptTokens), cachedTokens: Math.min(count(cachedTokens), count(promptTokens)), tokens: count(tokens) });
 }
 const OPTIONS = { temperature: 0.7, num_predict: 160 };
 const ZAI_OPTIONS = { temperature: 0.7, max_tokens: 200 };
@@ -272,7 +275,7 @@ export class Zai {
       trace.reasoning = body.choices?.[0]?.message?.reasoning_content ?? '';
       trace.finish = body.choices?.[0]?.finish_reason ?? '';
       trace.zai = { promptTokens: body.usage?.prompt_tokens ?? null, tokens: body.usage?.completion_tokens ?? null, cachedTokens: body.usage?.prompt_tokens_details?.cached_tokens ?? null, reasoningTokens: body.usage?.completion_tokens_details?.reasoning_tokens ?? null };
-      spent(trace, this, body.usage?.prompt_tokens, body.usage?.completion_tokens);
+      spent(trace, this, body.usage?.prompt_tokens, body.usage?.completion_tokens, this.model, body.usage?.prompt_tokens_details?.cached_tokens);
     }
     // GLM now and then thinks its whole answer and leaves the answer itself
     // empty: the JSON at the end of its thinking is that answer.
@@ -319,7 +322,7 @@ export class Zai {
       trace.reasoning = message.reasoning_content ?? '';
       trace.finish = body.choices?.[0]?.finish_reason ?? '';
       trace.zai = { promptTokens: body.usage?.prompt_tokens ?? null, tokens: body.usage?.completion_tokens ?? null, cachedTokens: body.usage?.prompt_tokens_details?.cached_tokens ?? null, reasoningTokens: body.usage?.completion_tokens_details?.reasoning_tokens ?? null };
-      spent(trace, this, body.usage?.prompt_tokens, body.usage?.completion_tokens);
+      spent(trace, this, body.usage?.prompt_tokens, body.usage?.completion_tokens, this.model, body.usage?.prompt_tokens_details?.cached_tokens);
     }
     if (!body.choices?.length) throw new Error('Z.ai said nothing it could read');
     const calls = called.map((c, k) => {
@@ -363,7 +366,7 @@ export class Zai {
       trace.raw = words;
       trace.reasoning = body.choices?.[0]?.message?.reasoning_content ?? '';
       trace.finish = body.choices?.[0]?.finish_reason ?? '';
-      spent(trace, this, body.usage?.prompt_tokens, body.usage?.completion_tokens, model);
+      spent(trace, this, body.usage?.prompt_tokens, body.usage?.completion_tokens, model, body.usage?.prompt_tokens_details?.cached_tokens);
     }
     return words;
   }

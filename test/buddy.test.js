@@ -13,7 +13,7 @@
 // passes invitations on to it. The model here is a stand-in; visiting a
 // browser's island peer to peer is in e2e.test.js.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -1264,7 +1264,7 @@ test('the tokens its models take are tallied a day at a time, saved, and shown o
   const DAY = 86400000;
   let now = new Date(2026, 9, 13, 12).getTime();
   const usage = new TokenUsage(join(dir, USAGE_FILE), () => now);
-  usage.add([{ name: 'Z.ai', model: 'glm-5.3-flash', promptTokens: 900, tokens: 40 }]);
+  usage.add([{ name: 'Z.ai', model: 'glm-5.3-flash', promptTokens: 900, cachedTokens: 600, tokens: 40 }]);
   now -= 10 * DAY;
   usage.add([{ name: 'Z.ai', model: 'glm-5.3-flash', promptTokens: 800, tokens: 30 }, { name: 'Ollama', model: 'gemma3:4b', promptTokens: 700, tokens: 20 }]);
   now += 10 * DAY;
@@ -1274,19 +1274,24 @@ test('the tokens its models take are tallied a day at a time, saved, and shown o
   assert.deepEqual(s.periods.map((p) => p.key), ['today', 'week', 'month', 'all']);
   const [today, week, month, all] = s.periods;
   assert.deepEqual(today.rows, [
-    { name: 'Z.ai', model: 'glm-5.3-flash', answers: 1, promptTokens: 900, tokens: 40, cost: (900 * 0.15 + 40 * 0.5) / 1e6 },
-    { name: 'Ollama', model: 'gemma3:4b', answers: 1, promptTokens: 0, tokens: 0, cost: 0 },
+    { name: 'Z.ai', model: 'glm-5.3-flash', answers: 1, promptTokens: 900, cachedTokens: 600, tokens: 40, cost: (300 * 0.15 + 600 * 0.03 + 40 * 0.5) / 1e6 },
+    { name: 'Ollama', model: 'gemma3:4b', answers: 1, promptTokens: 0, cachedTokens: 0, tokens: 0, cost: 0 },
   ]);
   assert.deepEqual(week.total, today.total, 'ten days ago is not in the last 7');
-  assert.deepEqual(month.total, { answers: 4, promptTokens: 2400, tokens: 90, cost: (1700 * 0.15 + 70 * 0.5) / 1e6, unpriced: false });
+  assert.deepEqual(month.total, { answers: 4, promptTokens: 2400, cachedTokens: 600, tokens: 90, cost: (1100 * 0.15 + 600 * 0.03 + 70 * 0.5) / 1e6, unpriced: false });
   assert.deepEqual(all.total, month.total);
   assert.deepEqual(s.days.map((d) => d.day), [...Array(30)].map((_, i) => dayOf(now - (29 - i) * DAY)), 'the last 30 days, oldest first');
   assert.deepEqual(s.days[19].rows.map((r) => [r.model, r.promptTokens, r.answers]), [['glm-5.3-flash', 800, 1], ['gemma3:4b', 700, 1]]);
-  assert.deepEqual(s.days[29].rows.map((r) => r.cost), [(900 * 0.15 + 40 * 0.5) / 1e6, 0]);
+  assert.deepEqual(s.days[29].rows.map((r) => r.cost), [(300 * 0.15 + 600 * 0.03 + 40 * 0.5) / 1e6, 0], 'the cached part of a prompt at its cheaper price');
   assert.equal(s.days.filter((d) => d.rows.length).length, 2, 'no rows on a day with no answers');
   await usage.save();
   const again = await new TokenUsage(join(dir, USAGE_FILE), () => now).load();
   assert.deepEqual(again.summary(), s, 'kept after a restart');
+  const old = JSON.parse(await readFile(join(dir, USAGE_FILE), 'utf8'));
+  for (const rows of Object.values(old.days)) for (const r of rows) delete r.cachedTokens;
+  await writeFile(join(dir, USAGE_FILE), JSON.stringify(old));
+  const before = (await new TokenUsage(join(dir, USAGE_FILE), () => now).load()).summary().periods[0];
+  assert.deepEqual([before.total.cachedTokens, before.total.cost], [0, (900 * 0.15 + 40 * 0.5) / 1e6], 'counts saved before cached ones were kept: the full price');
   usage.add([{ name: 'Z.ai', model: 'glm-9-made-up', promptTokens: 10, tokens: 1 }]);
   const unknown = usage.summary().periods[0];
   assert.equal(unknown.rows.find((r) => r.model === 'glm-9-made-up').cost, null, 'a model of unknown price');

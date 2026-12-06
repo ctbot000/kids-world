@@ -1053,7 +1053,7 @@ function usageTable(usage) {
   const models = periods.at(-1).rows.map((r) => ({ name: r.name, model: r.model }));
   const cell = (c) =>
     c?.answers
-      ? h('td', {}, h('b', {}, num(c.promptTokens + c.tokens)), costLine(c), h('div', { class: 'muted' }, `${num(c.promptTokens)} in · ${num(c.tokens)} out`), h('div', { class: 'muted' }, plural(c.answers, 'answer', 'answers')))
+      ? h('td', {}, h('b', {}, num(c.promptTokens + c.tokens)), costLine(c), h('div', { class: 'muted' }, `${num(c.promptTokens)} in · ${num(c.tokens)} out`), c.cachedTokens ? h('div', { class: 'muted' }, `${num(c.cachedTokens)} of them cached`) : null, h('div', { class: 'muted' }, plural(c.answers, 'answer', 'answers')))
       : h('td', { class: 'muted' }, '—');
   const row = (head, of) => h('tr', {}, h('th', { scope: 'row' }, head), ...periods.map((p) => cell(of(p))));
   return [
@@ -1074,7 +1074,7 @@ function usageTable(usage) {
         ),
       ),
     ),
-    h('p', { class: 'muted' }, 'Tokens as reported by each model; cost at Z.ai’s list prices, not counting its discount for cached prompts, so it is at most this. Ollama runs locally at no cost. Days follow this computer’s time zone.'),
+    h('p', { class: 'muted' }, 'Tokens as reported by each model; cost at Z.ai’s list prices, the cached part of each prompt at its cheaper cached price (answers from before 7 December 2026 were not counted as cached, so their cost is at most this). Ollama runs locally at no cost. Days follow this computer’s time zone.'),
   ];
 }
 

@@ -84,13 +84,14 @@ const count = (n) => (Number.isInteger(n) && n >= 0 ? n : 0);
 
 // The tokens the AI friend's models took: for each day, a row for each model
 // (by who serves it: Z.ai, Ollama), with how many answers and how many tokens
-// went in (the prompt) and came out. Saved a little after each answer, and on
+// went in (the prompt, and how many of those Z.ai had cached) and came out.
+// Saved a little after each answer, and on
 // stop.
 export class TokenUsage {
   constructor(file, now = Date.now) {
     this.file = file;
     this.now = now;
-    // day → [{ name, model, answers, promptTokens, tokens }]
+    // day → [{ name, model, answers, promptTokens, cachedTokens, tokens }]
     this.days = {};
     this.timer = null;
     this.saving = Promise.resolve();
@@ -103,7 +104,7 @@ export class TokenUsage {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Array.isArray(rows)) continue;
         this.days[day] = rows
           .filter((r) => r && typeof r.name === 'string' && typeof r.model === 'string')
-          .map((r) => ({ name: r.name, model: r.model, answers: count(r.answers), promptTokens: count(r.promptTokens), tokens: count(r.tokens) }));
+          .map((r) => ({ name: r.name, model: r.model, answers: count(r.answers), promptTokens: count(r.promptTokens), cachedTokens: count(r.cachedTokens), tokens: count(r.tokens) }));
       }
     } catch (error) {
       if (error.code !== 'ENOENT') console.log(`AI friend: its token counts in ${this.file} could not be read (${error.message}); starting again.`);
@@ -117,9 +118,10 @@ export class TokenUsage {
     const rows = (this.days[day] ??= []);
     for (const e of entries) {
       let row = rows.find((r) => r.name === e.name && r.model === e.model);
-      if (!row) rows.push((row = { name: e.name, model: e.model, answers: 0, promptTokens: 0, tokens: 0 }));
+      if (!row) rows.push((row = { name: e.name, model: e.model, answers: 0, promptTokens: 0, cachedTokens: 0, tokens: 0 }));
       row.answers++;
       row.promptTokens += count(e.promptTokens);
+      row.cachedTokens += Math.min(count(e.cachedTokens), count(e.promptTokens));
       row.tokens += count(e.tokens);
     }
     const oldest = dayOf(this.now() - (USAGE_DAYS - 1) * DAY_MS);
@@ -165,24 +167,25 @@ export class TokenUsage {
         if (day < from) continue;
         for (const r of this.days[day]) {
           let row = rows.find((o) => o.name === r.name && o.model === r.model);
-          if (!row) rows.push((row = { name: r.name, model: r.model, answers: 0, promptTokens: 0, tokens: 0 }));
+          if (!row) rows.push((row = { name: r.name, model: r.model, answers: 0, promptTokens: 0, cachedTokens: 0, tokens: 0 }));
           row.answers += r.answers;
           row.promptTokens += r.promptTokens;
+          row.cachedTokens += r.cachedTokens ?? 0;
           row.tokens += r.tokens;
         }
       }
-      for (const row of rows) row.cost = costOf(row.name, row.model, row.promptTokens, row.tokens);
+      for (const row of rows) row.cost = costOf(row.name, row.model, row.promptTokens, row.tokens, row.cachedTokens);
       rows.sort((a, b) => b.promptTokens + b.tokens - (a.promptTokens + a.tokens) || a.name.localeCompare(b.name) || a.model.localeCompare(b.model));
       const total = rows.reduce(
-        (t, r) => ({ answers: t.answers + r.answers, promptTokens: t.promptTokens + r.promptTokens, tokens: t.tokens + r.tokens, cost: t.cost + (r.cost ?? 0), unpriced: t.unpriced || r.cost === null }),
-        { answers: 0, promptTokens: 0, tokens: 0, cost: 0, unpriced: false },
+        (t, r) => ({ answers: t.answers + r.answers, promptTokens: t.promptTokens + r.promptTokens, cachedTokens: t.cachedTokens + r.cachedTokens, tokens: t.tokens + r.tokens, cost: t.cost + (r.cost ?? 0), unpriced: t.unpriced || r.cost === null }),
+        { answers: 0, promptTokens: 0, cachedTokens: 0, tokens: 0, cost: 0, unpriced: false },
       );
       return { key, rows, total };
     };
     const days = [];
     for (let i = 29; i >= 0; i--) {
       const day = dayOf(today - i * DAY_MS);
-      days.push({ day, rows: (this.days[day] ?? []).map((r) => ({ ...r, cost: costOf(r.name, r.model, r.promptTokens, r.tokens) })) });
+      days.push({ day, rows: (this.days[day] ?? []).map((r) => ({ ...r, cachedTokens: r.cachedTokens ?? 0, cost: costOf(r.name, r.model, r.promptTokens, r.tokens, r.cachedTokens ?? 0) })) });
     }
     return { since: kept[0] ?? null, periods: [period('today', 1), period('week', 7), period('month', 30), period('all', 0)], days };
   }
