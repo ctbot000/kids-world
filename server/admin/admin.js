@@ -1089,9 +1089,9 @@ function renderFriend(state) {
   friendForm.state = state;
   friendForm.fill(state);
   if (!friendView) {
-    friendView = { line: h('div', { class: 'friend-line' }), now: h('ul', { class: 'now', 'aria-label': 'What it is doing now' }), about: h('p', { class: 'muted' }), facts: h('div', { class: 'facts' }), usage: h('div', { class: 'usage-section' }), visits: h('div', { class: 'visits' }), history: h('div'), memory: h('div') };
+    friendView = { line: h('div', { class: 'friend-line' }), now: h('ul', { class: 'now', 'aria-label': 'What it is doing now' }), about: h('p', { class: 'muted' }), facts: h('div', { class: 'facts' }), usage: h('div', { class: 'usage-section' }), visits: h('div', { class: 'visits' }), photos: h('div'), history: h('div'), memory: h('div') };
     const f = friendView;
-    $('friend').replaceChildren(f.line, f.now, friendForm.form, f.about, f.facts, f.usage, f.visits, f.history, f.memory, logView.el);
+    $('friend').replaceChildren(f.line, f.now, friendForm.form, f.about, f.facts, f.usage, f.visits, f.photos, f.history, f.memory, logView.el);
   }
   const f = friendView;
   const s = state.settings;
@@ -1152,6 +1152,11 @@ function renderFriend(state) {
     card.update(v);
   }
   f.visits.hidden = !places.length;
+  const photosKey = JSON.stringify(state.photos ?? null);
+  if (f.photos.dataset.key !== photosKey) {
+    f.photos.dataset.key = photosKey;
+    f.photos.replaceChildren(...photosView(state.photos));
+  }
   f.history.replaceChildren(
     ...(state.history.length
       ? [h('details', { class: 'fold', open: opened.has('friend-history') || null, ontoggle: (e) => (e.target.open ? opened.add('friend-history') : opened.delete('friend-history')) }, h('summary', {}, 'Activity log'), h('ol', { class: 'recent' }, ...state.history.slice(0, 30).map((e) => h('li', {}, h('time', {}, time.format(e.at)), ' ', e.text))))]
@@ -1162,6 +1167,34 @@ function renderFriend(state) {
     f.memory.dataset.key = memoryKey;
     f.memory.replaceChildren(...memoryView(state.memory));
   }
+}
+
+// Pictures of what it built (build-photos.js), newest first: three of each
+// build, from its front and two other sides, each opened big in a tab of its
+// own. Open unless closed.
+function photosView(builds) {
+  if (!builds?.length) return [];
+  const url = (file) => `/admin/api/friend/photos/${encodeURIComponent(file)}`;
+  return [
+    h(
+      'details',
+      { class: 'fold', open: !opened.has('friend-photos-shut') || null, ontoggle: (e) => (e.target.open ? opened.delete('friend-photos-shut') : opened.add('friend-photos-shut')) },
+      h('summary', {}, `Pictures of its builds (${builds.length})`),
+      h(
+        'ul',
+        { class: 'build-photos' },
+        ...builds.map((b) =>
+          h(
+            'li',
+            {},
+            h('div', { class: 'build-photo-title' }, h('strong', {}, b.change ? `${b.title}, changed` : b.title), b.name ? ` · “${b.name}”` : '', b.forName ? ` · for ${b.forName}` : '', b.island ? ` · ${b.island}` : '', ' · ', h('time', { title: time.format(b.at) }, ago(b.at))),
+            b.change ? h('div', { class: 'muted' }, b.change) : null,
+            h('div', { class: 'build-photo-row' }, ...b.files.map((f, k) => h('a', { href: url(f), target: '_blank', rel: 'noopener' }, h('img', { src: url(f), alt: `${b.title}${k ? `, side ${k}` : ', from the front'}`, loading: 'lazy', decoding: 'async', width: 240, height: 160 })))),
+          ),
+        ),
+      ),
+    ),
+  ];
 }
 
 // What it remembers (memory.js): each friend it knows by their login, with

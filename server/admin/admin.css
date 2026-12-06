@@ -2901,3 +2901,28 @@ dialog.cc-light img {
 .usage td.tests-bar-cell {
   vertical-align: middle;
 }
+
+/* Pictures of what the AI friend built: a row of three for each build. */
+.build-photos {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.9rem;
+}
+.build-photo-title {
+  margin-bottom: 0.3rem;
+}
+.build-photo-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.build-photo-row img {
+  display: block;
+  width: 240px;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}

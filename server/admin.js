@@ -101,8 +101,9 @@ function sendFile(req, res, file, extra = {}) {
     .pipe(res);
 }
 
-// The AI friend: GET what it is up to, GET /llm for its model log, PUT settings, POST /check to see
-// whether its model is there now, POST /visits/<code>/home to send it home,
+// The AI friend: GET what it is up to, GET /llm for its model log, GET
+// /photos/<file> a picture of something it built, PUT settings, POST /check
+// to see whether its model is there now, POST /visits/<code>/home to send it home,
 // POST /visits/<code>/say { text } to have it say something there, and
 // POST /visits/<code>/chat { text } to say something to it there, which its
 // model answers.
@@ -121,6 +122,12 @@ async function friendApiFor(friend, req, res, rest) {
   if (rest === '/llm') {
     if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
     return json(res, 200, { calls: friend.calls() });
+  }
+  const photo = /^\/photos\/([\w-]+\.jpg)$/.exec(rest);
+  if (photo) {
+    if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
+    const file = friend.photos?.file(photo[1]);
+    return file ? sendFile(req, res, file, { 'Cache-Control': 'private, max-age=31536000, immutable' }) : json(res, 404, { error: 'No such picture.' });
   }
   if (req.method !== 'POST') return res.writeHead(405, { Allow: 'POST' }).end();
   if (rest === '/check') {

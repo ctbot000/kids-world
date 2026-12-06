@@ -1001,7 +1001,9 @@ test('it draws the details of a build in micro bricks, changes only the bricks t
       return [];
     },
   });
-  const buddy = friend({ llm, rooms, blockMs: 2 });
+  // A camera for the admin page's pictures: what it is asked to take.
+  const photos = { on: true, jobs: [], take: (job) => (photos.jobs.push(job), Promise.resolve(null)) };
+  const buddy = friend({ llm, rooms, blockMs: 2, photos });
   await buddy.start();
   buddy.invited(island, 'Minji');
   const pip = await eventually(() => buddyIn(room));
@@ -1033,6 +1035,20 @@ test('it draws the details of a build in micro bricks, changes only the bricks t
   const ahead = (b) => b[0] * f[0] + b[2] * f[1];
   const front = Math.min(...first.map(ahead));
   assert.ok(eyes.every((b) => ahead(b) === front), 'the eyes on it');
+  // Its pictures asked for once it was done: of the island as it is now,
+  // the box round every block and micro brick of it, its front towards Minji.
+  assert.equal(photos.jobs.length, 1);
+  const [job] = photos.jobs;
+  assert.equal(job.title, buddy.works.on(island.code)[0].title);
+  assert.equal(job.forName, 'Minji');
+  assert.equal(job.change, '');
+  assert.deepEqual(job.box.front, [-f[0], -f[1]]);
+  const inside = (x, y, z) => [x, y, z].every((v, k) => v >= job.box.lo[k] && v < job.box.hi[k]);
+  for (const [x, y, z] of blocks) assert.ok(inside(x, y, z));
+  for (const [gx, gy, gz] of first) assert.ok(inside(...[gx, gy, gz].map((g) => Math.floor(g / MICRO_N))));
+  const copy = new Room({ save: job.save });
+  for (const [x, y, z] of blocks) assert.equal(copy.world.get(x, y, z), gray);
+  for (const [gx, gy, gz, c] of first) assert.equal(microAt(copy.world, gx, gy, gz), c);
 
   // Blue eyes: the eight bricks taken away and put down blue, nothing else.
   minji.say({ t: 'say', text: 'make its eyes blue' });
@@ -1043,6 +1059,9 @@ test('it draws the details of a build in micro bricks, changes only the bricks t
   assert.deepEqual(changed.filter((b) => b[3] !== 0).map(at).sort(), eyes.map(at).sort());
   assert.ok(changed.filter((b) => b[3] !== 0).every((b) => b[3] === blue));
   for (const b of eyes) assert.equal(microAt(w, ...b.slice(0, 3)), blue);
+  assert.equal(photos.jobs.length, 2, 'pictures of it changed too');
+  assert.equal(photos.jobs[1].change, 'blue eyes');
+  for (const b of eyes) assert.equal(microAt(new Room({ save: photos.jobs[1].save }).world, ...b.slice(0, 3)), blue);
   assert.equal(builtBy(minji, pip.id).flat().filter((c) => c[3] !== B.AIR).length, 23, 'no block put down again');
   assert.deepEqual(pickedBy(minji, pip.id), [], 'nor taken away');
 
@@ -1054,6 +1073,7 @@ test('it draws the details of a build in micro bricks, changes only the bricks t
   for (const [x, y, z] of blocks) assert.equal(w.get(x, y, z), B.AIR);
   assert.equal(pickedBy(minji, pip.id).length, 23);
   assert.deepEqual(buddy.works.on(island.code), []);
+  assert.equal(photos.jobs.length, 2, 'none of it taken down');
 });
 
 test('a build is all micro bricks only when its friend asks for that; its talk carrying it over to the next one is left out, and a design all of them, unasked, goes back once', async () => {

@@ -24,6 +24,7 @@ import { KeepError } from './keeper.js';
 import { costOf, DEFAULT_FRIEND_MODEL } from './llm.js';
 import { MEMORY_FILE } from './memory.js';
 import { WORKS_FILE } from './works.js';
+import { BuildPhotos } from './build-photos.js';
 
 export const SETTINGS_FILE = 'ai-friend.json';
 export const HOME_FILE = 'ai-friend-island.json';
@@ -190,11 +191,12 @@ export class TokenUsage {
 export class FriendControl {
   // dir: where its settings are saved. llm: what it talks with (llm.js: Z.ai
   // with the local Ollama as a standby), whose model the settings pick.
-  // make(settings, { homeFile, peopleFile, memoryFile, worksFile }): a new
-  // Buddy, keeping its own island in homeFile, what it knows of its friends'
-  // personalities in peopleFile, what it remembers in memoryFile and what
-  // it built where in worksFile.
-  constructor({ dir, llm, make, env = process.env, now = Date.now }) {
+  // make(settings, { homeFile, peopleFile, memoryFile, worksFile, photos }):
+  // a new Buddy, keeping its own island in homeFile, what it knows of its
+  // friends' personalities in peopleFile, what it remembers in memoryFile,
+  // what it built where in worksFile, and pictures of it in photos.
+  // photos: where pictures of its builds are kept (build-photos.js).
+  constructor({ dir, llm, make, env = process.env, now = Date.now, photos = new BuildPhotos({ dir }) }) {
     this.file = join(dir, SETTINGS_FILE);
     this.usage = new TokenUsage(join(dir, USAGE_FILE), now);
     this.homeFile = join(dir, HOME_FILE);
@@ -203,6 +205,7 @@ export class FriendControl {
     this.worksFile = join(dir, WORKS_FILE);
     this.llm = llm;
     this.make = make;
+    this.photos = photos;
     this.settings = defaultSettings(env);
     this.saved = false;
     this.buddy = null;
@@ -212,6 +215,7 @@ export class FriendControl {
 
   async start() {
     await this.usage.load();
+    await this.photos?.load();
     try {
       this.settings = changeSettings(this.settings, JSON.parse(await readFile(this.file, 'utf8')));
       this.saved = true;
@@ -224,7 +228,7 @@ export class FriendControl {
   }
 
   async wake() {
-    this.buddy = this.make(this.settings, { homeFile: this.homeFile, peopleFile: this.peopleFile, memoryFile: this.memoryFile, worksFile: this.worksFile });
+    this.buddy = this.make(this.settings, { homeFile: this.homeFile, peopleFile: this.peopleFile, memoryFile: this.memoryFile, worksFile: this.worksFile, photos: this.photos });
     this.buddy.onUsage = (entries) => this.usage.add(entries);
     this.last = this.buddy;
     await this.buddy.start();
@@ -310,6 +314,9 @@ export class FriendControl {
       // What it remembers: the friends it saw last, and its diary.
       memory: seen ? seen.memory.summary({ friends: 40, diary: 30 }) : null,
       usage: this.usage.summary(),
+      // Pictures of what it built lately, newest first (their files at
+      // /admin/api/friend/photos/<file>).
+      photos: this.photos?.on ? this.photos.recent(30) : null,
     };
   }
 

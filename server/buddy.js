@@ -74,7 +74,7 @@ import { bodyOf, MONSTER_KINDS } from '../public/js/shared/monsters.js';
 import { BODY, keepApart, makeBody, stepBody, unstick } from '../public/js/shared/physics.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import { facingFromYaw, STAMPS } from '../public/js/shared/stamps.js';
-import { applyMicro, decodeMicro, MICRO_N, microAt, unpackMicro } from '../public/js/shared/micro.js';
+import { applyMicro, decodeMicro, MICRO_N, microAt, packMicro, unpackMicro } from '../public/js/shared/micro.js';
 import { applyCells, stampEdit } from '../public/js/shared/tools.js';
 import { World } from '../public/js/shared/world.js';
 import { CHAT_MAX, cleanChat, cleanLook, cleanName, EMOTE_KEYS, langOf, petKind, PHRASES, STICKERS } from '../public/js/shared/words.js';
@@ -84,6 +84,7 @@ import { clears, COLORS, findSite, planAt, PROJECT_KEYS, PROJECTS, projectByKey,
 import { compileDesign, DESIGN_GUIDE, DESIGN_SCHEMA } from './design.js';
 import { Memory, REFLECT_SCHEMA, reflectMessages, whenSaid } from './memory.js';
 import { Works } from './works.js';
+import { boxOf } from './build-photos.js';
 import { LocalLink, PeerLink } from './dialer.js';
 import { PeerHost } from './host.js';
 import { friendId } from './keeper.js';
@@ -512,7 +513,7 @@ export class Buddy extends EventEmitter {
   // the moment before it goes), as a part of the real ones; tests shorten
   // them. blockMs: the time between blocks it puts down, for tests (the
   // real time depends on how big the build is).
-  constructor({ llm, keeper = null, rooms = null, rtc = null, server = null, iceServers, name = DEFAULT_NAME, look = DEFAULT_LOOK, maxVisits = 2, wander = true, home = false, homeFile = null, peopleFile = null, memoryFile = null, worksFile = null, logins = () => keeper?.store?.logins() ?? [], random = Math.random, now = () => Date.now(), log = (...args) => console.log(...args), tickMs = TICK_MS, blockMs = 0, firstBuildMs = FIRST_BUILD_MS, pauses = 1 }) {
+  constructor({ llm, keeper = null, rooms = null, rtc = null, server = null, iceServers, name = DEFAULT_NAME, look = DEFAULT_LOOK, maxVisits = 2, wander = true, home = false, homeFile = null, peopleFile = null, memoryFile = null, worksFile = null, photos = null, logins = () => keeper?.store?.logins() ?? [], random = Math.random, now = () => Date.now(), log = (...args) => console.log(...args), tickMs = TICK_MS, blockMs = 0, firstBuildMs = FIRST_BUILD_MS, pauses = 1 }) {
     super();
     this.llm = llm;
     this.keeper = keeper;
@@ -563,6 +564,8 @@ export class Buddy extends EventEmitter {
     this.people = new People({ file: peopleFile, log: this.log, now });
     this.memory = new Memory({ file: memoryFile, log: this.log, now });
     this.works = new Works({ file: worksFile, log: this.log });
+    // Pictures of what it builds, for the admin page (build-photos.js).
+    this.photos = photos;
     this.logins = logins;
     // friendWho → username, as the keeper's logins were a moment ago.
     this.usernames = new Map();
@@ -2141,6 +2144,7 @@ export class Visit extends EventEmitter {
     const { site } = p;
     this.built.push({ x: site.x, z: site.z, r: site.r });
     this.keepWork(p, now);
+    this.photograph(p);
     this.buddy.log(`AI friend: finished building ${p.title}${p.name ? `, “${p.name}”,` : ''} ${this.home ? 'on its own island' : `on "${this.island.name}"`}, in ${Math.round((now - p.startedAt) / 1000)} s.`);
     this.note(`you finished building ${p.title}${p.name ? ` ("${p.name}")` : ''}${p.forName ? ` for ${p.forName}` : ''}`);
     // Its diary names only friends it knows by their logins.
@@ -2171,6 +2175,20 @@ export class Visit extends EventEmitter {
   // where it stands.
   keepWork(p, now) {
     if (p.work) this.buddy.works.keep(this.island.code, { ...p.work, title: p.title, name: p.name, what: p.what, icon: p.icon, at: now, forName: p.forName, site: p.site });
+  }
+
+  // Pictures of a build just done (or changed: how), taken of a copy of the
+  // island as it is now, for the admin page (build-photos.js).
+  photograph(p, how = '') {
+    const photos = this.buddy.photos;
+    if (!photos?.on || !this.world || !p.work) return;
+    const work = this.buddy.works.on(this.island.code).find((w) => w.id === p.work.id);
+    const box = work && boxOf(this.cellsOf(work), { facing: work.site.facing });
+    if (!box) return;
+    const w = this.world;
+    const save = { app: 'kids-world', kind: 'island', v: 11, code: this.island.code, savedAt: this.now(), meta: w.meta(), blocks: w.encode(), env: { time: 0.35, weather: 'clear' }, ...(w.micro.size ? { micro: packMicro(w) } : {}) };
+    const title = work.title;
+    photos.take({ save, box, title, name: work.name, island: this.home ? `${this.buddy.name}’s island` : (w.name ?? this.island.name), forName: p.forName ?? '', change: how });
   }
 
   // The blocks of a build it kept, where they go on the island (and its
@@ -2350,6 +2368,7 @@ export class Visit extends EventEmitter {
       if (this.others().length) this.event(`You just took down ${work.title}, as ${p.forName || 'a friend'} asked. Tell them it is gone.`, p.for || this.friend);
     } else {
       this.keepWork(p, now);
+      this.photograph(p, how);
       this.buddy.log(`AI friend: finished changing ${work.title} (${how}) ${where}, in ${Math.round((now - p.startedAt) / 1000)} s.`);
       this.note(`you finished changing ${work.title}: ${how}`);
       const known = this.usernames.has(p.for) ? p.forName : '';

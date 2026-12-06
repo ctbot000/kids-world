@@ -343,7 +343,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const friend = new FriendControl({
     dir: store.dir,
     llm: new Fallback(new Zai(), new Ollama()),
-    make: (settings, { homeFile, peopleFile, memoryFile, worksFile }) =>
+    make: (settings, { homeFile, peopleFile, memoryFile, worksFile, photos }) =>
       new Buddy({
         llm: friend.llm,
         keeper: keeper ?? null,
@@ -359,6 +359,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         peopleFile,
         memoryFile,
         worksFile,
+        photos,
       }),
   });
   // CTB, whose workers do real work on this project from its GitHub issues,
