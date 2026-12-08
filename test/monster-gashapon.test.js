@@ -205,7 +205,8 @@ test('the Grumble Knight and the Stone Golem are tougher than a Big Bruiser, and
     const monsters = new MonsterSim(3);
     const c = adv.camps[0];
     adv.wake(w, c, [{ id: 1, x: 10.5, y: 6, z: 10.5 }], monsters, 4);
-    const kinds = monsters.list.map((m) => m.kind);
+    // (Not its flyer up out of reach: flyers.test.js.)
+    const kinds = monsters.list.filter((m) => !m.flyer).map((m) => m.kind);
     assert.equal(kinds[0], 'mosquito');
     for (const k of want) assert.ok(kinds.includes(k), `stage ${stage} has a ${k}`);
     assert.ok(kinds.includes('queen'), `stage ${stage}: the queen guards the deepest camp`);

@@ -15,8 +15,9 @@ const OCTA = new THREE.OctahedronGeometry(1, 0);
 // of the sky, a root up out of the ground.
 const FROM_SKY = { star: true };
 const FROM_GROUND = { root: true };
-// A bolt is only the ring until it strikes (renderer.js hurl draws it).
-const UNSEEN = { bolt: true };
+// A bolt is only the ring until it strikes (renderer.js hurl draws it), and
+// so are a Sky Jelly's zap and a Saucer Blob's beam (shared/monsters.js).
+const UNSEEN = { bolt: true, zap: true, beam: true };
 // Whether whoever throws this holds it up first: not what comes out of the
 // sky or the ground by itself (a bolt of lightning, a star, a root).
 export const heldUp = (what) => Boolean(what) && !UNSEEN[what] && !FROM_SKY[what] && !FROM_GROUND[what];
@@ -169,6 +170,14 @@ export function thrownMesh(what) {
     g.add(mesh(ROCK, toon('#a2a7b0'), 0.14, 0.14, 0.12, 0.26));
     g.add(mesh(ROCK, toon('#6d727c'), -0.16, -0.08, 0.1, 0.22));
     g.add(mesh(sphere(1, 8, 6), toon('#5f9e4a'), 0.05, 0.3, -0.06, 0.2, 0.08, 0.2));
+    return g;
+  }
+  if (what === 'waterballoon') {
+    // A Balloon Blob's water balloon: blue, wobbly, a knot at its neck.
+    const water = toon('#4fc3ff', { transparent: true, opacity: 0.85 });
+    g.add(mesh(sphere(1, 16, 12), water, 0, 0, 0, 0.26, 0.22, 0.26));
+    g.add(mesh(sphere(1, 8, 6), toon('#ffffff', { emissive: 0.5 }), -0.09, 0.09, 0.19, 0.05));
+    g.add(mesh(cone(0.05, 0.08, 6), toon('#2f9be0'), 0, 0.25, 0));
     return g;
   }
   if (what === 'bone') {
@@ -420,8 +429,10 @@ export class Thrown {
   // spores, a puff of smoke and sparks.
   burst([x, y, z]) {
     const fx = this.effects;
-    const colors = { coconut: ['#7a4a26', '#e9dcc0', '#ffffff'], pod: ['#e6f28a', '#c9e46a', '#f4f7c0'], snowball: ['#ffffff', '#dfeefc', '#bfe8ff'], gumdrop: ['#ff5aa5', '#ffd23f', '#5fd36a'], mud: ['#6b4a2b', '#4f3620', '#8a6a48'], lava: ['#ff7a1a', '#ffd84d', '#3b3438'], bomb: ['#ffd84d', '#ff8fc4', '#b18cff'], boulder: ['#8d929c', '#a2a7b0', '#6d727c'], bone: ['#f3ead2', '#d9ccab', '#ffffff'], venom: ['#a6e04a', '#d6ff5a', '#6f9440'], bolt: ['#ffffff', '#ffe14d', '#59c7ff'], star: ['#ffe14d', '#ffffff', '#ffb13b'], root: ['#6b4a2f', '#8a6a48', '#4f3620'], sandball: ['#e8c77a', '#cfa95a', '#fff1c4'], crystal: ['#b98cff', '#7fe8ff', '#ffffff'], pumpkin: ['#ff8a1f', '#ffe14d', '#4f7a2a'], gear: ['#9aa3ad', '#4a5260', '#ffd75a'], berry: ['#e3342b', '#ff8fa8', '#35a852'], acorn: ['#d9a35c', '#7a4a26', '#f6e3c0'], honey: ['#ffb21f', '#ffd93d', '#fff1b8'], banana: ['#ffd93d', '#fff1b8', '#5a3a1c'], ink: ['#1c2440', '#3a4a7a', '#0e1224'], ricecake: ['#fbf7ee', '#ffffff', '#5fa84a'], smudge: ['#8b9099', '#c9ced6', '#5d626c'], coin: ['#ffcc33', '#fff3a0', '#e0a21c'] }[this.what] ?? ['#ffffff'];
+    const colors = { coconut: ['#7a4a26', '#e9dcc0', '#ffffff'], pod: ['#e6f28a', '#c9e46a', '#f4f7c0'], snowball: ['#ffffff', '#dfeefc', '#bfe8ff'], gumdrop: ['#ff5aa5', '#ffd23f', '#5fd36a'], mud: ['#6b4a2b', '#4f3620', '#8a6a48'], lava: ['#ff7a1a', '#ffd84d', '#3b3438'], bomb: ['#ffd84d', '#ff8fc4', '#b18cff'], boulder: ['#8d929c', '#a2a7b0', '#6d727c'], bone: ['#f3ead2', '#d9ccab', '#ffffff'], venom: ['#a6e04a', '#d6ff5a', '#6f9440'], bolt: ['#ffffff', '#ffe14d', '#59c7ff'], star: ['#ffe14d', '#ffffff', '#ffb13b'], root: ['#6b4a2f', '#8a6a48', '#4f3620'], sandball: ['#e8c77a', '#cfa95a', '#fff1c4'], crystal: ['#b98cff', '#7fe8ff', '#ffffff'], pumpkin: ['#ff8a1f', '#ffe14d', '#4f7a2a'], gear: ['#9aa3ad', '#4a5260', '#ffd75a'], berry: ['#e3342b', '#ff8fa8', '#35a852'], acorn: ['#d9a35c', '#7a4a26', '#f6e3c0'], honey: ['#ffb21f', '#ffd93d', '#fff1b8'], banana: ['#ffd93d', '#fff1b8', '#5a3a1c'], ink: ['#1c2440', '#3a4a7a', '#0e1224'], ricecake: ['#fbf7ee', '#ffffff', '#5fa84a'], smudge: ['#8b9099', '#c9ced6', '#5d626c'], coin: ['#ffcc33', '#fff3a0', '#e0a21c'], waterballoon: ['#4fc3ff', '#bfe8ff', '#ffffff'], zap: ['#fff27a', '#ffffff', '#d58cff'], beam: ['#b8fbff', '#ffffff', '#9ff3ff'] }[this.what] ?? ['#ffffff'];
     if (this.what === 'pod') fx.spores(x, y, z, 1.6);
+    if (this.what === 'waterballoon') fx.splash(x, y + 0.2, z);
+    if (this.what === 'beam') fx.sparkles(x, y + 0.4, z, 14, ['#b8fbff', '#ffffff', '#9ff3ff']);
     // (Fool's gold, glinting as it goes to nothing.)
     if (this.what === 'coin') fx.sparkles(x, y + 0.4, z, 10, ['#ffd84d', '#fff3a0', '#ffffff']);
     for (let i = 0; i < 14; i++) {
@@ -429,7 +440,35 @@ export class Thrown {
       const s = 2 + Math.random() * 2.5;
       fx.add(i % 3 ? 'square' : 'puff', x, y + 0.3, z, { vx: Math.cos(a) * s, vy: 2.5 + Math.random() * 3, vz: Math.sin(a) * s, size: i % 3 ? 0.1 : 0.3, life: 0.6, gravity: 12, drag: 0.8, color: colors[i % colors.length] });
     }
-    if (this.what === 'bomb' || this.what === 'lava' || this.what === 'boulder' || this.what === 'bolt' || this.what === 'star' || this.what === 'gear') fx.bang(x, y + 0.8, z);
+    if (this.what === 'bomb' || this.what === 'lava' || this.what === 'boulder' || this.what === 'bolt' || this.what === 'zap' || this.what === 'star' || this.what === 'gear') fx.bang(x, y + 0.8, z);
     fx.dust(x, y, z);
+  }
+}
+
+// A Saucer Blob's beam (shared/monsters.js SAUCER): a column of bright light
+// from `from` straight down to the ground at `to`, as wide as r there,
+// flashing on and fading out.
+export class BeamFlash {
+  constructor(scene, from, to, r) {
+    this.life = 0.45;
+    this.age = 0;
+    const h = Math.max(0.5, from[1] - to[1]);
+    this.mat = new THREE.MeshBasicMaterial({ color: '#d8fdff', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+    this.mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.2, r, h, 28, 1, true), this.mat);
+    this.mesh.position.set(to[0], to[1] + h / 2, to[2]);
+    this.mesh.renderOrder = 4;
+    scene.add(this.mesh);
+  }
+
+  update(dt) {
+    this.age += dt;
+    const k = this.age / this.life;
+    this.mat.opacity = 0.6 * (1 - k) * (k < 0.15 ? k / 0.15 : 1);
+    this.mesh.scale.set(1 + k * 0.3, 1, 1 + k * 0.3);
+    if (k < 1) return true;
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.mat.dispose();
+    return false;
   }
 }

@@ -84,7 +84,8 @@ function isleRoom(stage = 1) {
 }
 
 const camps = (room) => room.adventure.camps.filter((c) => c.kind === 'camp');
-const guards = (room, c) => room.monsters.list.filter((m) => m.camp === c.id);
+// (Not its flyer up out of reach, which guards no flag: flyers.test.js.)
+const guards = (room, c) => room.monsters.list.filter((m) => m.camp === c.id && !m.flyer);
 
 // Moves the players (each as [conn, x, z, y?]) and steps the room, for ms.
 function play(room, time, ms, ...where) {
@@ -130,7 +131,8 @@ test('a camp’s monsters come out as someone comes near, one more than there ar
   const edge = [c.x + c.r + 10, c.z];
   play(room, time, 300, [a, ...edge]);
   assert.equal(guards(room, c).length, guardsFor(1));
-  const kinds = a.last('mon').m.map(unpackMonster).map((m) => m.kind);
+  const kinds = a.last('mon').m.map(unpackMonster).filter((m) => guards(room, c).some((g) => g.id === m.id)).map((m) => m.kind);
+  assert.equal(kinds.length, guardsFor(1), 'everyone sees them');
   assert.equal(kinds.filter((k) => k === 'mosquito').length, 1, 'one mosquito hanging over the camp');
   assert.ok(kinds.every((k) => k === 'blob' || k === 'mosquito' || chapterOf(1).guards.includes(k)), 'the rest the chapter’s own, and blobs');
   play(room, time, 20000, [a, ...edge]);

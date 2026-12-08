@@ -7,7 +7,9 @@
 // - A camp's monsters come out when someone comes near, and keep to their
 //   camp, chasing whoever comes in. One of them is a mosquito, hanging over
 //   the camp on the wing. One popped comes back a while later, until the
-//   camp is free.
+//   camp is free. And high over each camp a flyer up out of reach (a Sky
+//   Bat, and on later stages a Balloon Blob, a Sky Jelly or a Saucer Blob:
+//   STAGE_SKY), which only a weapon you aim yourself gets at.
 // - Standing by the flag with no monster in the camp lowers it and raises
 //   the island's own, and the more friends stand there, the faster it goes.
 //   Up all the way, the camp is free: its ground turns back into grass and
@@ -49,7 +51,7 @@ import { BEASTS, GOLD_MIMIC, isBeast, isFakeMimic, mimicOf, WOOD_MIMIC } from '.
 import * as B from './blocks.js';
 import { standHeight } from './critters.js';
 import { BOSSES, breathMove, isBoss, planOf } from './bosses.js';
-import { BAT, bodyOf, BUMP_HP, campDistance, DAZED_HIT, GHOST_FIRE, kindOf, MAX_MONSTERS, SAFE_RADIUS } from './monsters.js';
+import { bodyOf, BUMP_HP, campDistance, DAZED_HIT, GHOST_FIRE, kindOf, MAX_MONSTERS, SAFE_RADIUS, SKY_HURTS } from './monsters.js';
 import { bodyOverlapsSolid, MOVE } from './physics.js';
 import { MONSTER_LOG } from './stickers.js';
 import { isMonsterGashapon, MONSTER_GASHA } from './gashapon.js';
@@ -139,6 +141,24 @@ export const toughGuards = (stage) => {
     .map(([, kind]) => kind)
     .sort((a, b) => rank[a] - rank[b]);
 };
+// And over each camp, from the very first stage, a flyer up out of reach
+// (monsters.js SKY_KINDS) of one of these kinds, more kinds the higher the
+// stage — a Sky Bat from the first, a Balloon Blob from the third, a Sky
+// Jelly from the fifth and a Saucer Blob from the seventh — the camps taking
+// turns among them (AdventureSim.flyerOf). It is no guard: it does not hold
+// the flag down, the camp is freed with it still up there, and it is no
+// ambush; but it is after whoever comes into its camp, and popped (only a
+// weapon you aim yourself gets at it), it comes back FLYER_BACK_MS later,
+// while the camp is not free. None on an island drawn as the real thing,
+// which has only its own animals.
+export const STAGE_SKY = [
+  [1, 'skybat'],
+  [3, 'balloon'],
+  [5, 'jelly'],
+  [7, 'saucer'],
+];
+export const skyGuards = (stage) => STAGE_SKY.filter(([from]) => cleanStage(stage) >= from).map(([, kind]) => kind);
+export const FLYER_BACK_MS = 30000;
 export const STAGE_GUARDS = 9;
 export const STAGE_KING = 4;
 export const STAGE_RAISE = 2;
@@ -209,6 +229,9 @@ const BOOK = {
   blob: { icon: '👾', name: 'Grumpy Blob' },
   mosquito: { icon: '🦟', name: 'Giant Mosquito' },
   skybat: { icon: '🦇', name: 'Sky Bat' },
+  balloon: { icon: '🎈', name: 'Balloon Blob' },
+  jelly: { icon: '🪼', name: 'Sky Jelly' },
+  saucer: { icon: '🛸', name: 'Saucer Blob' },
   spiky: { icon: '🦔', name: 'Spiky' },
   mole: { icon: '🐹', name: 'Mr. Mole' },
   spider: { icon: '🕷️', name: 'Giant Spider' },
@@ -247,8 +270,8 @@ export function monsterStats(kind) {
   const k = kindOf(kind);
   const jump = k.land === Infinity ? 'Pops at once' : k.land ? `${Math.ceil(k.hearts / k.land)} jumps` : 'No jumping!';
   const fire = kind === 'ghost';
-  // (A Sky Bat's berries do its hurting.)
-  const hurts = fire ? GHOST_FIRE.bumps : kind === 'skybat' ? BAT.bumps : k.bump;
+  // (A Sky Bat's berries do its hurting, and the other flyers' drops, zaps and beams theirs.)
+  const hurts = fire ? GHOST_FIRE.bumps : (SKY_HURTS[kind] ?? k.bump);
   return { hp: k.hearts, atk: Math.round(hurts * BUMP_HP), fire, jump, speed: pct(k.move.run) };
 }
 
@@ -579,7 +602,7 @@ export class AdventureSim {
     this.gates = gates.map((g) => ({ ...g, open: Boolean(won) }));
     this.camps = camps.map((c) => {
       const freed = Boolean(c.freed) || Boolean(won);
-      return { id: c.id, kind: c.kind, x: c.x, y: c.y, z: c.z, r: c.r, freed, progress: freed ? 1 : 0, awake: false, quiet: 0, back: [], holders: 0, guarded: false, queen: false, reserve: Infinity, ambushed: false };
+      return { id: c.id, kind: c.kind, x: c.x, y: c.y, z: c.z, r: c.r, freed, progress: freed ? 1 : 0, awake: false, quiet: 0, back: [], holders: 0, guarded: false, queen: false, reserve: Infinity, ambushed: false, flyerBack: 0 };
     });
     // The deepest camp — the one furthest from the start — wakes the Queen
     // Mosquito with its own monsters, as a tougher extra guard (but on the
@@ -958,13 +981,14 @@ export class AdventureSim {
     if (c.reserve === Infinity) c.reserve = reserveFor(players, this.level);
     if (c.queen) this.addQueen(world, c, people, monsters);
     this.addChampion(world, c, people, monsters, players);
+    this.addFlyer(world, c, monsters);
   }
 
   // Nobody near for a while: its monsters go back in, and come out afresh
   // next time (the boss with all its hearts again). How far a flag got
   // stays.
   sleep(c, monsters) {
-    Object.assign(c, { awake: false, quiet: 0, back: [], holders: 0, guarded: false });
+    Object.assign(c, { awake: false, quiet: 0, back: [], holders: 0, guarded: false, flyerBack: 0 });
     for (const m of [...monsters.list]) if (m.camp === c.id) monsters.remove(m.id);
     if (c.kind === 'castle') this.king = noKing();
   }
@@ -1051,6 +1075,26 @@ export class AdventureSim {
     return m;
   }
 
+  // The flyer up out of reach over a camp (STAGE_SKY), or null: on this
+  // stage's kinds, each camp the next kind along from the one before it.
+  // None on an island drawn as the real thing.
+  flyerOf(c) {
+    if (this.story.episode.real) return null;
+    const i = this.camps.filter((o) => o.kind === 'camp').indexOf(c);
+    const kinds = skyGuards(this.level);
+    return i < 0 || !kinds.length ? null : kinds[(i + this.level - 1) % kinds.length];
+  }
+
+  // A camp's flyer out (see wake), on the wing beside its flag, rising up to
+  // where it keeps.
+  addFlyer(world, c, monsters) {
+    const kind = this.flyerOf(c);
+    if (!kind) return null;
+    const m = monsters.add(world, c.x + 2.5, c.y + 3, c.z + 2.5, { camp: c.id, kind });
+    if (m) m.flyer = true;
+    return m;
+  }
+
   // Which kind a camp needs next: its mosquito, then whichever of the
   // chapter's own monsters and the stage's tough ones it is missing, then a
   // blob. The queen is not one of them: she is the deepest camp's own extra
@@ -1085,7 +1129,12 @@ export class AdventureSim {
   // while friends on foot stand by it with none of its monsters in the camp.
   stepCamp(world, c, dt, now, people, monsters, want, news) {
     let count = 0;
-    for (const m of monsters.list) if (m.camp === c.id) count++;
+    for (const m of monsters.list) if (m.camp === c.id && !m.flyer) count++;
+    // Its flyer popped a while ago: back it comes.
+    if (c.flyerBack && now >= c.flyerBack) {
+      c.flyerBack = 0;
+      this.addFlyer(world, c, monsters);
+    }
     while (c.back.length && c.back[0] <= now) {
       c.back.shift();
       if (count < want && this.addGuard(world, c, people, monsters)) count++;
@@ -1100,7 +1149,8 @@ export class AdventureSim {
     c.holders = holders.length;
     // (A Mimic still shut guards nothing: nobody could tell what was holding the
     // flag down. Still, whoever comes to raise it is near enough to wake it.)
-    c.guarded = monsters.list.some((m) => m.camp === c.id && campDistance(c, m.body.x, m.body.z) <= c.r + 0.5 && !(kindOf(m.kind).shut && m.state === 'idle'));
+    // (Nor does its flyer up out of reach, while it is up there.)
+    c.guarded = monsters.list.some((m) => m.camp === c.id && campDistance(c, m.body.x, m.body.z) <= c.r + 0.5 && !(kindOf(m.kind).shut && m.state === 'idle') && !(m.flyer && !m.grounded));
     // From the second stage the monsters pull a flag they hold back down.
     if (c.guarded) c.progress = Math.max(0, c.progress - dt * slideFor(this.level));
     if (!c.holders || c.guarded) return;
@@ -1340,6 +1390,12 @@ export class AdventureSim {
     // (Toon Isle's battles keep count of their own: isle-battles.js.)
     if (this.battles) return;
     const c = this.campById(m.camp);
+    // A camp's flyer comes back a while later, however many times, while the
+    // camp is not free.
+    if (m.flyer) {
+      if (c && !c.freed && c.awake) c.flyerBack = now + FLYER_BACK_MS;
+      return;
+    }
     if (!c || c.freed || !c.awake || c.kind !== 'camp' || isBoss(m.kind) || m.kind === 'queen' || m.kind === 'cub' || m.champion || m.helper) return;
     // (On the higher stages, only while its reserve lasts.)
     if (c.reserve <= 0) return;

@@ -39,7 +39,7 @@ function untilCrouch(kind, p, from = 7) {
 test('most monsters pounce; bosses, beasts and those with a trick of their own never do', () => {
   for (const kind of ['blob', 'big', 'spiky', 'spider', 'knight', 'golem', 'snapper', 'mummy', 'gummy', 'cub', 'fox']) assert.ok(kindPounces(kind), kind);
   for (const kind of ['mosquito', 'queen', 'ghost', 'shroom', 'yeti', 'mole', 'king', 'clawbeard', 'grizzle', 'wolf', 'rex', 'boar']) assert.ok(!kindPounces(kind), kind);
-  assert.deepEqual(MONSTER_STATES.slice(16), ['crouch', 'pounce'], 'new states go on the end: the wire sends the index');
+  assert.deepEqual(MONSTER_STATES.slice(16, 18), ['crouch', 'pounce'], 'new states go on the end: the wire sends the index');
   for (const [kind, k] of Object.entries(KINDS)) {
     if (!k.pounce || !kindPounces(kind)) continue;
     const p = k.pounce;

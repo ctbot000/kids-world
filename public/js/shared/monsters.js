@@ -37,6 +37,18 @@
 // it as it circles — or catch it hanging still as it drops one. Being a
 // flyer, it crosses the water, but keeps out of the safe places.
 //
+// And three more flyers out of reach up there, each to be aimed at its own
+// way (SKY_KINDS): a Balloon Blob, a grumpy blob hanging from a bunch of
+// balloons, drifting along slowly a little way off and lobbing water
+// balloons (BALLOON) — every shot pops a balloon, and with the last gone
+// down it comes, a blob to bop or jump on; a Sky Jelly, a glowing jellyfish
+// of the sky, floating over whoever it is after and sinking down slowly to
+// zap the ground under it (JELLY), so shoot it from a little way off as it
+// sinks; and a Saucer Blob, a blob in a little flying saucer, zipping from
+// spot to spot round you quicker than anybody runs and stopping still a
+// moment at each, every few zips right over you to beam the ground under it
+// (SAUCER), so catch it while it is still.
+//
 // And a giant spider, low and wide on eight legs, mostly out at night: it
 // scuttles as quick as a mosquito darts, quicker than you walk (never as
 // quick as you run), so run away from one rather than walk. Unlike a Spiky
@@ -201,6 +213,15 @@ export const CUB_BODY = { radius: 0.3, height: 0.55 };
 export const NEST_BODY = { radius: 0.95, height: 1.5 };
 // A Sky Bat's: as wide as its wings, and short.
 export const BAT_BODY = { radius: 0.6, height: 0.7 };
+// A Balloon Blob's, up in the air: a blob and the bunch of balloons it hangs
+// from, high over it (shoot the balloons, or the blob); down on the ground,
+// only a blob's (MONSTER_BODY: see hit).
+export const BALLOON_BODY = { radius: 0.6, height: 2.3 };
+// A Sky Jelly's: its round bell and the frills under it (the long tentacles
+// trailing below are too thin to hit).
+export const JELLY_BODY = { radius: 0.7, height: 1.0 };
+// A Saucer Blob's: a wide, flat saucer with its glass dome on top.
+export const SAUCER_BODY = { radius: 0.85, height: 0.8 };
 // King Grumble and the other bosses (bosses.js): big, slow and with bigger
 // hops, getting about the quicker the crosser they get (rage: 0, 1 at two
 // thirds of their hearts, 2 at a third), never as quick as you run.
@@ -208,7 +229,8 @@ export { KING_BODY, STOMP };
 export const bossPace = (m) => ({ walk: 1.8, run: m.plan.run[m.rage ?? 0] ?? m.plan.run[m.plan.run.length - 1], jump: 9 });
 // How one gets about just now: a boss as crossness has it, the others quicker
 // for a while after a bop.
-const paceOf = (m, now) => (m.plan?.run ? bossPace(m) : now < m.cross ? kindOf(m.kind).cross : kindOf(m.kind).move);
+// (A Balloon Blob down on the ground hops about as a blob does.)
+const paceOf = (m, now) => (m.plan?.run ? bossPace(m) : now < m.cross ? kindOf(m.grounded ? 'blob' : m.kind).cross : kindOf(m.grounded ? 'blob' : m.kind).move);
 // Marching along a tower defense island's road: a little quicker than they
 // hop about, and King Grumble slower.
 const MARCH = { walk: 2.5, run: 2.5, jump: 8 };
@@ -256,7 +278,7 @@ export function bopGap(p, b, reach) {
 // them all again.
 export const BLOB_HEARTS = 3;
 export const HIT_MS = 400;
-const HEAL_MS = 5000;
+export const HEAL_MS = 5000;
 // The Queen Mosquito's healing (see step): a heart back this long apart, but
 // only once nobody has been within QUEEN_NEAR steps of her for this long.
 export const QUEEN_HEAL_MS = 2000;
@@ -353,6 +375,19 @@ export const KINDS = {
   // walk; it bumps nobody (up there it cannot), and nobody lands on it: its
   // berries do the hurting. Three hearts: two pebbles, or one star.
   skybat: { hearts: 3, bump: 0, land: 0, flies: true, notice: 16, hover: { high: 5.5, low: 5.5, up: 3 }, move: { walk: 2.4, run: 3.6 }, cross: { walk: 2.4, run: 4.4 } },
+  // A Balloon Blob drifts along up high (BALLOON), slower than a blob hops,
+  // keeping its distance, and its water balloons do the hurting. Three
+  // balloons of two hearts each: shoot them all and down it comes, a blob
+  // with two hearts left, which bumps, and pops landed on, as any blob does.
+  balloon: { hearts: 8, bump: 1, land: Infinity, flies: true, notice: 18, hover: { high: 6, low: 6, up: 2 }, move: { walk: 1.4, run: 2.2, jump: 8 }, cross: { walk: 1.4, run: 2.8, jump: 8 } },
+  // A Sky Jelly floats over whoever it is after, slower than you walk, and
+  // sinks down to zap the ground under it (JELLY); it bumps nobody, and
+  // nobody lands on it. Five hearts: three pebbles, or one star.
+  jelly: { hearts: 5, bump: 0, land: 0, flies: true, notice: 16, hover: { high: 7, low: 7, up: 1.6 }, move: { walk: 1.2, run: 2.2 }, cross: { walk: 1.2, run: 2.8 } },
+  // A Saucer Blob zips about whoever it is after (SAUCER), stopping still in
+  // between, and beams the ground under it; it bumps nobody, and nobody lands
+  // on it. Four hearts: two pebbles, or one star.
+  saucer: { hearts: 4, bump: 0, land: 0, flies: true, notice: 18, hover: { high: 6.5, low: 6.5, up: 4 }, move: { walk: 2.5, run: 2.5 }, cross: { walk: 2.5, run: 2.5 } },
   // A fox of the Wild Isle (the third episode), grumpy in Old Murk's fog:
   // quick on its feet, three bops, and one landing on it sends it off.
   fox: { hearts: 3, bump: 1, land: Infinity, move: { walk: 2.6, run: 5.4, jump: 8 }, cross: { walk: 2.6, run: 6.6, jump: 8 }, pounce: { ...POUNCE, windup: 500, speed: 12, far: 4.4, tired: 1000 } },
@@ -368,8 +403,8 @@ export const kindPounces = (kind) => !isBoss(kind) && !isBeast(kind) && Boolean(
 // Which kind comes out, by day and at night: the rest are blobs. A giant
 // spider is hardly ever about by day and oftener at night.
 // (A Sky Bat last, out of the blobs' share, so the others come as often as
-// they did before there were any.)
-const TOUGH = { day: { spiky: 0.2, mosquito: 0.12, spider: 0.08, mole: 0.1, skybat: 0.1 }, night: { big: 0.2, spiky: 0.25, mosquito: 0.2, spider: 0.16, mole: 0.14, skybat: 0.04 } };
+// they did before there were any; and the other flyers after it, by day.)
+const TOUGH = { day: { spiky: 0.2, mosquito: 0.12, spider: 0.08, mole: 0.1, skybat: 0.1, balloon: 0.04, jelly: 0.03, saucer: 0.03 }, night: { big: 0.2, spiky: 0.25, mosquito: 0.2, spider: 0.16, mole: 0.14, skybat: 0.04 } };
 // How often the one that comes out is a beast (beasts.js), and of those how
 // often one of the mightiest: by day hardly ever, and none of those.
 const WILD = { day: { share: 0.04, mighty: 0 }, night: { share: 0.12, mighty: 0.25 } };
@@ -401,6 +436,42 @@ export const SPORES = { first: 1800, every: 4200, windup: 900, reach: 2.8, bumps
 // within reach of that spot for bumps' worth of HP; and it hangs there
 // still for rest after, before it circles on.
 export const BAT = { ring: 7, spin: 1, first: 1800, every: [2800, 4200], hold: 700, rest: 500, fall: 900, reach: 1.3, bumps: 1, what: 'berry' };
+// A Balloon Blob (see KINDS.balloon): it keeps about keep away from whoever
+// it is after (side to side, facing them), and once a while has gone by
+// (first, then every, in ms), no further off than far, it hangs still
+// holding up a water balloon for hold (state 'hurl'), then lobs it at where
+// they stand then; it comes down in fall, splashing whoever is within reach
+// of that spot for bumps' worth of HP. Each of its balloons is per of its
+// hearts: with only ground of them left, it has none, and down it comes
+// (state 'fall'), sitting dizzy for daze once it lands (every bop counting
+// twice), and a blob from then on.
+export const BALLOON = { keep: 5, far: 12, first: 2200, every: [3400, 4800], hold: 650, fall: 1100, reach: 1.6, bumps: 1, what: 'waterballoon', per: 2, ground: 2, daze: 2500 };
+// How many balloons a Balloon Blob with these hearts still hangs from.
+export const balloonsLeft = (hearts) => Math.max(0, Math.ceil((hearts - BALLOON.ground) / BALLOON.per));
+// A Sky Jelly (see KINDS.jelly): it floats along to over whoever it is
+// after, and once a while has gone by (first, then every), right over them
+// (no further off than near), it sinks (state 'sink') down to low over the
+// ground, drifting after them only slowly; there, still, it zaps the ground
+// under it: a ring as wide as reach for ms, then the bolt, bumps' worth of
+// HP to whoever is still in it. Then up it goes again.
+export const JELLY = { near: 1.5, low: 3.4, first: 2500, every: [3600, 5000], ms: 900, reach: 2.2, bumps: 1, what: 'zap' };
+// A Saucer Blob (see KINDS.saucer): it zips (state 'zip', zip blocks a
+// second) to a spot round whoever it is after, between ring[0] and ring[1]
+// away, and stops dead there for wait ms; after zips of those, it zips to
+// right over them instead and, still there, beams the ground under it: a
+// ring as wide as reach for ms (state 'hurl'), then the beam, bumps' worth
+// of HP to whoever is still in it. A zip gives up after long ms.
+export const SAUCER = { ring: [4.5, 8.5], wait: [1000, 1600], zip: 10, zips: [2, 3], long: 2200, ms: 1000, reach: 1.5, bumps: 1, what: 'beam' };
+// The flyers up out of reach of any bop or jump, which only a weapon you
+// aim yourself (shop.js aim) gets at, each going about it its own way (see
+// MonsterSim.batMove and the rest); a Balloon Blob only while it has a
+// balloon left. And what their drops, zaps and beams take off you.
+export const SKY_KINDS = ['skybat', 'balloon', 'jelly', 'saucer'];
+const SKY_MOVES = { skybat: 'batMove', balloon: 'balloonMove', jelly: 'jellyMove', saucer: 'saucerMove' };
+export const SKY_HURTS = { skybat: BAT.bumps, balloon: BALLOON.bumps, jelly: JELLY.bumps, saucer: SAUCER.bumps };
+export const highUp = (kind, hearts = Infinity) => SKY_KINDS.includes(kind) && !(kind === 'balloon' && balloonsLeft(hearts) === 0);
+// The body a shot is aimed at: a Balloon Blob down on the ground is a blob.
+export const aimBodyOf = (kind, hearts = Infinity) => (kind === 'balloon' && balloonsLeft(hearts) === 0 ? MONSTER_BODY : bodyOf(kind));
 // How high a Lava Ghost floats over the ground (or the lava) beneath it: low
 // enough to bop, high enough that nobody lands on it by jumping.
 export const GHOST_HOVER = { high: 1.5, chase: 1.0, up: 2.5 };
@@ -410,10 +481,10 @@ export const GHOST_HOVER = { high: 1.5, chase: 1.0, up: 2.5 };
 const LAND_PAD = 0.9;
 
 // New states and kinds go on the end: the wire sends the index.
-export const MONSTER_STATES = ['idle', 'hop', 'chase', 'giggle', 'stomp', 'dazed', 'breathe', 'dig', 'puff', 'rear', 'charge', 'hurl', 'leap', 'heap', 'howl', 'blink', 'crouch', 'pounce'];
-export const MONSTER_KINDS = ['blob', 'king', 'big', 'spiky', 'mosquito', 'spider', 'knight', 'golem', 'ghost', 'mole', 'queen', 'snapper', 'shroom', 'yeti', 'gummy', 'cub', 'clawbeard', 'puffcap', 'frostfang', 'gumbo', 'bogmaw', 'moltok', 'rattle', 'stinger', 'wolf', 'hawk', 'mimic', 'oak', 'wizard', 'hydra', 'cyclops', 'rex', 'scarabold', 'glimmershell', 'baronboo', 'sprocket', 'nimbus', 'dotty', 'bushytail', 'bumble', 'blendalot', 'inkwell', 'mochi', 'grizzle', 'mummy', 'fox', 'boar', 'ironclaw', 'bramblepaw', 'gnasher', 'curlhorn', 'murk', 'nest', 'bluster', 'goldmimic', 'woodmimic', 'shadowpaw', 'coralclaw', 'embermane', 'frostantler', 'gloomwing', 'skybat'];
+export const MONSTER_STATES = ['idle', 'hop', 'chase', 'giggle', 'stomp', 'dazed', 'breathe', 'dig', 'puff', 'rear', 'charge', 'hurl', 'leap', 'heap', 'howl', 'blink', 'crouch', 'pounce', 'fall', 'sink', 'zip'];
+export const MONSTER_KINDS = ['blob', 'king', 'big', 'spiky', 'mosquito', 'spider', 'knight', 'golem', 'ghost', 'mole', 'queen', 'snapper', 'shroom', 'yeti', 'gummy', 'cub', 'clawbeard', 'puffcap', 'frostfang', 'gumbo', 'bogmaw', 'moltok', 'rattle', 'stinger', 'wolf', 'hawk', 'mimic', 'oak', 'wizard', 'hydra', 'cyclops', 'rex', 'scarabold', 'glimmershell', 'baronboo', 'sprocket', 'nimbus', 'dotty', 'bushytail', 'bumble', 'blendalot', 'inkwell', 'mochi', 'grizzle', 'mummy', 'fox', 'boar', 'ironclaw', 'bramblepaw', 'gnasher', 'curlhorn', 'murk', 'nest', 'bluster', 'goldmimic', 'woodmimic', 'shadowpaw', 'coralclaw', 'embermane', 'frostantler', 'gloomwing', 'skybat', 'balloon', 'jelly', 'saucer'];
 
-export const bodyOf = (kind) => BOSSES[kind]?.body ?? BEASTS[kind]?.body ?? ({ big: BIG_BODY, spiky: SPIKY_BODY, mosquito: MOSQUITO_BODY, spider: SPIDER_BODY, knight: KNIGHT_BODY, golem: GOLEM_BODY, ghost: GHOST_BODY, mole: MOLE_BODY, queen: QUEEN_BODY, snapper: SNAPPER_BODY, shroom: SHROOM_BODY, yeti: YETI_BODY, gummy: GUMMY_BODY, cub: CUB_BODY, mummy: MUMMY_BODY, fox: FOX_BODY, nest: NEST_BODY, skybat: BAT_BODY })[kind] ?? MONSTER_BODY;
+export const bodyOf = (kind) => BOSSES[kind]?.body ?? BEASTS[kind]?.body ?? ({ big: BIG_BODY, spiky: SPIKY_BODY, mosquito: MOSQUITO_BODY, spider: SPIDER_BODY, knight: KNIGHT_BODY, golem: GOLEM_BODY, ghost: GHOST_BODY, mole: MOLE_BODY, queen: QUEEN_BODY, snapper: SNAPPER_BODY, shroom: SHROOM_BODY, yeti: YETI_BODY, gummy: GUMMY_BODY, cub: CUB_BODY, mummy: MUMMY_BODY, fox: FOX_BODY, nest: NEST_BODY, skybat: BAT_BODY, balloon: BALLOON_BODY, jelly: JELLY_BODY, saucer: SAUCER_BODY })[kind] ?? MONSTER_BODY;
 // Whether Mr. Mole is under the ground, from his state as the wire sends
 // it: up out of it he only ever hops or giggles (see step).
 export const moleUnder = (kind, state) => kind === 'mole' && state !== 'hop' && state !== 'giggle';
@@ -432,6 +503,13 @@ export function campDistance(camp, x, z) {
   const dz = z - camp.z;
   return camp.kind === 'castle' ? Math.max(Math.abs(dx), Math.abs(dz)) : Math.hypot(dx, dz);
 }
+
+// Whether (x, z) is in one of the safe places (nothing is thrown at anyone there).
+const inHaven = (havens, p) => havens.some((h) => campDistance(h, p.x, p.z) < h.r);
+
+// What a flyer keeps itself up over: the top of whatever is beneath it, or
+// the sea.
+const skyBase = (world, b) => Math.max(world.top(FL(b.x), FL(b.z)), world.sea) + 1;
 
 // Somewhere a monster can stand: on the ground (not a tree or a tent, not in
 // the water), with room above it.
@@ -555,13 +633,15 @@ export class MonsterSim {
     body.radius = size.radius;
     body.height = size.height;
     // A mosquito comes out already on the wing, and so do a Lava Ghost, the
-    // Queen Mosquito and a Thunderhawk.
-    if (kind === 'mosquito' || kind === 'ghost' || kind === 'queen' || BEASTS[kind]?.flies) body.flying = true;
+    // Queen Mosquito, a Thunderhawk and the flyers up out of reach.
+    if (kind === 'mosquito' || kind === 'ghost' || kind === 'queen' || KINDS[kind]?.flies) body.flying = true;
     const rng = camp || march ? this.campRng : this.rng;
     const hearts = kindOf(kind).hearts;
     const m = { id: this.nextId++, body, yaw: rng.range(-Math.PI, Math.PI), state: 'idle', target: 0, wander: null, rest: rng.range(0.5, 2), lonely: 0, giggle: 0, hearts, max: hearts, hits: new Map(), hitAt: 0, healAt: 0, cross: 0, camp, kind: MONSTER_KINDS.includes(kind) ? kind : 'blob' };
     // Mr. Mole comes out under the ground, as a mound of dirt on the move.
     if (kind === 'mole') Object.assign(m, { under: true, up: 0 });
+    // A Balloon Blob's balloons never grow back: its hearts stay as they go.
+    if (kind === 'balloon') m.keepHearts = true;
     // A boss, with its moves: none under way, the first due once it is
     // after someone (see bossMove).
     if (plan && isBoss(m.kind)) Object.assign(m, { plan, move: null, moveAt: 0, turn: 0 });
@@ -776,7 +856,7 @@ export class MonsterSim {
       // isle-battles.js): nothing of its own.
       if (m.held) continue;
       const b = m.body;
-      const fly = m.kind === 'mosquito' || m.kind === 'queen' || kindOf(m.kind).flies === true;
+      const fly = (m.kind === 'mosquito' || m.kind === 'queen' || kindOf(m.kind).flies === true) && !m.grounded;
       // A Lava Ghost floats too, but it keeps out of the water where a
       // mosquito crosses it (into the fire of a lava lake, though, it goes).
       const float = m.kind === 'ghost';
@@ -866,7 +946,8 @@ export class MonsterSim {
       // King Grumble's stomp only ever counts down while he is after someone.
       if (!target) m.stompAt = 0;
       // A Sky Bat with nobody to drop a berry on lets go of none.
-      if (!target && m.drop) m.drop = 0;
+      // (Nor do the other flyers lob, zap or beam at nobody: see skyMove.)
+      if (!target && (m.drop || m.lob || m.sink || m.beam)) Object.assign(m, { drop: 0, lob: 0, sink: 0, zap: 0, beam: 0, hover: undefined });
       // A Lava Ghost's breath of fire counts down only while it is after
       // someone too: with nobody to breathe at, it gives up on one (and a
       // Puffshroom on its spores).
@@ -893,7 +974,10 @@ export class MonsterSim {
       // A boss busy with one of its moves, or starting one at whoever it is
       // after (bosses.js): which way it goes, and how.
       const busy = m.plan && now >= (m.dazed ?? 0) && now >= m.giggle ? this.bossMove(world, m, target, people, now, havens, sheltered, camp) : null;
-      if (now < (m.dazed ?? 0)) {
+      if (m.fall) {
+        // A Balloon Blob with no balloons left, falling: nothing else till it lands.
+        m.state = 'fall';
+      } else if (now < (m.dazed ?? 0)) {
         m.state = m.heap ? 'heap' : 'dazed';
       } else if (now < m.giggle) {
         m.state = 'giggle';
@@ -1076,8 +1160,12 @@ export class MonsterSim {
         }
         m.state = m.wander ? 'hop' : 'idle';
       }
-      // A Sky Bat after someone circles round them, dropping berries.
-      if (m.kind === 'skybat' && m.state === 'chase') ({ mx, mz } = this.batMove(m, target, dt, now, rng, havens));
+      // A flyer up out of reach after someone goes about it its own way: a
+      // Sky Bat circles round them dropping berries, a Balloon Blob keeps its
+      // distance lobbing water balloons, a Sky Jelly sinks over them to zap
+      // and a Saucer Blob zips about them to beam (see batMove and the rest).
+      let face = null;
+      if (target && m.state === 'chase' && SKY_MOVES[m.kind] && !m.grounded) ({ mx, mz, face = null } = this[SKY_MOVES[m.kind]](world, m, target, dt, now, rng, havens));
       // Never into a safe place (round its edge instead), nor, on the
       // ground, into the water or a tent (a mosquito flies over both).
       if (mx || mz) {
@@ -1154,7 +1242,8 @@ export class MonsterSim {
         // over whatever is beneath it, a little lower on the chase.
         b.flying = true;
         const heights = kindOf(m.kind).hover ?? MOSQUITO_HOVER;
-        const hover = fly ? (m.state === 'chase' ? heights.low : heights.high) : m.state === 'chase' || m.state === 'breathe' ? GHOST_HOVER.chase : GHOST_HOVER.high;
+        // (A Sky Jelly sinking says how low it goes: m.hover, see jellyMove.)
+        const hover = fly ? (m.hover ?? (m.state === 'chase' ? heights.low : heights.high)) : m.state === 'chase' || m.state === 'breathe' ? GHOST_HOVER.chase : GHOST_HOVER.high;
         // A Lava Ghost floats over the lava lakes too, so for it the surface
         // of any liquid above the ground counts as the ground.
         let base = Math.max(world.top(FL(b.x), FL(b.z)), world.sea) + 1;
@@ -1166,7 +1255,7 @@ export class MonsterSim {
           }
         }
         const want = base + hover;
-        events = stepBody(world, b, { mx, mz, jump: b.y < want - 0.2, down: b.y > want + 0.2, run: false }, dt, { move: { fly: m.state === 'chase' ? pace.run : pace.walk, flyUp: fly ? heights.up : GHOST_HOVER.up } });
+        events = stepBody(world, b, { mx, mz, jump: b.y < want - 0.2, down: b.y > want + 0.2, run: false }, dt, { move: { fly: m.state === 'zip' ? SAUCER.zip : m.state === 'chase' ? pace.run : pace.walk, flyUp: fly ? heights.up : GHOST_HOVER.up } });
       } else if (m.pounce) {
         // Springing along (no hops: up a step at most), quicker than you run.
         events = stepBody(world, b, { mx, mz, jump: false, run: true }, dt, { autoJump: true, move: { walk: pounce.speed, run: pounce.speed, jump: 8, groundAccel: 120, airAccel: 120 } });
@@ -1180,6 +1269,13 @@ export class MonsterSim {
         events = stepBody(world, b, { mx, mz, jump: !kindOf(m.kind).walks && (mx || mz) && b.onGround, run: m.state === 'chase' && !m.stalk }, dt, { autoJump: true, move: m.stalk ? { ...pace, jump: Math.min(pace.jump ?? STALK_HOP, STALK_HOP) } : pace });
       }
       if (events.bumped && m.state === 'hop') m.rest = 0;
+      // A Balloon Blob down on the ground at last: it sits dizzy a while, bops
+      // counting twice, and is a blob from then on.
+      if (m.fall && b.onGround) {
+        m.fall = false;
+        m.dazed = now + BALLOON.daze;
+        m.tired = true;
+      }
       // Charging into a wall, held there a moment (or sliding along it,
       // hardly getting on the way it charges): bonk, and dazed.
       if (busy?.dash && m.dash) {
@@ -1219,10 +1315,11 @@ export class MonsterSim {
         m.detour = { x: -mz * side, z: mx * side, until: now + rng.range(700, 1500) };
       }
       if (mx || mz) m.yaw = Math.atan2(mx, mz);
+      if (face !== null) m.yaw = face;
       // Bumping into someone: they are knocked back, and it giggles a moment.
       // A Lava Ghost bumps nobody: its fire does the hurting (GHOST_FIRE).
       // Nor does Mr. Mole under the ground: he pops up first.
-      if (now >= m.giggle && now >= (m.dazed ?? 0) && !m.passive && m.kind !== 'ghost' && !m.under) {
+      if (now >= m.giggle && now >= (m.dazed ?? 0) && !m.passive && m.kind !== 'ghost' && !m.under && !highUp(m.kind, m.hearts)) {
         for (const p of people) {
           if (p.riding || p.dizzy || now < (p.safeUntil ?? 0) || (p.only && p.only !== m.camp)) continue;
           // mount: the dragon someone rides (room.js), as wide as it is.
@@ -1258,7 +1355,7 @@ export class MonsterSim {
   // when its berry is due, near enough, still in the air over them while it
   // lets go of one (state 'hurl'), and a moment after. Returns which way it
   // goes, as { mx, mz }. (Nobody in a safe place has one dropped on them.)
-  batMove(m, target, dt, now, rng, havens) {
+  batMove(world, m, target, dt, now, rng, havens) {
     const b = m.body;
     if (m.drop || now < (m.still ?? 0)) {
       m.state = 'hurl';
@@ -1266,8 +1363,7 @@ export class MonsterSim {
         m.drop = 0;
         m.still = now + BAT.rest;
         m.dropAt = now + rng.range(BAT.every[0], BAT.every[1]);
-        const safe = havens.some((h) => campDistance(h, target.x, target.z) < h.r);
-        if (!safe) this.hurls.push({ monster: m, what: BAT.what, from: { x: b.x, y: b.y, z: b.z }, to: [{ x: target.x, y: target.y, z: target.z }], ms: BAT.fall, reach: BAT.reach, bumps: BAT.bumps });
+        if (!inHaven(havens, target)) this.hurls.push({ monster: m, what: BAT.what, from: { x: b.x, y: b.y, z: b.z }, to: [{ x: target.x, y: target.y, z: target.z }], ms: BAT.fall, reach: BAT.reach, bumps: BAT.bumps });
       }
       return { mx: 0, mz: 0 };
     }
@@ -1288,6 +1384,127 @@ export class MonsterSim {
       return { mx: 0, mz: 0 };
     }
     return d < 0.3 ? { mx: 0, mz: 0 } : { mx: gx / d, mz: gz / d };
+  }
+
+  // A Balloon Blob after target (BALLOON): drifting to about keep away from
+  // them and staying there, facing them; and when its water balloon is due,
+  // no further off than far, still while it holds one up (state 'hurl'),
+  // then lobbing it at where they stand then. Returns which way it goes and
+  // faces, as { mx, mz, face }.
+  balloonMove(world, m, target, dt, now, rng, havens) {
+    const b = m.body;
+    const dx = target.x - b.x;
+    const dz = target.z - b.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const face = Math.atan2(dx, dz);
+    if (m.lob) {
+      m.state = 'hurl';
+      if (now >= m.lob) {
+        m.lob = 0;
+        m.lobAt = now + rng.range(BALLOON.every[0], BALLOON.every[1]);
+        if (!inHaven(havens, target)) this.hurls.push({ monster: m, what: BALLOON.what, from: { x: b.x, y: b.y + 0.5, z: b.z }, to: [{ x: target.x, y: target.y, z: target.z }], ms: BALLOON.fall, reach: BALLOON.reach, bumps: BALLOON.bumps });
+      }
+      return { mx: 0, mz: 0, face };
+    }
+    if (!m.lobAt) m.lobAt = now + BALLOON.first;
+    else if (now >= m.lobAt && d <= BALLOON.far) {
+      m.lob = now + BALLOON.hold;
+      m.state = 'hurl';
+      return { mx: 0, mz: 0, face };
+    }
+    // Further off than it keeps: nearer; nearer: back off; about there: still.
+    const off = d - BALLOON.keep;
+    if (Math.abs(off) < 0.75) return { mx: 0, mz: 0, face };
+    const away = Math.sign(off);
+    return { mx: (away * dx) / d, mz: (away * dz) / d, face };
+  }
+
+  // A Sky Jelly after target (JELLY): floating over to right above them, up
+  // high; and when its zap is due and it is over them, sinking (state 'sink',
+  // as low as m.hover says), still drifting after them, only slowly, till it
+  // is down low; then still there while the ground under it crackles (the
+  // ring), and the bolt comes; then up again. Returns which way it goes.
+  jellyMove(world, m, target, dt, now, rng, havens) {
+    const b = m.body;
+    const dx = target.x - b.x;
+    const dz = target.z - b.z;
+    const d = Math.hypot(dx, dz);
+    const after = d < 0.3 ? { mx: 0, mz: 0 } : { mx: dx / d, mz: dz / d };
+    if (!m.sink) {
+      if (!m.zapAt) m.zapAt = now + JELLY.first;
+      else if (now >= m.zapAt && d <= JELLY.near) m.sink = now;
+      if (!m.sink) return after;
+    }
+    m.state = 'sink';
+    m.hover = JELLY.low;
+    if (m.zap) {
+      // The bolt come: up it goes again, after them as ever.
+      if (now >= m.zap) {
+        Object.assign(m, { sink: 0, zap: 0, hover: undefined, zapAt: now + rng.range(JELLY.every[0], JELLY.every[1]) });
+        m.state = 'chase';
+      }
+      return { mx: 0, mz: 0 };
+    }
+    // Down low enough: still, the ring on the ground under it, then the bolt.
+    const base = skyBase(world, b);
+    if (b.y > base + JELLY.low + 0.25) return after;
+    m.zap = now + JELLY.ms;
+    if (!inHaven(havens, b)) this.hurls.push({ monster: m, what: JELLY.what, from: { x: b.x, y: b.y, z: b.z }, to: [{ x: b.x, y: base, z: b.z }], ms: JELLY.ms, reach: JELLY.reach, bumps: JELLY.bumps });
+    return { mx: 0, mz: 0 };
+  }
+
+  // A Saucer Blob after target (SAUCER): still a moment at a spot round
+  // them, then zipping off to another (state 'zip'), and stopping dead
+  // there; after a few, it zips to right over them instead and, still,
+  // beams the ground under it (state 'hurl', a ring for ms first). Returns
+  // which way it goes and faces, as { mx, mz, face }.
+  saucerMove(world, m, target, dt, now, rng, havens) {
+    const b = m.body;
+    const face = Math.atan2(target.x - b.x, target.z - b.z);
+    if (m.beam) {
+      m.state = 'hurl';
+      if (now >= m.beam) {
+        m.beam = 0;
+        m.pause = now + rng.range(SAUCER.wait[0], SAUCER.wait[1]);
+      }
+      return { mx: 0, mz: 0, face };
+    }
+    if (!m.goal) {
+      if (now < (m.pause ?? 0)) return { mx: 0, mz: 0, face };
+      // Off to the next spot: right over them after so many, else round them.
+      m.zips ??= rng.int(SAUCER.zips[0], SAUCER.zips[1]);
+      if (m.zips <= 0) {
+        m.goal = { x: target.x, z: target.z, over: true, until: now + SAUCER.long };
+      } else {
+        m.zips--;
+        // (A good way round from where it is, never a little hop.)
+        const a = Math.atan2(b.x - target.x, b.z - target.z) + (rng.chance(0.5) ? 1 : -1) * rng.range(1, 2.6);
+        const r = rng.range(SAUCER.ring[0], SAUCER.ring[1]);
+        m.goal = { x: target.x + Math.sin(a) * r, z: target.z + Math.cos(a) * r, over: false, until: now + SAUCER.long };
+      }
+    }
+    const gx = m.goal.x - b.x;
+    const gz = m.goal.z - b.z;
+    const gd = Math.hypot(gx, gz);
+    // (Near enough that it would be past it by the next step counts as there.)
+    if (gd >= 0.5 + Math.hypot(b.vx, b.vz) * dt && now < m.goal.until) {
+      m.state = 'zip';
+      return { mx: gx / gd, mz: gz / gd, face: Math.atan2(gx, gz) };
+    }
+    // There (or as near as it got): stopped dead, and beaming if it came to.
+    const { over } = m.goal;
+    m.goal = null;
+    b.vx = 0;
+    b.vz = 0;
+    if (!over) {
+      m.pause = now + rng.range(SAUCER.wait[0], SAUCER.wait[1]);
+      return { mx: 0, mz: 0, face };
+    }
+    m.zips = rng.int(SAUCER.zips[0], SAUCER.zips[1]);
+    m.beam = now + SAUCER.ms;
+    m.state = 'hurl';
+    if (!inHaven(havens, b)) this.hurls.push({ monster: m, what: SAUCER.what, from: { x: b.x, y: b.y, z: b.z }, to: [{ x: b.x, y: skyBase(world, b), z: b.z }], ms: SAUCER.ms, reach: SAUCER.reach, bumps: SAUCER.bumps });
+    return { mx: 0, mz: 0, face };
   }
 
   // A boss (bosses.js) busy with one of its moves, or starting one at
@@ -1650,6 +1867,14 @@ export class MonsterSim {
       return { hearts: 1 };
     }
     if (!m.hearts) return { hearts: 0 };
+    // A Balloon Blob's last balloon popped: down it comes (see step), a blob
+    // from now on, after whoever shot it once it is up again.
+    if (m.kind === 'balloon' && !m.grounded && balloonsLeft(m.hearts) === 0) {
+      Object.assign(m, { grounded: true, fall: true, lob: 0, cross: now + CROSS_MS });
+      Object.assign(m.body, { flying: false, radius: MONSTER_BODY.radius, height: MONSTER_BODY.height, vx: 0, vz: 0, vy: 0, onGround: false });
+      if (!m.passive) m.target = pid;
+      return { hearts: m.hearts };
+    }
     // A bop cuts a crouch short, and puts the next off a little. Once it has
     // sprung, though, nothing stops it: a bop then lands, but it keeps coming.
     if (m.pounce) return { hearts: m.hearts, still: true };

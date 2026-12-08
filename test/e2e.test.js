@@ -3617,6 +3617,123 @@ test('a 🦇 Sky Bat flies too high to bop: the 🎯 Pebble Slingshot from the s
   await host.browserContext().close();
 });
 
+test('the 🎈 Balloon Blob, 🪼 Sky Jelly and 🛸 Saucer Blob in a real page: each drawn and told of, their water balloons, zaps and beams striking where the rings were, and the balloons shot off one by one till it comes down dizzy', { skip }, async () => {
+  const page = await openPlayer(base + '?p2p=1', { name: 'Bold Badger' });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await clickButton(page, 'Make an island');
+  await clickButton(page, 'Flat Land', '#modal');
+  await clickButton(page, 'New name', '#modal');
+  await clickSwitch(page, '#modal .switch'); // Friends can visit: off
+  await clickSwitch(page, '#modal .switch[aria-label="Monsters"]');
+  await clickButton(page, 'Make it', '#modal');
+  await inGame(page);
+  // A clearing with you in it, well away from the safe start, kept in good
+  // health, and what the page shows and says written down as it goes.
+  await page.evaluate(() => {
+    const kw = window.kidsWorld;
+    const g = kw.game;
+    const room = kw.session.link.room;
+    const w = room.world;
+    room.monsters.clear();
+    room.monsters.spawnAt = Infinity;
+    for (const c of [...room.critters.list]) room.critters.remove(c.id);
+    const x = Math.floor(w.spawn.x) + 24;
+    const y = Math.floor(w.spawn.y);
+    const z = Math.floor(w.spawn.z);
+    for (let cx = x - 14; cx <= x + 14; cx++) {
+      for (let cz = z - 16; cz <= z + 10; cz++) {
+        for (let cy = y; cy < y + 14; cy++) if (w.get(cx, cy, cz) !== 0) room.natureCell([cx, cy, cz], 0);
+      }
+    }
+    Object.assign(g.me.body, { x: x + 0.5, y, z: z + 0.5, vx: 0, vy: 0, vz: 0 });
+    g.sendMove(true);
+    window.spot = { x: x + 0.5, y, z: z + 0.5 };
+    window.seen = { toasts: [], sounds: [], hurls: [], zaps: 0, beams: 0 };
+    const hurl = kw.renderer.hurl.bind(kw.renderer);
+    kw.renderer.hurl = (from, to, ms, r, what, land, sky) => {
+      window.seen.hurls.push(what);
+      return hurl(from, to, ms, r, what, (at) => {
+        // (What it struck with, just made, on the list it goes on just now.)
+        if (what === 'beam' && kw.renderer.bossFx.some((f) => f.constructor.name === 'BeamFlash')) window.seen.beams++;
+        return land?.(at);
+      }, sky);
+    };
+    const zap = kw.renderer.zapBolt.bind(kw.renderer);
+    kw.renderer.zapBolt = (...args) => {
+      window.seen.zaps++;
+      return zap(...args);
+    };
+    const play = g.sound.play.bind(g.sound);
+    g.sound.play = (name, opts) => {
+      window.seen.sounds.push(name);
+      return play(name, opts);
+    };
+    const emit = g.emit.bind(g);
+    g.emit = (name, detail) => {
+      if (name === 'toast') window.seen.toasts.push(detail.text);
+      return emit(name, detail);
+    };
+    window.mend = setInterval(() => {
+      for (const p of room.players.values()) p.hp = p.maxHp;
+    }, 100);
+  });
+  await until(page, () => window.kidsWorld.game.critters.size === 0);
+  // Each up over the clearing, held still there for now, drawn as itself and told of.
+  const ids = await page.evaluate(() => {
+    const room = window.kidsWorld.session.link.room;
+    const { x, y, z } = window.spot;
+    window.flyers = {};
+    for (const [kind, dx] of [['balloon', -5], ['jelly', 0], ['saucer', 5]]) {
+      const m = room.monsters.add(room.world, x + dx, y + 6, z - 9, { kind });
+      m.held = true;
+      window.flyers[kind] = m;
+    }
+    return Object.fromEntries(Object.entries(window.flyers).map(([k, m]) => [k, m.id]));
+  });
+  await until(page, (ids) => Object.values(ids).every((id) => window.kidsWorld.game.monsters.get(id)), ids);
+  const models = await page.evaluate((ids) => Object.fromEntries(Object.entries(ids).map(([k, id]) => {
+    const e = window.kidsWorld.game.monsters.get(id);
+    let meshes = 0;
+    e.model.group.traverse((o) => { if (o.isMesh) meshes++; });
+    return [k, { kind: e.kind, model: e.model.constructor.name, meshes }];
+  })), ids);
+  assert.deepEqual(Object.values(models).map((m) => [m.kind, m.model]), [['balloon', 'BalloonBlobModel'], ['jelly', 'JellyModel'], ['saucer', 'SaucerModel']]);
+  for (const m of Object.values(models)) assert.ok(m.meshes > 12, `${m.kind}: ${m.meshes} parts`);
+  await until(page, () => ['A Balloon Blob!', 'A Sky Jelly!', 'A Saucer Blob!'].every((w) => window.seen.toasts.some((t) => t.startsWith(w))));
+  // Let go: a water balloon lobbed, a zap and a beam, each a ring first and
+  // then striking (a splash, a bolt, a flash of a beam).
+  await page.evaluate(() => {
+    for (const m of Object.values(window.flyers)) m.held = false;
+  });
+  await until(page, () => ['waterballoon', 'zap', 'beam'].every((w) => window.seen.hurls.includes(w)));
+  await until(page, () => window.seen.zaps > 0 && window.seen.beams > 0 && window.seen.sounds.includes('splash') && window.seen.sounds.includes('raycharge'));
+  // The Balloon Blob's balloons shot off, one by one (a pebble's worth each,
+  // as the island takes a shot): each bursting with a pop.
+  const shot = () =>
+    until(page, () => {
+      const kw = window.kidsWorld;
+      const room = kw.session.link.room;
+      const hit = room.monsters.hit(window.flyers.balloon, kw.game.pid, window.spot, room.now(), 2, 0, 'slingshot');
+      return !hit.wait;
+    });
+  const balloons = (n) => until(page, ([id, n]) => window.kidsWorld.game.monsters.get(id).model.balloons.filter((b) => !b.gone).length === n, [ids.balloon, n]);
+  await balloons(3);
+  for (const n of [2, 1, 0]) {
+    await shot();
+    await balloons(n);
+  }
+  assert.equal(await page.evaluate(() => window.flyers.balloon.hearts), 2);
+  assert.ok((await page.evaluate(() => window.seen.sounds.filter((s) => s === 'balloon-pop').length)) >= 3, 'a pop a balloon');
+  // Down it comes, dizzy, as a blob, and told what to do.
+  await until(page, (id) => window.kidsWorld.game.monsters.get(id)?.lastState === 'dazed', ids.balloon);
+  await until(page, () => window.seen.toasts.some((t) => t.startsWith('Down it came!')));
+  assert.equal(await page.evaluate((id) => window.kidsWorld.game.monsters.get(id).model.height < 1, ids.balloon), true);
+  assert.deepEqual(errors, []);
+  await page.evaluate(() => clearInterval(window.mend));
+  await page.browserContext().close();
+});
+
 test('the beasts in a real page: each one drawn and told of, a Mimic a chest until you are near, bones that fall apart, rings before their moves, and what popping one pays', { skip }, async () => {
   const page = await openPlayer(base + '?p2p=1', { name: 'Bold Badger' });
   const pageErrors = [];
@@ -6661,7 +6778,8 @@ test('Adventure Isle with a friend: a camp’s monster popped with X from up clo
     await stand(host, 2.5, c.r + 6);
     await stand(guest, -2.5, c.r + 6);
     room.adventure.sleep(room.adventure.campById(c.id), room.monsters);
-    await eventually(() => room.monsters.list.filter((m) => m.camp === c.id).length === 3);
+    // (And its flyer up out of reach, which guards no flag: flyers.test.js.)
+    await eventually(() => room.monsters.list.filter((m) => m.camp === c.id && !m.flyer).length === 3);
     // (Before the host goes in: one of them chasing the host would knock them about the camp.)
     // A blob to hold still in front of the host: the camp's mosquito, up in the air, is out of
     // reach of a bop from the ground until it darts.

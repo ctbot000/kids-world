@@ -26,7 +26,7 @@ import { lookHair, lookTall } from '../shared/words.js';
 import { World } from '../shared/world.js';
 import { FlagModel, KingModel, Shockwave } from './adventure-models.js';
 import { makeBoss } from './boss-models.js';
-import { Thrown, WarnRing, WarnStrip } from './boss-fx.js';
+import { BeamFlash, Thrown, WarnRing, WarnStrip } from './boss-fx.js';
 import { PartBeam, soulShows, SpiritWolf } from './soul-fx.js';
 import { Meteor, RainbowBeam, ZapBolt } from './weapon-fx.js';
 import { isBoss } from '../shared/bosses.js';
@@ -45,6 +45,9 @@ import { setFurLayers } from './dog-fur.js';
 import { MonsterModel } from './monster-model.js';
 import { MosquitoModel, QueenMosquitoModel } from './mosquito-model.js';
 import { SkyBatModel } from './skybat-model.js';
+import { BalloonBlobModel } from './balloon-model.js';
+import { JellyModel } from './jelly-model.js';
+import { SaucerModel } from './saucer-model.js';
 import { Shots } from './shot-fx.js';
 import { PetModel, petSeat } from './pet-models.js';
 import { SpiderModel } from './spider-model.js';
@@ -881,12 +884,14 @@ export class Renderer {
   // the giant mosquito, 'queen' for the Queen Mosquito, 'spider' for the
   // giant spider, 'mole' for Mr. Mole, 'snapper' for a Snappy Crab,
   // 'shroom' for a Puffshroom (isle-monsters.js), 'mummy' for a Mummy
-  // (mummy-model.js), 'skybat' for a Sky Bat (skybat-model.js), the other bosses' (boss-models.js) and the beasts'
+  // (mummy-model.js), 'skybat' for a Sky Bat (skybat-model.js), 'balloon',
+  // 'jelly' and 'saucer' for the other flyers (balloon-model.js, jelly-model.js,
+  // saucer-model.js), the other bosses' (boss-models.js) and the beasts'
   // (beasts.js).
   addMonster(id, kind = 'blob') {
     this.removeMonster(id);
     // The Wild Isle's animals as real ones (real-animals.js).
-    const m = isRealAnimal(kind, Boolean(this.real) || this.vistaOn) ? new RealAnimal(kind, this.world?.theme) : kind === 'nest' ? new NestModel() : kind === 'king' ? new KingModel(this.world?.theme, STOMP.reach) : isBoss(kind) ? makeBoss(kind, this.world?.theme) : isBeast(kind) ? makeBeast(kind, this.world?.theme) : kind === 'mosquito' ? new MosquitoModel(this.world?.theme, id) : kind === 'queen' ? new QueenMosquitoModel(this.world?.theme, id) : kind === 'spider' ? new SpiderModel(this.world?.theme, id) : kind === 'mole' ? new MoleModel(this.world?.theme, id) : kind === 'snapper' ? new SnapperModel(this.world?.theme, id) : kind === 'shroom' ? new ShroomModel(this.world?.theme, id) : kind === 'mummy' ? new MummyModel(this.world?.theme, id) : kind === 'skybat' ? new SkyBatModel(this.world?.theme, id) : new MonsterModel(this.world?.theme, kind, id);
+    const m = isRealAnimal(kind, Boolean(this.real) || this.vistaOn) ? new RealAnimal(kind, this.world?.theme) : kind === 'nest' ? new NestModel() : kind === 'king' ? new KingModel(this.world?.theme, STOMP.reach) : isBoss(kind) ? makeBoss(kind, this.world?.theme) : isBeast(kind) ? makeBeast(kind, this.world?.theme) : kind === 'mosquito' ? new MosquitoModel(this.world?.theme, id) : kind === 'queen' ? new QueenMosquitoModel(this.world?.theme, id) : kind === 'spider' ? new SpiderModel(this.world?.theme, id) : kind === 'mole' ? new MoleModel(this.world?.theme, id) : kind === 'snapper' ? new SnapperModel(this.world?.theme, id) : kind === 'shroom' ? new ShroomModel(this.world?.theme, id) : kind === 'mummy' ? new MummyModel(this.world?.theme, id) : kind === 'skybat' ? new SkyBatModel(this.world?.theme, id) : kind === 'balloon' ? new BalloonBlobModel(this.world?.theme, id) : kind === 'jelly' ? new JellyModel(this.world?.theme, id) : kind === 'saucer' ? new SaucerModel(this.world?.theme, id) : new MonsterModel(this.world?.theme, kind, id);
     this.entities.add(m.group, m.shadow);
     this.monsters.set(id, m);
     return m;
@@ -959,8 +964,11 @@ export class Renderer {
   }
 
   hurl(from, to, ms, r, what, land, sky = false) {
-    // A bolt comes down out of the sky as it lands, on the ring it was aimed at.
-    const strike = what === 'bolt' ? (at) => this.zapBolt([{ x: at[0], y: at[1] + 26, z: at[2] }, { x: at[0], y: at[1], z: at[2] }]) : null;
+    // A bolt comes down out of the sky as it lands, on the ring it was aimed
+    // at; a Sky Jelly's zap from the jelly, and a Saucer Blob's beam from the
+    // saucer, straight down onto it.
+    const point = ([x, y, z]) => ({ x, y, z });
+    const strike = what === 'bolt' ? (at) => this.zapBolt([{ x: at[0], y: at[1] + 26, z: at[2] }, point(at)]) : what === 'zap' ? (at) => this.zapBolt([point(from), point(at)]) : what === 'beam' ? (at) => this.bossFx.push(new BeamFlash(this.scene, from, at, r)) : null;
     this.bossFx.push(new Thrown(this.scene, this.effects, from, to, ms, r, what, (at) => {
       strike?.(at);
       land?.(at);
