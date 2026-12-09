@@ -9344,9 +9344,10 @@ test('the isle’s second episode starts from the title in a game of its own, wi
 
 // The fourth episode, told in Jinx the Magpie's challenges (shared/isle-
 // quests.js) instead of camps: the island card lists them, the story says what
-// to do in each, nothing bumps anyone (no HP, the locks open instead), and a
-// shiny walked into is picked up for everyone — every one of them, and its
-// lock lights up on the bell's cage.
+// to do in each, the locks open so far show beside HP (a flyer keeps watch
+// over each challenge: adventure.js QUEST_SKY), and a shiny walked into is
+// picked up for everyone — every one of them, and its lock lights up on the
+// bell's cage.
 test('the isle’s fourth episode is played in challenges: shinies picked up by walking into them open a lock', { skip }, async () => {
   const games = createGameServer({ log: () => {}, publicAdventure: true });
   await new Promise((done) => games.listen(0, '127.0.0.1', done));
@@ -9363,13 +9364,13 @@ test('the isle’s fourth episode is played in challenges: shinies picked up by 
     await inGame(page);
     await until(page, () => window.kidsWorld.game.adventure?.quests?.size === 3);
     await page.evaluate(() => window.kidsWorld.ui.closeModal());
-    // No HP: the locks open on the bell's cage instead.
-    await until(page, () => document.getElementById('hearts').textContent === '🔓 0/3');
+    // HP, and the locks open on the bell's cage beside it.
+    await until(page, () => document.querySelector('#hearts .camps')?.textContent === '🔓 0/3' && Boolean(document.querySelector('#hearts .hp-bar')));
     // The island card: Jinx's challenges, each with how it goes.
     await page.click('#island-badge');
     await until(page, () => document.querySelectorAll('#modal .adventure-list .camp').length === 6);
     const card = await page.$eval('#modal', (el) => el.textContent);
-    for (const text of ['Chapter 1: Bellbuoy Bay', 'Golden Bells0 of 5', '🔍 Shinies on the Beach0 of 5', '🧗 The Crow’s Nestclimb up!', '🐒 Catch Cococatch him!', 'No monsters here']) assert.ok(card.includes(text), `${text} in ${card}`);
+    for (const text of ['Chapter 1: Bellbuoy Bay', 'Golden Bells0 of 5', '🔍 Shinies on the Beach0 of 5', '🧗 The Crow’s Nestclimb up!', '🐒 Catch Cococatch him!', 'a flyer of his keeping watch over each']) assert.ok(card.includes(text), `${text} in ${card}`);
     // The story says what to do in each.
     await clickButton(page, '📖 The story', '#modal');
     await until(page, () => document.querySelectorAll('#modal .story-way.quests li').length === 3);
@@ -9393,7 +9394,7 @@ test('the isle’s fourth episode is played in challenges: shinies picked up by 
       await go(spot);
       await until(page, (at) => window.kidsWorld.game.world.get(...at) === 0, spot);
     }
-    await until(page, () => document.getElementById('hearts').textContent === '🔓 1/3');
+    await until(page, () => document.querySelector('#hearts .camps')?.textContent === '🔓 1/3');
     const lock = room.adventure.hub.locks[0];
     await until(page, ([at, lit]) => window.kidsWorld.game.world.get(...at) === lit, [lock, ESCAPE_BUTTONS_ON[0]]);
     assert.equal(finds.done, true);

@@ -354,7 +354,8 @@ test('Storm Nests hatch the Storm Gang while anyone is near, and every nest burs
   stay(room, time, a, [b.x, b.y, b.z], 8000);
   assert.deepEqual(nests.map((m) => [m.body.x, m.body.z]), where);
   assert.ok(a.fx('hatch').length >= nests.length, 'hatching');
-  assert.ok(room.monsters.list.filter((m) => m.camp === b.camp.id && m.kind !== 'nest').every((m) => m.from), 'each hatched from a nest');
+  // (All but its flyer: isle-battles.js stepSky.)
+  assert.ok(room.monsters.list.filter((m) => m.camp === b.camp.id && m.kind !== 'nest' && !m.flyer).every((m) => m.from), 'each hatched from a nest');
   // Burst, every one: won.
   fight(room, time, a, 240000, (m) => m.camp === b.camp.id && (m.kind === 'nest' || Math.hypot(m.body.x - b.x, m.body.z - b.z) < 6), { until: () => b.done });
   assert.equal(b.done, true);
@@ -549,7 +550,8 @@ test('the Storm Gang is tougher against mightier weapons, and bumps harder than 
     sturdy(room, a);
     const b = room.adventure.battles.list.find((o) => o.kind === 'ambush');
     stay(room, time, a, [b.prize[0] + 0.5, b.prize[1], b.prize[2] + 0.5], 2500);
-    return { room, a, time, list: room.monsters.list.filter((m) => m.camp === b.camp.id) };
+    // (Its flyer is as it comes: isle-battles.js addFlyer.)
+    return { room, a, time, list: room.monsters.list.filter((m) => m.camp === b.camp.id && !m.flyer) };
   };
   const fist = wave(null);
   const staff = wave('meteorstaff');

@@ -3,7 +3,8 @@
 // boss to pop. Each chapter's island has a few, each laid out on its map
 // (isle-bells.js) and each opening one lock on the cage of that chapter's
 // Golden Bell once it is beaten; every lock open, the cage opens and the
-// stage is won (adventure.js). Nobody fights anybody. Everyone on the island
+// stage is won (adventure.js). Nobody fights anybody (but the flyers keeping
+// watch over the challenges: adventure.js QUEST_SKY). Everyone on the island
 // plays every challenge together, in any order, and the host decides it all
 // from where everyone is (people, as for the monsters):
 //

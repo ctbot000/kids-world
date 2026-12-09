@@ -23,6 +23,7 @@ import { SkyBatModel } from './skybat-model.js';
 import { BalloonBlobModel } from './balloon-model.js';
 import { JellyModel } from './jelly-model.js';
 import { SaucerModel } from './saucer-model.js';
+import { FalconModel, RavenModel, WispModel } from './real-flyers.js';
 import { SpiderModel } from './spider-model.js';
 import { MummyModel } from './mummy-model.js';
 import { isRealAnimal, RealAnimal } from './real-animals.js';
@@ -66,7 +67,7 @@ function modelOf(kind, theme = 'sunny') {
     b.figurePose();
     return b;
   }
-  const make = { mosquito: MosquitoModel, queen: QueenMosquitoModel, spider: SpiderModel, mole: MoleModel, snapper: SnapperModel, shroom: ShroomModel, mummy: MummyModel, skybat: SkyBatModel, balloon: BalloonBlobModel, jelly: JellyModel, saucer: SaucerModel }[kind];
+  const make = { mosquito: MosquitoModel, queen: QueenMosquitoModel, spider: SpiderModel, mole: MoleModel, snapper: SnapperModel, shroom: ShroomModel, mummy: MummyModel, skybat: SkyBatModel, balloon: BalloonBlobModel, jelly: JellyModel, saucer: SaucerModel, raven: RavenModel, falcon: FalconModel, wisp: WispModel }[kind];
   const m = make ? new make(theme, 1) : new MonsterModel(theme, kind);
   // (He comes up over a moment, so the moment is let go by.)
   m.update(kind === 'mole' ? 1 : 0, kind === 'mole' ? 'hop' : 'idle', 0, false);

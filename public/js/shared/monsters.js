@@ -49,6 +49,15 @@
 // moment at each, every few zips right over you to beam the ground under it
 // (SAUCER), so catch it while it is still.
 //
+// And where everything is drawn as the real thing (the Wild Isle and the
+// Lost Kingdom on Adventure Isle), three real flyers go about it the same
+// ways: a Raven circling like a Sky Bat and dropping pine cones (RAVEN), a
+// Falcon zipping from spot to spot like a Saucer Blob, hanging dead still
+// in the wind, and every few stops right over you, diving down onto the
+// ground under it (FALCON), and a Will-o'-the-Wisp, a ghostly light of the
+// marshes, drifting over you like a Sky Jelly and sinking to flare up the
+// ground under it (WISP).
+//
 // And a giant spider, low and wide on eight legs, mostly out at night: it
 // scuttles as quick as a mosquito darts, quicker than you walk (never as
 // quick as you run), so run away from one rather than walk. Unlike a Spiky
@@ -222,6 +231,11 @@ export const BALLOON_BODY = { radius: 0.6, height: 2.3 };
 export const JELLY_BODY = { radius: 0.7, height: 1.0 };
 // A Saucer Blob's: a wide, flat saucer with its glass dome on top.
 export const SAUCER_BODY = { radius: 0.85, height: 0.8 };
+// The real flyers': a Raven's and a Falcon's as wide as their wings, and
+// a Will-o'-the-Wisp's its ball of light and the flames over it.
+export const RAVEN_BODY = { radius: 0.65, height: 0.6 };
+export const FALCON_BODY = { radius: 0.6, height: 0.6 };
+export const WISP_BODY = { radius: 0.6, height: 1.1 };
 // King Grumble and the other bosses (bosses.js): big, slow and with bigger
 // hops, getting about the quicker the crosser they get (rage: 0, 1 at two
 // thirds of their hearts, 2 at a third), never as quick as you run.
@@ -388,6 +402,11 @@ export const KINDS = {
   // between, and beams the ground under it; it bumps nobody, and nobody lands
   // on it. Four hearts: two pebbles, or one star.
   saucer: { hearts: 4, bump: 0, land: 0, flies: true, notice: 18, hover: { high: 6.5, low: 6.5, up: 4 }, move: { walk: 2.5, run: 2.5 }, cross: { walk: 2.5, run: 2.5 } },
+  // The real flyers (RAVEN, FALCON, WISP): a Raven as a Sky Bat, a Falcon
+  // as a Saucer Blob and a Will-o'-the-Wisp as a Sky Jelly, as many hearts.
+  raven: { hearts: 3, bump: 0, land: 0, flies: true, notice: 16, hover: { high: 5.5, low: 5.5, up: 3 }, move: { walk: 2.6, run: 3.8 }, cross: { walk: 2.6, run: 4.6 } },
+  falcon: { hearts: 4, bump: 0, land: 0, flies: true, notice: 18, hover: { high: 6.5, low: 6.5, up: 4 }, move: { walk: 2.8, run: 2.8 }, cross: { walk: 2.8, run: 2.8 } },
+  wisp: { hearts: 5, bump: 0, land: 0, flies: true, notice: 16, hover: { high: 7, low: 7, up: 1.6 }, move: { walk: 1.3, run: 2.3 }, cross: { walk: 1.3, run: 2.9 } },
   // A fox of the Wild Isle (the third episode), grumpy in Old Murk's fog:
   // quick on its feet, three bops, and one landing on it sends it off.
   fox: { hearts: 3, bump: 1, land: Infinity, move: { walk: 2.6, run: 5.4, jump: 8 }, cross: { walk: 2.6, run: 6.6, jump: 8 }, pounce: { ...POUNCE, windup: 500, speed: 12, far: 4.4, tired: 1000 } },
@@ -462,13 +481,26 @@ export const JELLY = { near: 1.5, low: 3.4, first: 2500, every: [3600, 5000], ms
 // ring as wide as reach for ms (state 'hurl'), then the beam, bumps' worth
 // of HP to whoever is still in it. A zip gives up after long ms.
 export const SAUCER = { ring: [4.5, 8.5], wait: [1000, 1600], zip: 10, zips: [2, 3], long: 2200, ms: 1000, reach: 1.5, bumps: 1, what: 'beam' };
+// The real flyers, each going about it as the toy it is like does: a Raven
+// as a Sky Bat, dropping pine cones; a Falcon as a Saucer Blob, a little
+// quicker, diving (its stoop) where a saucer beams; a Will-o'-the-Wisp as a
+// Sky Jelly, its flare of ghostly fire for a zap.
+export const RAVEN = { ...BAT, what: 'pinecone' };
+export const FALCON = { ...SAUCER, zip: 11, what: 'stoop' };
+export const WISP = { ...JELLY, what: 'wispfire' };
 // The flyers up out of reach of any bop or jump, which only a weapon you
 // aim yourself (shop.js aim) gets at, each going about it its own way (see
 // MonsterSim.batMove and the rest); a Balloon Blob only while it has a
 // balloon left. And what their drops, zaps and beams take off you.
-export const SKY_KINDS = ['skybat', 'balloon', 'jelly', 'saucer'];
-const SKY_MOVES = { skybat: 'batMove', balloon: 'balloonMove', jelly: 'jellyMove', saucer: 'saucerMove' };
-export const SKY_HURTS = { skybat: BAT.bumps, balloon: BALLOON.bumps, jelly: JELLY.bumps, saucer: SAUCER.bumps };
+// (And the real ones: RAVEN and the rest.)
+export const SKY_KINDS = ['skybat', 'balloon', 'jelly', 'saucer', 'raven', 'falcon', 'wisp'];
+const SKY_MOVES = { skybat: 'batMove', balloon: 'balloonMove', jelly: 'jellyMove', saucer: 'saucerMove', raven: 'batMove', falcon: 'saucerMove', wisp: 'jellyMove' };
+const SKY_SPECS = { skybat: BAT, balloon: BALLOON, jelly: JELLY, saucer: SAUCER, raven: RAVEN, falcon: FALCON, wisp: WISP };
+export const skySpec = (kind) => SKY_SPECS[kind] ?? BAT;
+export const SKY_HURTS = Object.fromEntries(SKY_KINDS.map((k) => [k, SKY_SPECS[k].bumps]));
+// The flyers drawn as the real thing (render/real-flyers.js), for the
+// islands that are (isle-story.js real), in place of the toy ones.
+export const REAL_SKY_KINDS = ['raven', 'falcon', 'wisp'];
 export const highUp = (kind, hearts = Infinity) => SKY_KINDS.includes(kind) && !(kind === 'balloon' && balloonsLeft(hearts) === 0);
 // The body a shot is aimed at: a Balloon Blob down on the ground is a blob.
 export const aimBodyOf = (kind, hearts = Infinity) => (kind === 'balloon' && balloonsLeft(hearts) === 0 ? MONSTER_BODY : bodyOf(kind));
@@ -482,9 +514,9 @@ const LAND_PAD = 0.9;
 
 // New states and kinds go on the end: the wire sends the index.
 export const MONSTER_STATES = ['idle', 'hop', 'chase', 'giggle', 'stomp', 'dazed', 'breathe', 'dig', 'puff', 'rear', 'charge', 'hurl', 'leap', 'heap', 'howl', 'blink', 'crouch', 'pounce', 'fall', 'sink', 'zip'];
-export const MONSTER_KINDS = ['blob', 'king', 'big', 'spiky', 'mosquito', 'spider', 'knight', 'golem', 'ghost', 'mole', 'queen', 'snapper', 'shroom', 'yeti', 'gummy', 'cub', 'clawbeard', 'puffcap', 'frostfang', 'gumbo', 'bogmaw', 'moltok', 'rattle', 'stinger', 'wolf', 'hawk', 'mimic', 'oak', 'wizard', 'hydra', 'cyclops', 'rex', 'scarabold', 'glimmershell', 'baronboo', 'sprocket', 'nimbus', 'dotty', 'bushytail', 'bumble', 'blendalot', 'inkwell', 'mochi', 'grizzle', 'mummy', 'fox', 'boar', 'ironclaw', 'bramblepaw', 'gnasher', 'curlhorn', 'murk', 'nest', 'bluster', 'goldmimic', 'woodmimic', 'shadowpaw', 'coralclaw', 'embermane', 'frostantler', 'gloomwing', 'skybat', 'balloon', 'jelly', 'saucer'];
+export const MONSTER_KINDS = ['blob', 'king', 'big', 'spiky', 'mosquito', 'spider', 'knight', 'golem', 'ghost', 'mole', 'queen', 'snapper', 'shroom', 'yeti', 'gummy', 'cub', 'clawbeard', 'puffcap', 'frostfang', 'gumbo', 'bogmaw', 'moltok', 'rattle', 'stinger', 'wolf', 'hawk', 'mimic', 'oak', 'wizard', 'hydra', 'cyclops', 'rex', 'scarabold', 'glimmershell', 'baronboo', 'sprocket', 'nimbus', 'dotty', 'bushytail', 'bumble', 'blendalot', 'inkwell', 'mochi', 'grizzle', 'mummy', 'fox', 'boar', 'ironclaw', 'bramblepaw', 'gnasher', 'curlhorn', 'murk', 'nest', 'bluster', 'goldmimic', 'woodmimic', 'shadowpaw', 'coralclaw', 'embermane', 'frostantler', 'gloomwing', 'skybat', 'balloon', 'jelly', 'saucer', 'raven', 'falcon', 'wisp'];
 
-export const bodyOf = (kind) => BOSSES[kind]?.body ?? BEASTS[kind]?.body ?? ({ big: BIG_BODY, spiky: SPIKY_BODY, mosquito: MOSQUITO_BODY, spider: SPIDER_BODY, knight: KNIGHT_BODY, golem: GOLEM_BODY, ghost: GHOST_BODY, mole: MOLE_BODY, queen: QUEEN_BODY, snapper: SNAPPER_BODY, shroom: SHROOM_BODY, yeti: YETI_BODY, gummy: GUMMY_BODY, cub: CUB_BODY, mummy: MUMMY_BODY, fox: FOX_BODY, nest: NEST_BODY, skybat: BAT_BODY, balloon: BALLOON_BODY, jelly: JELLY_BODY, saucer: SAUCER_BODY })[kind] ?? MONSTER_BODY;
+export const bodyOf = (kind) => BOSSES[kind]?.body ?? BEASTS[kind]?.body ?? ({ big: BIG_BODY, spiky: SPIKY_BODY, mosquito: MOSQUITO_BODY, spider: SPIDER_BODY, knight: KNIGHT_BODY, golem: GOLEM_BODY, ghost: GHOST_BODY, mole: MOLE_BODY, queen: QUEEN_BODY, snapper: SNAPPER_BODY, shroom: SHROOM_BODY, yeti: YETI_BODY, gummy: GUMMY_BODY, cub: CUB_BODY, mummy: MUMMY_BODY, fox: FOX_BODY, nest: NEST_BODY, skybat: BAT_BODY, balloon: BALLOON_BODY, jelly: JELLY_BODY, saucer: SAUCER_BODY, raven: RAVEN_BODY, falcon: FALCON_BODY, wisp: WISP_BODY })[kind] ?? MONSTER_BODY;
 // Whether Mr. Mole is under the ground, from his state as the wire sends
 // it: up out of it he only ever hops or giggles (see step).
 export const moleUnder = (kind, state) => kind === 'mole' && state !== 'hop' && state !== 'giggle';
@@ -878,8 +910,8 @@ export class MonsterSim {
       // flying high, dizzy or in a tent), until they get away. One of a camp
       // is after whoever comes into it, as far as a little way out.
       // (Something only one camp's monsters go for — a beacon of Toon Isle's,
-      // isle-battles.js — the rest leave alone.)
-      const fair = (p) => !p.riding && !p.dizzy && p.y - b.y < 4 && !sheltered(p) && (!p.only || p.only === m.camp);
+      // isle-battles.js — the rest leave alone, and so does a flyer of its.)
+      const fair = (p) => !p.riding && !p.dizzy && p.y - b.y < 4 && !sheltered(p) && (!p.only || (p.only === m.camp && !m.flyer));
       let target = m.passive ? null : (people.find((p) => p.id === m.target) ?? null);
       if (camp) {
         if (target && (!fair(target) || campDistance(camp, target.x, target.z) > camp.r + LEASH)) target = null;
@@ -1255,7 +1287,7 @@ export class MonsterSim {
           }
         }
         const want = base + hover;
-        events = stepBody(world, b, { mx, mz, jump: b.y < want - 0.2, down: b.y > want + 0.2, run: false }, dt, { move: { fly: m.state === 'zip' ? SAUCER.zip : m.state === 'chase' ? pace.run : pace.walk, flyUp: fly ? heights.up : GHOST_HOVER.up } });
+        events = stepBody(world, b, { mx, mz, jump: b.y < want - 0.2, down: b.y > want + 0.2, run: false }, dt, { move: { fly: m.state === 'zip' ? skySpec(m.kind).zip ?? SAUCER.zip : m.state === 'chase' ? pace.run : pace.walk, flyUp: fly ? heights.up : GHOST_HOVER.up } });
       } else if (m.pounce) {
         // Springing along (no hops: up a step at most), quicker than you run.
         events = stepBody(world, b, { mx, mz, jump: false, run: true }, dt, { autoJump: true, move: { walk: pounce.speed, run: pounce.speed, jump: 8, groundAccel: 120, airAccel: 120 } });
@@ -1350,20 +1382,22 @@ export class MonsterSim {
     return bumps;
   }
 
-  // A Sky Bat after target (BAT): round and round them, ring away from
-  // them, quickly enough to keep up with where on the ring it is going; and
-  // when its berry is due, near enough, still in the air over them while it
-  // lets go of one (state 'hurl'), and a moment after. Returns which way it
-  // goes, as { mx, mz }. (Nobody in a safe place has one dropped on them.)
+  // A Sky Bat (or a Raven: RAVEN) after target (BAT): round and round
+  // them, ring away from them, quickly enough to keep up with where on the
+  // ring it is going; and when its berry is due, near enough, still in the
+  // air over them while it lets go of one (state 'hurl'), and a moment
+  // after. Returns which way it goes, as { mx, mz }. (Nobody in a safe place
+  // has one dropped on them.)
   batMove(world, m, target, dt, now, rng, havens) {
+    const S = skySpec(m.kind);
     const b = m.body;
     if (m.drop || now < (m.still ?? 0)) {
       m.state = 'hurl';
       if (m.drop && now >= m.drop) {
         m.drop = 0;
-        m.still = now + BAT.rest;
-        m.dropAt = now + rng.range(BAT.every[0], BAT.every[1]);
-        if (!inHaven(havens, target)) this.hurls.push({ monster: m, what: BAT.what, from: { x: b.x, y: b.y, z: b.z }, to: [{ x: target.x, y: target.y, z: target.z }], ms: BAT.fall, reach: BAT.reach, bumps: BAT.bumps });
+        m.still = now + S.rest;
+        m.dropAt = now + rng.range(S.every[0], S.every[1]);
+        if (!inHaven(havens, target)) this.hurls.push({ monster: m, what: S.what, from: { x: b.x, y: b.y, z: b.z }, to: [{ x: target.x, y: target.y, z: target.z }], ms: S.fall, reach: S.reach, bumps: S.bumps });
       }
       return { mx: 0, mz: 0 };
     }
@@ -1372,13 +1406,13 @@ export class MonsterSim {
       m.orbit = Math.atan2(b.x - target.x, b.z - target.z);
       m.spin = rng.chance(0.5) ? 1 : -1;
     }
-    m.orbit += (m.spin * BAT.spin * pace * dt) / BAT.ring;
-    const gx = target.x + Math.sin(m.orbit) * BAT.ring - b.x;
-    const gz = target.z + Math.cos(m.orbit) * BAT.ring - b.z;
+    m.orbit += (m.spin * S.spin * pace * dt) / S.ring;
+    const gx = target.x + Math.sin(m.orbit) * S.ring - b.x;
+    const gz = target.z + Math.cos(m.orbit) * S.ring - b.z;
     const d = Math.hypot(gx, gz);
-    if (!m.dropAt) m.dropAt = now + BAT.first;
-    else if (now >= m.dropAt && Math.hypot(target.x - b.x, target.z - b.z) < BAT.ring + 2) {
-      m.drop = now + BAT.hold;
+    if (!m.dropAt) m.dropAt = now + S.first;
+    else if (now >= m.dropAt && Math.hypot(target.x - b.x, target.z - b.z) < S.ring + 2) {
+      m.drop = now + S.hold;
       m.yaw = Math.atan2(target.x - b.x, target.z - b.z);
       m.state = 'hurl';
       return { mx: 0, mz: 0 };
@@ -1419,68 +1453,71 @@ export class MonsterSim {
     return { mx: (away * dx) / d, mz: (away * dz) / d, face };
   }
 
-  // A Sky Jelly after target (JELLY): floating over to right above them, up
-  // high; and when its zap is due and it is over them, sinking (state 'sink',
-  // as low as m.hover says), still drifting after them, only slowly, till it
-  // is down low; then still there while the ground under it crackles (the
-  // ring), and the bolt comes; then up again. Returns which way it goes.
+  // A Sky Jelly (or a Will-o'-the-Wisp: WISP) after target (JELLY):
+  // floating over to right above them, up high; and when its zap is due and
+  // it is over them, sinking (state 'sink', as low as m.hover says), still
+  // drifting after them, only slowly, till it is down low; then still there
+  // while the ground under it crackles (the ring), and the bolt comes; then
+  // up again. Returns which way it goes.
   jellyMove(world, m, target, dt, now, rng, havens) {
+    const S = skySpec(m.kind);
     const b = m.body;
     const dx = target.x - b.x;
     const dz = target.z - b.z;
     const d = Math.hypot(dx, dz);
     const after = d < 0.3 ? { mx: 0, mz: 0 } : { mx: dx / d, mz: dz / d };
     if (!m.sink) {
-      if (!m.zapAt) m.zapAt = now + JELLY.first;
-      else if (now >= m.zapAt && d <= JELLY.near) m.sink = now;
+      if (!m.zapAt) m.zapAt = now + S.first;
+      else if (now >= m.zapAt && d <= S.near) m.sink = now;
       if (!m.sink) return after;
     }
     m.state = 'sink';
-    m.hover = JELLY.low;
+    m.hover = S.low;
     if (m.zap) {
       // The bolt come: up it goes again, after them as ever.
       if (now >= m.zap) {
-        Object.assign(m, { sink: 0, zap: 0, hover: undefined, zapAt: now + rng.range(JELLY.every[0], JELLY.every[1]) });
+        Object.assign(m, { sink: 0, zap: 0, hover: undefined, zapAt: now + rng.range(S.every[0], S.every[1]) });
         m.state = 'chase';
       }
       return { mx: 0, mz: 0 };
     }
     // Down low enough: still, the ring on the ground under it, then the bolt.
     const base = skyBase(world, b);
-    if (b.y > base + JELLY.low + 0.25) return after;
-    m.zap = now + JELLY.ms;
-    if (!inHaven(havens, b)) this.hurls.push({ monster: m, what: JELLY.what, from: { x: b.x, y: b.y, z: b.z }, to: [{ x: b.x, y: base, z: b.z }], ms: JELLY.ms, reach: JELLY.reach, bumps: JELLY.bumps });
+    if (b.y > base + S.low + 0.25) return after;
+    m.zap = now + S.ms;
+    if (!inHaven(havens, b)) this.hurls.push({ monster: m, what: S.what, from: { x: b.x, y: b.y, z: b.z }, to: [{ x: b.x, y: base, z: b.z }], ms: S.ms, reach: S.reach, bumps: S.bumps });
     return { mx: 0, mz: 0 };
   }
 
-  // A Saucer Blob after target (SAUCER): still a moment at a spot round
-  // them, then zipping off to another (state 'zip'), and stopping dead
-  // there; after a few, it zips to right over them instead and, still,
-  // beams the ground under it (state 'hurl', a ring for ms first). Returns
-  // which way it goes and faces, as { mx, mz, face }.
+  // A Saucer Blob (or a Falcon: FALCON) after target (SAUCER): still a
+  // moment at a spot round them, then zipping off to another (state 'zip'),
+  // and stopping dead there; after a few, it zips to right over them
+  // instead and, still, beams the ground under it (state 'hurl', a ring for
+  // ms first). Returns which way it goes and faces, as { mx, mz, face }.
   saucerMove(world, m, target, dt, now, rng, havens) {
+    const S = skySpec(m.kind);
     const b = m.body;
     const face = Math.atan2(target.x - b.x, target.z - b.z);
     if (m.beam) {
       m.state = 'hurl';
       if (now >= m.beam) {
         m.beam = 0;
-        m.pause = now + rng.range(SAUCER.wait[0], SAUCER.wait[1]);
+        m.pause = now + rng.range(S.wait[0], S.wait[1]);
       }
       return { mx: 0, mz: 0, face };
     }
     if (!m.goal) {
       if (now < (m.pause ?? 0)) return { mx: 0, mz: 0, face };
       // Off to the next spot: right over them after so many, else round them.
-      m.zips ??= rng.int(SAUCER.zips[0], SAUCER.zips[1]);
+      m.zips ??= rng.int(S.zips[0], S.zips[1]);
       if (m.zips <= 0) {
-        m.goal = { x: target.x, z: target.z, over: true, until: now + SAUCER.long };
+        m.goal = { x: target.x, z: target.z, over: true, until: now + S.long };
       } else {
         m.zips--;
         // (A good way round from where it is, never a little hop.)
         const a = Math.atan2(b.x - target.x, b.z - target.z) + (rng.chance(0.5) ? 1 : -1) * rng.range(1, 2.6);
-        const r = rng.range(SAUCER.ring[0], SAUCER.ring[1]);
-        m.goal = { x: target.x + Math.sin(a) * r, z: target.z + Math.cos(a) * r, over: false, until: now + SAUCER.long };
+        const r = rng.range(S.ring[0], S.ring[1]);
+        m.goal = { x: target.x + Math.sin(a) * r, z: target.z + Math.cos(a) * r, over: false, until: now + S.long };
       }
     }
     const gx = m.goal.x - b.x;
@@ -1497,13 +1534,13 @@ export class MonsterSim {
     b.vx = 0;
     b.vz = 0;
     if (!over) {
-      m.pause = now + rng.range(SAUCER.wait[0], SAUCER.wait[1]);
+      m.pause = now + rng.range(S.wait[0], S.wait[1]);
       return { mx: 0, mz: 0, face };
     }
-    m.zips = rng.int(SAUCER.zips[0], SAUCER.zips[1]);
-    m.beam = now + SAUCER.ms;
+    m.zips = rng.int(S.zips[0], S.zips[1]);
+    m.beam = now + S.ms;
     m.state = 'hurl';
-    if (!inHaven(havens, b)) this.hurls.push({ monster: m, what: SAUCER.what, from: { x: b.x, y: b.y, z: b.z }, to: [{ x: b.x, y: skyBase(world, b), z: b.z }], ms: SAUCER.ms, reach: SAUCER.reach, bumps: SAUCER.bumps });
+    if (!inHaven(havens, b)) this.hurls.push({ monster: m, what: S.what, from: { x: b.x, y: b.y, z: b.z }, to: [{ x: b.x, y: skyBase(world, b), z: b.z }], ms: S.ms, reach: S.reach, bumps: S.bumps });
     return { mx: 0, mz: 0, face };
   }
 

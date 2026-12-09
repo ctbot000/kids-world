@@ -46,6 +46,7 @@ import { MonsterModel } from './monster-model.js';
 import { MosquitoModel, QueenMosquitoModel } from './mosquito-model.js';
 import { SkyBatModel } from './skybat-model.js';
 import { BalloonBlobModel } from './balloon-model.js';
+import { FalconModel, RavenModel, WispModel } from './real-flyers.js';
 import { JellyModel } from './jelly-model.js';
 import { SaucerModel } from './saucer-model.js';
 import { Shots } from './shot-fx.js';
@@ -886,12 +887,13 @@ export class Renderer {
   // 'shroom' for a Puffshroom (isle-monsters.js), 'mummy' for a Mummy
   // (mummy-model.js), 'skybat' for a Sky Bat (skybat-model.js), 'balloon',
   // 'jelly' and 'saucer' for the other flyers (balloon-model.js, jelly-model.js,
-  // saucer-model.js), the other bosses' (boss-models.js) and the beasts'
+  // saucer-model.js), 'raven', 'falcon' and 'wisp' for the real ones
+  // (real-flyers.js), the other bosses' (boss-models.js) and the beasts'
   // (beasts.js).
   addMonster(id, kind = 'blob') {
     this.removeMonster(id);
     // The Wild Isle's animals as real ones (real-animals.js).
-    const m = isRealAnimal(kind, Boolean(this.real) || this.vistaOn) ? new RealAnimal(kind, this.world?.theme) : kind === 'nest' ? new NestModel() : kind === 'king' ? new KingModel(this.world?.theme, STOMP.reach) : isBoss(kind) ? makeBoss(kind, this.world?.theme) : isBeast(kind) ? makeBeast(kind, this.world?.theme) : kind === 'mosquito' ? new MosquitoModel(this.world?.theme, id) : kind === 'queen' ? new QueenMosquitoModel(this.world?.theme, id) : kind === 'spider' ? new SpiderModel(this.world?.theme, id) : kind === 'mole' ? new MoleModel(this.world?.theme, id) : kind === 'snapper' ? new SnapperModel(this.world?.theme, id) : kind === 'shroom' ? new ShroomModel(this.world?.theme, id) : kind === 'mummy' ? new MummyModel(this.world?.theme, id) : kind === 'skybat' ? new SkyBatModel(this.world?.theme, id) : kind === 'balloon' ? new BalloonBlobModel(this.world?.theme, id) : kind === 'jelly' ? new JellyModel(this.world?.theme, id) : kind === 'saucer' ? new SaucerModel(this.world?.theme, id) : new MonsterModel(this.world?.theme, kind, id);
+    const m = isRealAnimal(kind, Boolean(this.real) || this.vistaOn) ? new RealAnimal(kind, this.world?.theme) : kind === 'nest' ? new NestModel() : kind === 'king' ? new KingModel(this.world?.theme, STOMP.reach) : isBoss(kind) ? makeBoss(kind, this.world?.theme) : isBeast(kind) ? makeBeast(kind, this.world?.theme) : kind === 'mosquito' ? new MosquitoModel(this.world?.theme, id) : kind === 'queen' ? new QueenMosquitoModel(this.world?.theme, id) : kind === 'spider' ? new SpiderModel(this.world?.theme, id) : kind === 'mole' ? new MoleModel(this.world?.theme, id) : kind === 'snapper' ? new SnapperModel(this.world?.theme, id) : kind === 'shroom' ? new ShroomModel(this.world?.theme, id) : kind === 'mummy' ? new MummyModel(this.world?.theme, id) : kind === 'skybat' ? new SkyBatModel(this.world?.theme, id) : kind === 'balloon' ? new BalloonBlobModel(this.world?.theme, id) : kind === 'jelly' ? new JellyModel(this.world?.theme, id) : kind === 'saucer' ? new SaucerModel(this.world?.theme, id) : kind === 'raven' ? new RavenModel() : kind === 'falcon' ? new FalconModel() : kind === 'wisp' ? new WispModel() : new MonsterModel(this.world?.theme, kind, id);
     this.entities.add(m.group, m.shadow);
     this.monsters.set(id, m);
     return m;
@@ -968,7 +970,20 @@ export class Renderer {
     // at; a Sky Jelly's zap from the jelly, and a Saucer Blob's beam from the
     // saucer, straight down onto it.
     const point = ([x, y, z]) => ({ x, y, z });
-    const strike = what === 'bolt' ? (at) => this.zapBolt([{ x: at[0], y: at[1] + 26, z: at[2] }, point(at)]) : what === 'zap' ? (at) => this.zapBolt([point(from), point(at)]) : what === 'beam' ? (at) => this.bossFx.push(new BeamFlash(this.scene, from, at, r)) : null;
+    // (A wisp's ghost fire is a beam of green flame, and a falcon's dive a
+    // streak of it down to where it hits.)
+    const strike =
+      what === 'bolt'
+        ? (at) => this.zapBolt([{ x: at[0], y: at[1] + 26, z: at[2] }, point(at)])
+        : what === 'zap'
+          ? (at) => this.zapBolt([point(from), point(at)])
+          : what === 'beam'
+            ? (at) => this.bossFx.push(new BeamFlash(this.scene, from, at, r))
+            : what === 'wispfire'
+              ? (at) => this.bossFx.push(new BeamFlash(this.scene, from, at, r * 0.8, { color: '#8affdf', top: 0.3, life: 0.6 }))
+              : what === 'stoop'
+                ? (at) => this.bossFx.push(new BeamFlash(this.scene, from, at, 0.45, { color: '#f2e6cf', top: 0.12, life: 0.25 }))
+                : null;
     this.bossFx.push(new Thrown(this.scene, this.effects, from, to, ms, r, what, (at) => {
       strike?.(at);
       land?.(at);

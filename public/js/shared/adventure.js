@@ -35,7 +35,8 @@
 // number scales everything below that says so.
 //
 // A chapter of the fourth episode has none of that: no camps, no gates, no
-// lair, no monsters. Its island has Jinx the Magpie's challenges instead
+// lair, no monsters but a flyer keeping watch over each challenge
+// (QUEST_SKY). Its island has Jinx the Magpie's challenges instead
 // (isle-quests.js), and a cage by where everyone arrives with that chapter's
 // Golden Bell in it and a lock for each challenge (its hub, isle-bells.js):
 // each challenge beaten lights its lock, every lock lit opens the cage and
@@ -149,8 +150,11 @@ export const toughGuards = (stage) => {
 // the flag down, the camp is freed with it still up there, and it is no
 // ambush; but it is after whoever comes into its camp, and popped (only a
 // weapon you aim yourself gets at it), it comes back FLYER_BACK_MS later,
-// while the camp is not free. None on an island drawn as the real thing,
-// which has only its own animals.
+// while the camp is not free. On an island drawn as the real thing, with
+// only real animals about, a real flyer instead (REAL_SKY): a Raven from the
+// first of the Wild Isle's stages, a Falcon from its third and a
+// Will-o'-the-Wisp over the marshes of its last, and all three in the Lost
+// Kingdom (each by how hard the stage is: isle-story.js level).
 export const STAGE_SKY = [
   [1, 'skybat'],
   [3, 'balloon'],
@@ -158,7 +162,21 @@ export const STAGE_SKY = [
   [7, 'saucer'],
 ];
 export const skyGuards = (stage) => STAGE_SKY.filter(([from]) => cleanStage(stage) >= from).map(([, kind]) => kind);
+export const REAL_SKY = [
+  [9, 'raven'],
+  [11, 'falcon'],
+  [13, 'wisp'],
+];
+export const realSkyGuards = (level) => REAL_SKY.filter(([from]) => cleanStage(level) >= from).map(([, kind]) => kind);
 export const FLYER_BACK_MS = 30000;
+// On a chapter told in challenges (the fourth episode's), where there is no
+// camp, a flyer keeps watch over each challenge instead, from when someone
+// first comes within wake of its patch of sky (r round where its tag floats)
+// until it is beaten, of the stage's kinds by turns (STAGE_SKY): after whoever
+// comes into its patch, and back FLYER_BACK_MS after it is popped, as a
+// camp's is. None over a challenge by where everyone arrives (landing), nor
+// over one not open yet. Each patch is a camp of kind 'sky', numbered from id.
+export const QUEST_SKY = { id: 400, r: 10, wake: 12, landing: 16 };
 export const STAGE_GUARDS = 9;
 export const STAGE_KING = 4;
 export const STAGE_RAISE = 2;
@@ -232,6 +250,9 @@ const BOOK = {
   balloon: { icon: '🎈', name: 'Balloon Blob' },
   jelly: { icon: '🪼', name: 'Sky Jelly' },
   saucer: { icon: '🛸', name: 'Saucer Blob' },
+  raven: { icon: '🐦‍⬛', name: 'Raven' },
+  falcon: { icon: '🦅', name: 'Falcon' },
+  wisp: { icon: '✨', name: 'Will-o’-the-Wisp' },
   spiky: { icon: '🦔', name: 'Spiky' },
   mole: { icon: '🐹', name: 'Mr. Mole' },
   spider: { icon: '🕷️', name: 'Giant Spider' },
@@ -638,6 +659,9 @@ export class AdventureSim {
     this.hub = hub;
     this.perched = null;
     if (this.quests && won) for (const q of this.quests.list) q.done = true;
+    // The patches of sky over its challenges (QUEST_SKY), once the island is
+    // there to put them on (stepQuestSky).
+    this.skies = null;
     // The battles of Toon Isle, on a chapter told in them (see the top), with
     // their clouds; and when it was last moved on, for how long each has left.
     this.battles = this.story.battles && world ? new Battles({ specs: battles ?? [], story: this.story, level: this.level, roads: roads ?? [], spawn: world.spawn, W: world.W, D: world.D }, (seed ^ 0x1b873593) >>> 0) : null;
@@ -727,7 +751,7 @@ export class AdventureSim {
   }
 
   campById(id) {
-    return this.camps.find((c) => c.id === id) ?? this.battles?.campById(id) ?? null;
+    return this.camps.find((c) => c.id === id) ?? this.battles?.campById(id) ?? this.skies?.find((c) => c.id === id) ?? null;
   }
 
   // How the adventure is going, for the list of open islands (on a chapter
@@ -797,7 +821,7 @@ export class AdventureSim {
     // (A dream is moved on by the room itself: room.js stepDream; and so is
     // a story: stepTale.)
     if (this.dream || this.tale) return news;
-    if (this.quests) return this.stepQuests(world, dt, now, people);
+    if (this.quests) return this.stepQuests(world, dt, now, people, monsters);
     if (this.battles) return this.stepBattles(world, dt, now, people, monsters, players);
     const want = guardsFor(players, this.level);
     for (const c of this.camps) {
@@ -823,7 +847,8 @@ export class AdventureSim {
   //   { t: 'quest', quest, by, cells, won }  a challenge beaten (cells: its
   //                              lock lit, and once it is the last, the cage
   //                              opening: won, the stage won).
-  stepQuests(world, dt, now, people) {
+  // monsters: the island's, for the flyers keeping watch (stepQuestSky).
+  stepQuests(world, dt, now, people, monsters = null) {
     const news = [];
     const out = this.quests.step(world, dt, now, people, this.critters ?? { get: () => null, add: () => null });
     for (const [pid, n] of out.credit) this.credit(pid, 'play', n);
@@ -838,7 +863,43 @@ export class AdventureSim {
       }
       news.push({ t: 'quest', quest, by, cells, won });
     }
+    if (monsters) this.stepQuestSky(world, now, people, monsters);
     return news;
+  }
+
+  // The patches of sky over a chapter's challenges (QUEST_SKY): one over
+  // each, but by where everyone arrives.
+  questSkies(world) {
+    const out = [];
+    for (const q of this.quests.list) {
+      if (Math.hypot(q.x - world.spawn.x, q.z - world.spawn.z) < QUEST_SKY.landing) continue;
+      out.push({ id: QUEST_SKY.id + q.id, kind: 'sky', quest: q.id, turn: out.length, x: q.x, y: q.y, z: q.z, r: QUEST_SKY.r, awake: false, flyer: 0, flyerBack: 0 });
+    }
+    return out;
+  }
+
+  // The flyers keeping watch over the challenges (QUEST_SKY): out over each
+  // open one once someone comes near it, back a while after one is popped
+  // (guardGone), and off once its challenge is beaten.
+  stepQuestSky(world, now, people, monsters) {
+    this.skies ??= this.questSkies(world);
+    for (const c of this.skies) {
+      const q = this.quests.get(c.quest);
+      if (!q || !this.quests.open(q)) {
+        if (c.flyer) monsters.remove(c.flyer);
+        Object.assign(c, { awake: false, flyer: 0, flyerBack: 0 });
+        continue;
+      }
+      if (!c.awake) {
+        if (!people.some((p) => !p.lure && !p.beacon && Math.hypot(p.x - c.x, p.z - c.z) <= c.r + QUEST_SKY.wake)) continue;
+        c.awake = true;
+      }
+      if (c.flyer && monsters.get(c.flyer)) continue;
+      c.flyer = 0;
+      if (now < c.flyerBack) continue;
+      c.flyerBack = 0;
+      c.flyer = this.addFlyer(world, c, monsters)?.id ?? 0;
+    }
   }
 
   // A chapter told in battles, moved on by dt seconds (isle-battles.js).
@@ -1076,12 +1137,12 @@ export class AdventureSim {
   }
 
   // The flyer up out of reach over a camp (STAGE_SKY), or null: on this
-  // stage's kinds, each camp the next kind along from the one before it.
-  // None on an island drawn as the real thing.
+  // stage's kinds, each camp the next kind along from the one before it
+  // (and each patch of sky over a challenge: QUEST_SKY). On an island drawn
+  // as the real thing, a real one (REAL_SKY).
   flyerOf(c) {
-    if (this.story.episode.real) return null;
-    const i = this.camps.filter((o) => o.kind === 'camp').indexOf(c);
-    const kinds = skyGuards(this.level);
+    const i = c.kind === 'sky' ? c.turn : this.camps.filter((o) => o.kind === 'camp').indexOf(c);
+    const kinds = this.story.episode.real ? realSkyGuards(this.level) : skyGuards(this.level);
     return i < 0 || !kinds.length ? null : kinds[(i + this.level - 1) % kinds.length];
   }
 
@@ -1100,7 +1161,7 @@ export class AdventureSim {
   // blob. The queen is not one of them: she is the deepest camp's own extra
   // guard (addQueen).
   guardKind(c, monsters) {
-    const here = monsters.list.filter((m) => m.camp === c.id && m.kind !== 'queen').map((m) => m.kind);
+    const here = monsters.list.filter((m) => m.camp === c.id && m.kind !== 'queen' && !m.flyer).map((m) => m.kind);
     // On the Wild Isle, only its own animals: the chapter's, a boar or a
     // wolf among them on the higher stages, and the chapter's again after.
     if (this.story.episode.real) {

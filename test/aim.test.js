@@ -110,7 +110,7 @@ test('a shot flies along its line, drops as it goes, and stops on the first mons
 
 test('a Sky Bat flies high over whoever it is after, round and round them, out of reach of every bop', () => {
   const { room, time, at, a, bat } = meadow('lavablade');
-  assert.deepEqual(MONSTER_KINDS.slice(-4), ['skybat', 'balloon', 'jelly', 'saucer'], 'new kinds go on the end: the wire sends the index');
+  assert.equal(MONSTER_KINDS.indexOf('skybat'), MONSTER_KINDS.indexOf('gloomwing') + 1, 'new kinds go on the end: the wire sends the index');
   const m = bat(0, 6, 1);
   const seen = [];
   for (let i = 0; i < 160; i++) {

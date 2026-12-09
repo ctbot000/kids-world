@@ -43,6 +43,12 @@
 // GEAR), so no weapon pops them all in one bop; and its bumps hurt more
 // (FIERCE).
 //
+// And up out of reach of any bop, the Storm Gang's flyers (monsters.js
+// SKY_KINDS): one over every battle under way, and one with many a gang,
+// chasing whoever comes and popped only by a weapon you aim yourself. None
+// of them counts for anything: a battle is won, and a gang is gone, with
+// its flyer still up there, which flies off with it (SKY).
+//
 // All of it is worked out by the host (AdventureSim, room.js) from where
 // everyone is, as the isle's camps are; the monsters are the island's
 // (monsters.js MonsterSim), each keeping to a "camp" of its battle or gang:
@@ -50,7 +56,7 @@
 import * as B from './blocks.js';
 import { BEASTS } from './beasts.js';
 import { planOf } from './bosses.js';
-import { bodyOf, DAZED_HIT, isHeavy, kindOf } from './monsters.js';
+import { bodyOf, DAZED_HIT, isHeavy, kindOf, REAL_SKY_KINDS, SKY_KINDS } from './monsters.js';
 import { bodyOverlapsSolid } from './physics.js';
 import { Rng } from './rng.js';
 import { base64ToBytes, bytesToBase64 } from './world.js';
@@ -235,6 +241,12 @@ export const FIERCE = 1.25;
 // Points for the results (adventure.js DEEDS play): for everyone there as
 // a battle is won, and for whoever's popping did it.
 const WIN_PLAY = 12;
+// The Storm Gang's flyers (see the top): the toy ones (not a Raven nor the
+// other real ones), coming back to a battle under way this long after one
+// is popped; and how likely a gang is to have one with it, by how hard the
+// chapter is (from the first to the last of them).
+const TOY_SKY = SKY_KINDS.filter((k) => !REAL_SKY_KINDS.includes(k));
+export const SKY = { back: 30000, gang: [0.35, 0.75] };
 
 // How tough the Storm Gang is on a chapter as hard as `level` (a stage of
 // the first episode's number): a share more hearts on each, every level up
@@ -373,6 +385,9 @@ export class Battles {
   // spawn: where everyone arrives. W, D: the island's size.
   constructor({ specs = [], story, level = 12, roads = [], spawn, W, D }, seed = 1) {
     this.rng = new Rng(seed);
+    // (Randomness of its own for which gang has a flyer, so the rest goes
+    // as it did before there were any: gangSky.)
+    this.skyRng = new Rng((seed ^ 0x27d4eb2f) >>> 0);
     this.story = story;
     this.level = level;
     this.roads = roads.filter((r) => r.length >= 2);
@@ -465,7 +480,8 @@ export class Battles {
       if (out.fog.length > before) this.rolled.set(p.id, (this.rolled.get(p.id) ?? 0) + out.fog.length - before);
     }
     const counts = new Map();
-    for (const m of monsters.list) if (m.camp) counts.set(m.camp, (counts.get(m.camp) ?? 0) + 1);
+    // (Flyers left out: none counts. See stepSky.)
+    for (const m of monsters.list) if (m.camp && !m.flyer) counts.set(m.camp, (counts.get(m.camp) ?? 0) + 1);
     for (const b of this.list) {
       if (b.done) continue;
       if (!this.open(b)) continue;
@@ -475,6 +491,7 @@ export class Battles {
       else if (b.kind === 'nest') this.stepNest(world, b, dt, now, people, monsters, players, n, out);
       else if (b.kind === 'hunt') this.stepHunt(world, b, dt, now, people, monsters, players, out);
       else if (b.kind === 'showdown') this.stepShowdown(world, b, dt, now, people, monsters, players, out);
+      if (!b.done) this.stepSky(world, b, now, monsters);
     }
     this.stepGangs(world, dt, now, people, monsters, players, counts, out);
     this.stepDrops(world, now, humans, monsters, out);
@@ -503,6 +520,37 @@ export class Battles {
   addMonster(world, monsters, camp, kind, at, extra = 1) {
     const m = monsters.add(world, at.x, at.y, at.z, { camp: camp.id, kind });
     return toughen(m, this.level, extra, this.gear);
+  }
+
+  // A flyer of the Storm Gang's for a battle (or a gang), up over (x, z) on
+  // the wing: as it comes, not toughened (it counts for nothing), and of
+  // the kinds by turns, by i.
+  addFlyer(world, monsters, camp, i, x, z) {
+    const kind = TOY_SKY[(i + this.level) % TOY_SKY.length];
+    const y = (groundY(world, x, z) ?? world.sea + 1) + 3;
+    const m = monsters.add(world, x, y, z, { camp: camp.id, kind });
+    if (m) m.flyer = true;
+    return m;
+  }
+
+  // A battle under way: its flyer up over it, back again SKY.back after it
+  // is popped, while the battle goes on; and none while it is not under way
+  // (whatever is of its Storm Gang is gone then). Not over the showdown,
+  // where the Baron has helpers of his own.
+  stepSky(world, b, now, monsters) {
+    if (b.state !== 'on' || b.kind === 'showdown') {
+      b.flyer = 0;
+      b.flyerBack = 0;
+      return;
+    }
+    if (b.flyer) {
+      if (monsters.get(b.flyer)) return;
+      b.flyerBack = this.popped.has(b.flyer) ? now + SKY.back : 0;
+      b.flyer = 0;
+    }
+    if (now < b.flyerBack) return;
+    b.flyerBack = 0;
+    b.flyer = this.addFlyer(world, monsters, b.camp, b.id, b.camp.x + 2.5, b.camp.z + 2.5)?.id ?? 0;
   }
 
   // ------------------------------------------------ an ambush
@@ -852,7 +900,7 @@ export class Battles {
     // a few more with more friends.
     if (now >= (b.packAt ?? 0) && nearest < 30) {
       b.packAt = now + HUNT.pack;
-      const pack = monsters.list.filter((q) => q.camp === camp.id && q.id !== m.id).length;
+      const pack = monsters.list.filter((q) => q.camp === camp.id && q.id !== m.id && !q.flyer).length;
       if (pack < HUNT.helpers + Math.min(2, players - 1)) this.huntHelper(world, b, monsters, m.body, people, b.flees + pack);
     }
     // Hurt enough (three quarters, a half, then a quarter of its hearts
@@ -1081,9 +1129,16 @@ export class Battles {
     for (const g of [...this.gangs]) {
       const n = counts.get(g.camp.id) ?? 0;
       const near = humans.some((p) => Math.hypot(p.x - g.camp.x, p.z - g.camp.z) <= GANG.near);
+      // Its flyer popped: popped for good.
+      if (g.flyer && !monsters.get(g.flyer) && this.popped.has(g.flyer)) {
+        g.sky = null;
+        g.flyer = 0;
+      }
       if (g.awake) {
         if (n === 0 && g.spawned) {
-          // Popped, every one of them: gone, and another later somewhere else.
+          // Popped, every one of them: gone, and another later somewhere else
+          // (its flyer off with it).
+          for (const m of [...monsters.list]) if (m.camp === g.camp.id) monsters.remove(m.id);
           this.gangs.splice(this.gangs.indexOf(g), 1);
           if (!g.drop) this.gangAt = Math.max(this.gangAt, now + this.rng.range(GANG.back[0], GANG.back[1]));
           out.fx.push({ id: 0, k: 'gang', x: +g.camp.x.toFixed(1), z: +g.camp.z.toFixed(1) });
@@ -1136,7 +1191,7 @@ export class Battles {
       if (this.havenList.some((h) => Math.hypot(h.x - x, h.z - z) < h.r + 12)) continue;
       if (this.gangs.some((g) => Math.hypot(g.camp.x - x, g.camp.z - z) < 30)) continue;
       const list = this.gangKinds();
-      return { camp: { id: 200 + this.nextGang++ % 800, kind: 'arena', x, z, r: GANG.r }, road, at: i, dir: this.rng.chance(0.5) ? 1 : -1, kinds: list, left: list.length, awake: false, spawned: false, quiet: 0 };
+      return { camp: { id: 200 + this.nextGang++ % 800, kind: 'arena', x, z, r: GANG.r }, road, at: i, dir: this.rng.chance(0.5) ? 1 : -1, kinds: list, left: list.length, sky: this.gangSky(), flyer: 0, awake: false, spawned: false, quiet: 0 };
     }
     return null;
   }
@@ -1150,6 +1205,13 @@ export class Battles {
     for (let k = 0; k < size; k++) list.push(k === 0 && this.level >= 13 && this.rng.chance(0.5) ? 'knight' : kinds[k % kinds.length]);
     if (this.level >= 15 && this.rng.chance(0.4)) list[1] = TIER1[this.rng.int(0, TIER1.length - 1)];
     return list;
+  }
+
+  // Whether a gang has a flyer with it (SKY.gang): the turn of the kinds it
+  // is, or null.
+  gangSky() {
+    const k = Math.min(1, Math.max(0, (this.level - 12) / 4));
+    return this.skyRng.chance(SKY.gang[0] + (SKY.gang[1] - SKY.gang[0]) * k) ? this.skyRng.int(0, TOY_SKY.length - 1) : null;
   }
 
   // A gang out of the clouds (DROP), on whoever has rolled back enough of
@@ -1167,7 +1229,7 @@ export class Battles {
       const kinds = this.gangKinds();
       const at = spotAround(world, this.rng, p.x, p.y, p.z, DROP.from[0], DROP.from[1], people, { apart: 6, rise: 6, body: bodyOf(kinds[0]) });
       if (!at) continue;
-      const g = { camp: { id: 200 + this.nextGang++ % 800, kind: 'arena', x: at.x, z: at.z, r: GANG.r }, road: null, at: 0, dir: 1, kinds, left: kinds.length, awake: false, spawned: false, quiet: 0, drop: true };
+      const g = { camp: { id: 200 + this.nextGang++ % 800, kind: 'arena', x: at.x, z: at.z, r: GANG.r }, road: null, at: 0, dir: 1, kinds, left: kinds.length, sky: this.gangSky(), flyer: 0, awake: false, spawned: false, quiet: 0, drop: true };
       this.wakeGang(world, g, people, monsters, at.y);
       if (!g.awake) continue;
       this.gangs.push(g);
@@ -1211,6 +1273,8 @@ export class Battles {
       if (at && this.addMonster(world, monsters, g.camp, kind, at)) n++;
     }
     if (!n) return;
+    // (And its flyer, up over it, if it has one still.)
+    if (g.sky !== null && g.sky !== undefined) g.flyer = this.addFlyer(world, monsters, g.camp, g.sky, g.camp.x + 2, g.camp.z + 2)?.id ?? 0;
     g.awake = true;
     g.quiet = 0;
     g.spawned = true;

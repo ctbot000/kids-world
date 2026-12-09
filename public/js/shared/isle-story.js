@@ -37,7 +37,8 @@
 // brings a Sunstone back.
 //
 // Episode 4, "The Golden Bells", is told another way altogether: no camps,
-// no gates and no castle, and no monsters at all. Jinx the Magpie, the
+// no gates and no castle, and no monsters but the flyers keeping watch over
+// its challenges (adventure.js QUEST_SKY). Jinx the Magpie, the
 // cheekiest bird on the seven seas, has carried off the five Golden Bells
 // that ring the isle awake every morning (no magpie can leave anything shiny
 // alone) and locked each in a cage on one of his Puzzle Isles, with a lock
@@ -840,7 +841,7 @@ export const CHAPTERS = [
       { kind: 'chase', animal: 'monkey', who: 'Coco', name: 'Catch Coco', hint: 'Coco the monkey ran off with a golden key! Run after him and touch him — he is quick, but he soon runs out of puff.', done: 'Caught! Coco giggles and hands over the golden key. Click — a lock on the cage springs open.' },
     ],
     intro:
-      'Home from the Wild Isle, the sun shines and the sea is calm — but the old bell tower on the hill is silent. Its five Golden Bells rang the isle awake every morning, until Jinx the Magpie, the cheekiest bird on the seven seas, carried them all off in the night (no magpie can leave anything shiny alone!) and left a feather behind with a note: “Catch me if you can!” He has locked each bell in a cage on one of his Puzzle Isles, with a lock for every one of his challenges. No monsters this time: Jinx does not fight, he plays tricks — and every island is yours to roam, so beat his challenges in any order you like. The first bell is here in Bellbuoy Bay: find the shinies he dropped, climb to the crow’s nest of the old wreck, and catch Coco, his cheeky monkey!',
+      'Home from the Wild Isle, the sun shines and the sea is calm — but the old bell tower on the hill is silent. Its five Golden Bells rang the isle awake every morning, until Jinx the Magpie, the cheekiest bird on the seven seas, carried them all off in the night (no magpie can leave anything shiny alone!) and left a feather behind with a note: “Catch me if you can!” He has locked each bell in a cage on one of his Puzzle Isles, with a lock for every one of his challenges. No camps to free this time: Jinx does not fight, he plays tricks (though his flyers keep watch over them) — and every island is yours to roam, so beat his challenges in any order you like. The first bell is here in Bellbuoy Bay: find the shinies he dropped, climb to the crow’s nest of the old wreck, and catch Coco, his cheeky monkey!',
     won: 'Ding, dong! The cage swings open and the first Golden Bell rings out over the bay. Up on the cage, Jinx ruffles his feathers: “Beginner’s luck! You will never get the next one!” — and off he flies.',
   },
   {

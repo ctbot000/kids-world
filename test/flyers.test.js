@@ -6,12 +6,14 @@
 // down; and a Saucer Blob, zipping from spot to spot round you quicker than
 // you run and stopping dead, now and then over you to beam the ground. And
 // over each camp of Adventure Isle a flyer (adventure.js STAGE_SKY): no guard
-// of its flag, back a while after it is popped.
+// of its flag, back a while after it is popped. On an island drawn as the
+// real thing, a real one (REAL_SKY: a Raven, a Falcon, a Will-o'-the-Wisp),
+// going as the toy one it is like does.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as B from '../public/js/shared/blocks.js';
-import { AdventureSim, CAMP_RADIUS, campFence, CASTLE_RADIUS, castleWalls, flatten, FLYER_BACK_MS, groundMap, MONSTER_BOOK, monsterStats, raiseSeconds, skyGuards } from '../public/js/shared/adventure.js';
-import { aimBodyOf, ARM_REACH, BALLOON, balloonsLeft, BOP_SLACK, bopGap, BUMP_HP, HEAL_MS, highUp, HIT_MS, JELLY, KINDS, MONSTER_BODY, MONSTER_KINDS, MONSTER_STATES, MonsterSim, SAUCER, SKY_KINDS, TIRED_HIT } from '../public/js/shared/monsters.js';
+import { AdventureSim, CAMP_RADIUS, campFence, CASTLE_RADIUS, castleWalls, flatten, FLYER_BACK_MS, groundMap, MONSTER_BOOK, monsterStats, raiseSeconds, realSkyGuards, skyGuards } from '../public/js/shared/adventure.js';
+import { aimBodyOf, ARM_REACH, BALLOON, balloonsLeft, BOP_SLACK, bopGap, BUMP_HP, HEAL_MS, highUp, HIT_MS, JELLY, KINDS, MONSTER_BODY, MONSTER_KINDS, MONSTER_STATES, MonsterSim, REAL_SKY_KINDS, SAUCER, SKY_KINDS, skySpec, TIRED_HIT } from '../public/js/shared/monsters.js';
 import { MOVE } from '../public/js/shared/physics.js';
 import { Rng } from '../public/js/shared/rng.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
@@ -20,6 +22,12 @@ import { World } from '../public/js/shared/world.js';
 import { palette } from '../public/js/shared/worldgen.js';
 
 const NEW = ['balloon', 'jelly', 'saucer'];
+// The real ones, each with the toy one it goes as, and what it throws.
+const REAL = [
+  ['raven', 'skybat', 'pinecone'],
+  ['falcon', 'saucer', 'stoop'],
+  ['wisp', 'jelly', 'wispfire'],
+];
 const W = 96;
 
 function conn() {
@@ -88,10 +96,12 @@ const shoot = (room, c, m, n) => {
 const outOfReach = (at, m) => bopGap({ x: at.x, y: at.y + 1.2, z: at.z }, m.body, ARM_REACH + 6.3 + BOP_SLACK) === null;
 
 test('the new flyers go on the end of the kinds and their states on the end of the states, are up out of reach, and are in the monster collection', () => {
-  assert.deepEqual(MONSTER_KINDS.slice(-NEW.length), NEW, 'new kinds go on the end: the wire sends the index');
+  const bat = MONSTER_KINDS.indexOf('skybat');
+  assert.deepEqual(MONSTER_KINDS.slice(bat + 1, bat + 1 + NEW.length), NEW, 'new kinds go on the end: the wire sends the index');
+  assert.deepEqual(MONSTER_KINDS.slice(-REAL.length), REAL_SKY_KINDS, 'and the real ones after them');
   assert.deepEqual(MONSTER_STATES.slice(-3), ['fall', 'sink', 'zip']);
-  assert.deepEqual(SKY_KINDS, ['skybat', ...NEW]);
-  for (const k of NEW) {
+  assert.deepEqual(SKY_KINDS, ['skybat', ...NEW, ...REAL_SKY_KINDS]);
+  for (const k of [...NEW, ...REAL_SKY_KINDS]) {
     assert.equal(KINDS[k].flies, true, k);
     assert.ok(highUp(k), `${k} is up out of reach`);
     const entry = MONSTER_BOOK.find((m) => m.kind === k);
@@ -334,21 +344,44 @@ const camps = (room) => room.adventure.camps.filter((c) => c.kind === 'camp');
 const flyersOf = (room, c) => room.monsters.list.filter((m) => m.camp === c.id && m.flyer);
 const guards = (room, c) => room.monsters.list.filter((m) => m.camp === c.id && !m.flyer);
 
-test('over each camp of the isle a flyer, more kinds the higher the stage, by turns; none over the lair, nor on an island drawn as the real thing', () => {
+test('over each camp of the isle a flyer, more kinds the higher the stage, by turns; none over the lair, and a real one on an island drawn as the real thing', () => {
   assert.deepEqual(skyGuards(1), ['skybat']);
   assert.deepEqual(skyGuards(3), ['skybat', 'balloon']);
   assert.deepEqual(skyGuards(6), ['skybat', 'balloon', 'jelly']);
-  assert.deepEqual(skyGuards(7), SKY_KINDS);
+  assert.deepEqual(skyGuards(7), ['skybat', ...NEW]);
+  assert.deepEqual(skyGuards(12), skyGuards(7), 'never a real one');
+  assert.deepEqual(realSkyGuards(9), ['raven']);
+  assert.deepEqual(realSkyGuards(11), ['raven', 'falcon']);
+  assert.deepEqual(realSkyGuards(13), REAL_SKY_KINDS);
   const one = isleRoom(1).room.adventure;
   assert.deepEqual(one.camps.map((c) => one.flyerOf(c)), ['skybat', 'skybat', null], 'none over the lair');
   const seven = isleRoom(7).room.adventure;
   const kinds = seven.camps.filter((c) => c.kind === 'camp').map((c) => seven.flyerOf(c));
   assert.equal(new Set(kinds).size, 2, 'by turns');
   for (const k of kinds) assert.ok(SKY_KINDS.includes(k));
-  // The Wild Isle is drawn as the real thing: its own animals only.
+  // The Wild Isle is drawn as the real thing: real flyers only.
   const wild = isleRoom(20).room.adventure;
   assert.ok(wild.story.episode.real);
-  assert.deepEqual(wild.camps.map((c) => wild.flyerOf(c)), [null, null, null]);
+  assert.deepEqual(wild.camps.map((c) => wild.flyerOf(c)), ['raven', 'raven', null]);
+  const last = isleRoom(24).room.adventure;
+  const real = last.camps.filter((c) => c.kind === 'camp').map((c) => last.flyerOf(c));
+  assert.equal(new Set(real).size, 2, 'by turns');
+  for (const k of real) assert.ok(REAL_SKY_KINDS.includes(k), k);
+});
+
+test('a real flyer goes as the toy one it is like, with what it throws of its own: a Raven drops pine cones, a Falcon stoops, a Will-o’-the-Wisp sinks to burn the ground; stay, and you are hit', () => {
+  for (const [kind, like, what] of REAL) {
+    assert.equal(skySpec(kind).what, what);
+    assert.equal(skySpec(kind).bumps, skySpec(like).bumps, `${kind} hurts as a ${like} does`);
+    assert.equal(highUp(kind), true);
+    assert.ok(aimBodyOf(kind).height > 0);
+    const { a, b, add, wait } = meadow('slingshot');
+    const m = add(kind, 0, 6);
+    const mine = () => b.all('mfx', 'hurl').filter((h) => h.id === m.id);
+    assert.ok(wait(20000, () => mine().length > 0), `${kind}: something thrown`);
+    assert.equal(mine()[0].what, what);
+    assert.ok(wait(3000, () => b.all('bump').some((u) => u.pid === a.pid && u.hurl === what)), `${kind}: hit`);
+  }
 });
 
 test('a camp’s flyer comes out with its monsters and is after whoever comes in, holds no flag down, and popped, comes back a while after, till the camp is free', () => {

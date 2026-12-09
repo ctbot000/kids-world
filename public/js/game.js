@@ -355,7 +355,7 @@ const HOOP_ORBIT = 0.26;
 const KING_CHARGE_MS = CHARGE_SECS * 1000;
 const KING_HOLD_MS = 400;
 // The flyers up out of reach, by name (shared/monsters.js SKY_KINDS).
-const SKY_NAMES = { skybat: ['🦇', 'Sky Bat'], balloon: ['🎈', 'Balloon Blob'], jelly: ['🪼', 'Sky Jelly'], saucer: ['🛸', 'Saucer Blob'] };
+const SKY_NAMES = { skybat: ['🦇', 'Sky Bat'], balloon: ['🎈', 'Balloon Blob'], jelly: ['🪼', 'Sky Jelly'], saucer: ['🛸', 'Saucer Blob'], raven: ['🐦‍⬛', 'Raven'], falcon: ['🦅', 'Falcon'], wisp: ['✨', 'Will-o’-the-Wisp'] };
 // What each tougher monster is, told the first time one comes out near you.
 const TOUGH_TOLD = {
   big: { icon: '💪', text: 'A Big Bruiser! It bumps twice as much HP off you and takes six bops. Jumping on it takes three.' },
@@ -365,6 +365,9 @@ const TOUGH_TOLD = {
   balloon: { icon: '🎈', text: 'A Balloon Blob! It floats up high on three balloons, throwing water balloons — step out of the red ring! Shoot its balloons with a 🎯 Pebble Slingshot or a 🌠 Star Cannon: with the last one popped, down it comes, and then you can bop it or jump on it.' },
   jelly: { icon: '🪼', text: 'A Sky Jelly! It floats over you and sinks down to zap the ground under it — when it crackles, step away! Shoot it with a weapon you aim yourself, from a little way off, as it comes down.' },
   saucer: { icon: '🛸', text: 'A Saucer Blob! It zips about quicker than you can run, and beams the ground under it. Shoot it with a weapon you aim yourself the moment it stops still — before it zips off again!' },
+  raven: { icon: '🐦‍⬛', text: 'A Raven! It circles too high to bop, and drops pine cones on you — step out of the red ring! Shoot it down with a weapon you aim yourself, the 🎯 Pebble Slingshot or the 🌠 Star Cannon, a little ahead of it as it circles.' },
+  falcon: { icon: '🦅', text: 'A Falcon! It darts about quicker than you can run, then hangs still in the wind — and now and then it dives on the ground right under it. Shoot it with a weapon you aim yourself while it hangs still, and step out of the red ring!' },
+  wisp: { icon: '✨', text: 'A Will-o’-the-Wisp! This ghostly light floats over you and sinks down to set the ground under it alight with ghost fire — when it glows bright, step away! Shoot it with a weapon you aim yourself as it comes down.' },
   spider: { icon: '🕷️', text: 'A giant spider! It scuttles quicker than you walk, so run! You can jump on it — twice — or bop it four times.' },
   knight: { icon: '🛡️', text: 'A Grumble Knight! Its helmet and shield make it tough: eight bops, or four jumps on its helmet. Cross, it is nearly as quick as you run!' },
   golem: { icon: '🗿', text: 'A Stone Golem! Slow but very strong: a bump takes three times as much HP. Twelve bops — or six jumps — to see it off.' },
@@ -424,7 +427,7 @@ const TOUGH_TOLD = {
 };
 // What each thing a boss throws looks like coming down (see bossFx), and
 // the sound of it.
-const THROWN_SOUND = { waterballoon: 'splash', zap: 'zap', beam: 'ray', coconut: 'whack', pod: 'blow', snowball: 'splat', gumdrop: 'boing', mud: 'splash', lava: 'boom', bomb: 'boom', boulder: 'boom', bone: 'whack', venom: 'splat', bolt: 'zap', star: 'blink', root: 'creak', sandball: 'splat', crystal: 'ding', pumpkin: 'whack', gear: 'clack', berry: 'splat', acorn: 'whack', honey: 'splat', banana: 'boing', ink: 'splat', ricecake: 'boing', smudge: 'splat', nut: 'whack', rock: 'boom', stick: 'creak', pinecone: 'whack', fog: 'blow', coin: 'tink' };
+const THROWN_SOUND = { waterballoon: 'splash', zap: 'zap', beam: 'ray', stoop: 'whack', wispfire: 'zap', coconut: 'whack', pod: 'blow', snowball: 'splat', gumdrop: 'boing', mud: 'splash', lava: 'boom', bomb: 'boom', boulder: 'boom', bone: 'whack', venom: 'splat', bolt: 'zap', star: 'blink', root: 'creak', sandball: 'splat', crystal: 'ding', pumpkin: 'whack', gear: 'clack', berry: 'splat', acorn: 'whack', honey: 'splat', banana: 'boing', ink: 'splat', ricecake: 'boing', smudge: 'splat', nut: 'whack', rock: 'boom', stick: 'creak', pinecone: 'whack', fog: 'blow', coin: 'tink' };
 // What a Swamp Hydra breathes (and anything else that is no fire).
 const VENOM_COLORS = ['#d6ff5a', '#a6e04a', '#7fb83a', '#c9f06a', '#5d8f2e'];
 // Big Sprocket's steam.
@@ -4048,8 +4051,10 @@ export class Game extends EventTarget {
       this.renderer.hurl(msg.from, to, ms, r, what, ([x, y, z]) => {
         if (this.near(x, y, z, 40)) this.sound.play(THROWN_SOUND[what], { near: 0.8 });
       }, msg.sky === true);
-      // (A Sky Jelly's zap and a Saucer Blob's beam charge up till they strike.)
-      if (what === 'zap' || what === 'beam') this.sound.play('raycharge', { lands: ms / 1000 });
+      // (A Sky Jelly's zap, a Saucer Blob's beam and a wisp's fire charge up
+      // till they strike; a falcon screeches as it goes to dive.)
+      if (what === 'zap' || what === 'beam' || what === 'wispfire') this.sound.play('raycharge', { lands: ms / 1000 });
+      else if (what === 'stoop') this.sound.play('caw');
       else if (!msg.sky) this.sound.play('swish');
       return;
     }
