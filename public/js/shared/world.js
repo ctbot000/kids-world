@@ -99,15 +99,16 @@ export function normalizeMeta(meta) {
   const int = (v, lo, hi, fallback) => (Number.isInteger(v) && v >= lo && v <= hi ? v : fallback);
   const theme = ['sunny', 'snowy', 'candy', 'desert', 'volcano', 'park', 'race', 'zoo', 'escape', 'flat', 'grow', 'dunes', 'crystal', 'hollow', 'works', 'spires', 'tulip', 'maple', 'honey', 'jungle', 'lagoon', 'moor', 'vale', 'wildcoast', 'wildwood', 'wildfalls', 'wildpeak', 'wildfen', 'toonbay', 'toonwood', 'tooncanyon', 'toonpeak', 'toonstorm', 'nodpillow', 'nodgarden', 'nodmusic', 'nodclock', 'nodmare', 'nodsoulstar', 'nodsoulrainbow', 'nodsoulwild', 'nodsoulbells', 'nodsoultoon', 'nodsoulnod', 'nodsoulbook', 'nodsoulkingdom', 'bookmeadow', 'bookharbor', 'bookturret', 'bookstarry', 'bookinkwell', 'lostverdant', 'lostlagoon', 'lostcanyon', 'lostpeaks', 'lostcitadel'].includes(meta?.theme) ? meta.theme : 'sunny';
   const grow = theme === 'grow';
-  // A Grow Island's world is whole steps a side, and may be wider.
+  // A Grow Island's world is whole steps a side. Any island may grow as
+  // big as one (the AI friend's does, server/widen.js), no bigger.
   const side = (v) => {
-    const n = int(v, 16, grow ? GROW_MAX_SIDE : 512, grow ? 5 * GROW_STEP : 128);
+    const n = int(v, 16, GROW_MAX_SIDE, grow ? 5 * GROW_STEP : 128);
     return grow ? Math.max(GROW_STEP, n - (n % GROW_STEP)) : n;
   };
   let W = side(meta?.W);
   const H = int(meta?.H, 16, 128, 64);
   let D = side(meta?.D);
-  if (grow && W * D > GROW_MAX_AREA) W = D = 5 * GROW_STEP;
+  if (W * D > GROW_MAX_AREA) W = D = grow ? 5 * GROW_STEP : 128;
   const sea = int(meta?.sea, 1, H - 2, Math.min(20, H - 2));
   const spawn = meta?.spawn;
   const finite = (v, lo, hi, fallback) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);

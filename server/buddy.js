@@ -85,6 +85,7 @@ import { compileDesign, DESIGN_GUIDE, DESIGN_SCHEMA } from './design.js';
 import { Memory, REFLECT_SCHEMA, reflectMessages, whenSaid } from './memory.js';
 import { Works } from './works.js';
 import { boxOf } from './build-photos.js';
+import { widened } from './widen.js';
 import { LocalLink, PeerLink } from './dialer.js';
 import { PeerHost } from './host.js';
 import { friendId } from './keeper.js';
@@ -191,6 +192,9 @@ const JOURNAL_KEEP = 30;
 const REST_ALONE_MS = [6 * 60000, 12 * 60000];
 const REST_WITH_FRIENDS_MS = [90000, 180000];
 const FULL_REST_MS = 30 * 60000;
+// The least a build of each size reaches from its middle (design.js sizes:
+// about 8, 15 and 25 blocks across), to look for room before designing.
+const LEAST_REACH = { small: 3, medium: 5, big: 8 };
 const BUILD_QUIET_MS = 45000;
 // How long after building something it takes the same thing asked for again
 // as a change to it, not a second one.
@@ -770,6 +774,26 @@ export class Buddy extends EventEmitter {
 
   // ------------------------------------------------ its own island
 
+  // Its own island made bigger (widen.js), for a build with no room left:
+  // whether it grew.
+  growHome() {
+    const room = this.home && this.rooms?.get(this.home.island.code)?.room;
+    const grown = room && widened(room.world);
+    if (!grown) return false;
+    const { W, D } = room.world;
+    room.resizeWorld(grown.world, grown.dx, grown.dz);
+    // The fish of the sea that is meadow now, gone.
+    for (const c of [...room.critters.list]) {
+      const id = room.world.get(Math.floor(c.x), Math.floor(c.y), Math.floor(c.z));
+      if (id === B.AIR || B.isWater(id)) continue;
+      room.critters.remove(c.id);
+      room.broadcast({ t: 'cdel', id: c.id, by: 0 });
+    }
+    room.changed?.();
+    this.log(`AI friend: its island grew from ${W}×${D} to ${room.world.W}×${room.world.D} blocks, for room to build.`);
+    return true;
+  }
+
   // Its own island, as it was saved, or a new one: on this server's list of
   // islands, with it on it. An island still open here from before is the same one.
   async openHome() {
@@ -1273,6 +1297,10 @@ export class Visit extends EventEmitter {
   }
 
   welcome(msg) {
+    if (this.welcomed && msg.shift) {
+      this.moved(msg);
+      return;
+    }
     this.welcomed = true;
     this.me = msg.you;
     this.host = msg.host;
@@ -1330,6 +1358,27 @@ export class Visit extends EventEmitter {
   }
 
   // fn a moment from now (as long as its pauses are), unless it has gone.
+  // Welcomed again to the island grown (room.js resizeWorld): its new world,
+  // and everything it knows of where things are moved with it.
+  moved(msg) {
+    const [dx, dz] = msg.shift;
+    this.world = World.decode(msg.meta, msg.blocks);
+    unpackMicro(this.world, msg.micro);
+    this.players = new Map((msg.players ?? []).map((p) => [p.id, { ...p }]));
+    this.critters.clear();
+    const names = new Map((msg.critters ?? []).map((c) => [c.id, c]));
+    for (const row of msg.pack ?? []) this.critters.set(row[0], { id: row[0], type: CRITTER_TYPES[row[1]], name: names.get(row[0])?.name ?? '', x: row[2] / 100, y: row[3] / 100, z: row[4] / 100 });
+    const s = this.players.get(this.me)?.s;
+    if (s) Object.assign(this.body, { x: s[0], y: s[1], z: s[2], vx: 0, vy: 0, vz: 0 });
+    else Object.assign(this.body, { x: this.body.x + dx, z: this.body.z + dz });
+    for (const b of this.built) [b.x, b.z] = [b.x + dx, b.z + dz];
+    this.buddy.works.shift(this.island.code, dx, dz);
+    if (this.home) {
+      for (const b of this.buddy.builds) if (Number.isFinite(b.x)) [b.x, b.z] = [b.x + dx, b.z + dz];
+      this.buddy.saveHome();
+    }
+  }
+
   later(ms, fn) {
     const timer = setTimeout(() => this.safely(() => !this.ended && fn()), ms * this.buddy.pauses);
     timer.unref?.();
@@ -1774,6 +1823,15 @@ export class Visit extends EventEmitter {
       this.readyMade(want);
       return;
     }
+    // On a friend's island with no open ground even for the smallest of its
+    // size, sorry at once, rather than its model designing it for nothing.
+    // (Its own island grows: see startBuild.)
+    if (!this.home && !this.siteFor(LEAST_REACH[want.size] ?? LEAST_REACH.medium, want.for)) {
+      const title = titleOf(want.what);
+      this.buddy.log(`AI friend: no room for ${title} on "${this.island.name}", so it was not designed.`);
+      this.event(`There is no open ground here big enough for ${title}. Say so, sorry, and suggest building something smaller, or somewhere with more room.`, want.for || this.friend);
+      return;
+    }
     const designing = { ...want };
     this.designing = designing;
     const owner = this.ownerName();
@@ -1878,6 +1936,13 @@ export class Visit extends EventEmitter {
       title = buildTitle({ key, color, big });
       icon = p.icon;
       name ||= '';
+    }
+    // No room on its own island: the island grows, and the build goes up
+    // in the new room, its design kept (widen.js).
+    if (!site && this.home && !want.grown && this.buddy.growHome()) {
+      this.restUntil = now + 2000;
+      this.later(100, () => this.startBuild({ ...want, grown: true }));
+      return;
     }
     if (!site) {
       if (this.home && !friend) {

@@ -83,6 +83,14 @@ export class Works {
     this.changed();
   }
 
+  // Everything on an island moved dx east and dz south (its world grew).
+  shift(code, dx, dz) {
+    const list = this.on(code);
+    if (!list.length) return;
+    for (const w of list) w.site = { ...w.site, x: w.site.x + dx, z: w.site.z + dz };
+    this.changed();
+  }
+
   changed() {
     if (!this.file || this.timer) return;
     this.timer = setTimeout(() => this.save(), SAVE_MS);

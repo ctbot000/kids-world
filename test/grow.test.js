@@ -197,7 +197,9 @@ test('an island read back keeps its kind (a desert island stayed sunny)', () => 
   assert.equal(normalizeMeta({ theme: 'desert' }).theme, 'desert');
   assert.equal(normalizeMeta({ theme: 'grow', W: MAX_SIDE, D: 40 }).W, MAX_SIDE, 'a Grow Island may be wider than any other');
   assert.equal(normalizeMeta({ theme: 'grow', W: MAX_SIDE, D: 40 }).D, 32, 'whole steps a side');
-  assert.equal(normalizeMeta({ theme: 'sunny', W: MAX_SIDE }).W, 128);
+  assert.equal(normalizeMeta({ theme: 'sunny', W: MAX_SIDE }).W, MAX_SIDE, 'any island may grow as wide (the AI friend’s does)');
+  assert.equal(normalizeMeta({ theme: 'sunny', W: MAX_SIDE, D: MAX_SIDE }).W, 128, 'but no bigger in all');
+  assert.equal(normalizeMeta({ theme: 'sunny', W: MAX_SIDE + 16 }).W, 128);
 });
 
 test('everyone sees what has been spent on the island all told, and it is kept with it', () => {

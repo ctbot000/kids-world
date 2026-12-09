@@ -25,6 +25,7 @@ import { ALONE_MS, Buddy, BYE_MS, DEFAULT_NAME, isGoodbye, languageOf, madeOfMic
 import { PUBLIC_ISLAND_NAME, PublicAdventure } from '../server/adventure.js';
 import { blockOf, compileDesign, microColorOf } from '../server/design.js';
 import { MICRO_N, microAt } from '../public/js/shared/micro.js';
+import { World } from '../public/js/shared/world.js';
 import { FACING } from '../public/js/shared/stamps.js';
 import { adminHandler } from '../server/admin.js';
 import { dayOf, FriendControl, TokenUsage, USAGE_FILE } from '../server/friend.js';
@@ -1074,6 +1075,53 @@ test('it draws the details of a build in micro bricks, changes only the bricks t
   assert.equal(pickedBy(minji, pip.id).length, 23);
   assert.deepEqual(buddy.works.on(island.code), []);
   assert.equal(photos.jobs.length, 2, 'none of it taken down');
+});
+
+test('with no room left on its own island, the island grows, and what it designed goes up there, designed once', async () => {
+  const dir = await tempDir();
+  const designs = [];
+  const llm = toolModel({
+    act: (prompt, tools) => {
+      if (tools.includes('blueprint')) return designs.push(prompt), [{ name: 'blueprint', args: robot('black') }];
+      if (prompt.includes('Minji just said: "build a robot"')) return [{ name: 'build', args: { what: 'a robot head' } }];
+      if (prompt.includes('You just finished building')) return [{ name: 'say', args: { text: 'Done!' } }];
+      return [];
+    },
+  });
+  const rooms = new Map();
+  const lines = [];
+  const buddy = friend({ llm, rooms, home: true, homeFile: join(dir, 'ai-friend-island.json'), worksFile: join(dir, 'works.json'), blockMs: 2, firstBuildMs: 3600000, log: (t) => lines.push(t) });
+  await buddy.start();
+  const [{ room }] = rooms.values();
+  const timer = setInterval(() => room.tick(), 100);
+  after(() => clearInterval(timer));
+  const pip = await eventually(() => buddyIn(room));
+  // Every bit of its land bumpy, too bumpy to build on.
+  const w = room.world;
+  const { W, D } = w;
+  for (let x = 0; x < W; x++) {
+    for (let z = 0; z < D; z++) {
+      if ((x + z) % 2 === 0 || w.get(x, w.sea, z) === B.WATER) continue;
+      let g = w.H - 1;
+      while (g > 0 && w.get(x, g, z) === B.AIR) g--;
+      for (let y = 1; y <= 4; y++) w.set(x, g + y, z, B.STONE);
+    }
+  }
+  // (Its own copy of the island too, as if it had seen it happen.)
+  buddy.home.world = World.decode(w.meta(), w.encode());
+  const minji = child(room);
+  minji.say({ t: 'say', text: 'build a robot' });
+  await eventually(() => said(minji, pip.id, 'Done!'), 30000);
+  assert.equal(designs.length, 1, 'designed once');
+  assert.ok(lines.some((l) => new RegExp(`its island grew from ${W}×${D} to ${W + 64}×${D + 64} blocks`).test(l)), lines.join('\n'));
+  assert.equal(room.world.W, W + 64);
+  // Built on the new meadow, where its works say, and Minji moved with the island.
+  const [work] = buddy.works.on(room.code);
+  const gray = blockOf('gray brick');
+  const cells = buddy.home.cellsOf(work).filter((c) => !c.micro);
+  assert.ok(cells.length > 10);
+  for (const c of cells) assert.equal(room.world.get(c.x, c.y, c.z), gray);
+  assert.ok(minji.of('welcome').at(-1).shift?.[0] === 32, 'everyone welcomed to the grown island');
 });
 
 test('a build is all micro bricks only when its friend asks for that; its talk carrying it over to the next one is left out, and a design all of them, unasked, goes back once', async () => {
