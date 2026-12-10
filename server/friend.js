@@ -44,6 +44,8 @@ export function defaultSettings(env = process.env) {
     wander: env.KIDS_WORLD_AI_WANDER !== 'off',
     maxVisits: 2,
     home: env.KIDS_WORLD_AI_HOME !== 'off',
+    // Whether it builds ideas of its own on its own island (asked, it builds there anyway).
+    homeBuilds: env.KIDS_WORLD_AI_HOME_BUILDS !== 'off',
   };
 }
 
@@ -51,7 +53,7 @@ export function defaultSettings(env = process.env) {
 export function changeSettings(settings, change) {
   const next = { ...settings };
   if (!change || typeof change !== 'object') throw new KeepError('bad-settings', 'Those settings are not readable.');
-  for (const key of ['on', 'wander', 'home']) {
+  for (const key of ['on', 'wander', 'home', 'homeBuilds']) {
     if (key in change) {
       if (typeof change[key] !== 'boolean') throw new KeepError('bad-settings', `${key} is on or off.`);
       next[key] = change[key];
@@ -259,6 +261,7 @@ export class FriendControl {
       b.rename(next.name);
       b.wander = next.wander;
       b.maxVisits = next.maxVisits;
+      b.homeBuilds = next.homeBuilds;
       if (next.home !== before.home) await b.setHome(next.home);
       if (next.model !== before.model) await b.check();
     }

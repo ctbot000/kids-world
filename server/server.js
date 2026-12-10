@@ -355,6 +355,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         wander: settings.wander,
         maxVisits: settings.maxVisits,
         home: settings.home,
+        homeBuilds: settings.homeBuilds,
         homeFile,
         peopleFile,
         memoryFile,

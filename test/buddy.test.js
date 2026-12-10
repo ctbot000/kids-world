@@ -28,7 +28,7 @@ import { MICRO_N, microAt } from '../public/js/shared/micro.js';
 import { World } from '../public/js/shared/world.js';
 import { FACING } from '../public/js/shared/stamps.js';
 import { adminHandler } from '../server/admin.js';
-import { dayOf, FriendControl, TokenUsage, USAGE_FILE } from '../server/friend.js';
+import { changeSettings, dayOf, defaultSettings, FriendControl, TokenUsage, USAGE_FILE } from '../server/friend.js';
 import { createIdentity, Keeper, KeeperStore } from '../server/keeper.js';
 import { createGameServer } from '../server/server.js';
 import { Ollama } from '../server/llm.js';
@@ -582,7 +582,7 @@ test('the admin page saves its settings and applies them, shows where it is and 
   const put = (body, headers = { 'X-Kids-World-Admin': '1' }) => fetch(base, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
   let state = await (await fetch(base)).json();
-  assert.deepEqual(state.settings, { on: true, name: DEFAULT_NAME, model: 'glm-5.4', wander: true, maxVisits: 2, home: true });
+  assert.deepEqual(state.settings, { on: true, name: DEFAULT_NAME, model: 'glm-5.4', wander: true, maxVisits: 2, home: true, homeBuilds: true });
   assert.equal(state.saved, false, 'from the environment until saved');
   assert.equal(state.ready, true);
   assert.deepEqual(state.models, ['gemma3:4b', 'llama3.2:3b']);
@@ -616,7 +616,7 @@ test('the admin page saves its settings and applies them, shows where it is and 
   assert.equal((await put({ maxVisits: 9 })).status, 400);
   assert.equal((await put({ name: '   ' })).status, 400);
   state = await (await put({ name: 'Bolt 🤖', model: 'llama3.2:3b', wander: false, maxVisits: 3 })).json();
-  assert.deepEqual(state.settings, { on: true, name: 'Bolt 🤖', model: 'llama3.2:3b', wander: false, maxVisits: 3, home: true });
+  assert.deepEqual(state.settings, { on: true, name: 'Bolt 🤖', model: 'llama3.2:3b', wander: false, maxVisits: 3, home: true, homeBuilds: true });
   assert.equal(llm.model, 'llama3.2:3b');
   assert.equal(control.buddy.name, 'Bolt 🤖');
   assert.equal(control.buddy.wander, false);
@@ -688,6 +688,28 @@ test('the admin page saves its settings and applies them, shows where it is and 
   await again.change({ on: true });
   assert.equal(again.buddy.name, 'Bolt 🤖');
   again.stop();
+});
+
+test('told not to build by itself on its own island, it only looks round there, until told it may again', async () => {
+  const dir = await tempDir();
+  const llm = model((prompt) => (prompt.includes('Things you can build') ? { thing: 'rocket', color: 'teal', size: 'small', name: 'Star Zoomer', say: 'A rocket!' } : { say: '', action: 'none', stamp: 'none' }));
+  const rooms = new Map();
+  const buddy = friend({ llm, rooms, home: true, homeBuilds: false, homeFile: join(dir, 'ai-friend-island.json'), blockMs: 2, firstBuildMs: 0 });
+  await buddy.start();
+  const [{ room }] = rooms.values();
+  await eventually(() => buddyIn(room));
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.equal(llm.asked.filter((p) => p.includes('Things you can build')).length, 0, 'no idea asked for');
+  assert.equal(buddy.home.summary().doing, 'Looking around its island (building only when asked)');
+  buddy.homeBuilds = true;
+  await eventually(() => buddy.home.summary().doing.startsWith('Building a teal rocket'));
+});
+
+test('its settings say whether it builds by itself on its own island: on unless the environment or the admin page says not', () => {
+  assert.equal(defaultSettings({}).homeBuilds, true);
+  assert.equal(defaultSettings({ KIDS_WORLD_AI_HOME_BUILDS: 'off' }).homeBuilds, false);
+  assert.equal(changeSettings(defaultSettings({}), { homeBuilds: false }).homeBuilds, false);
+  assert.throws(() => changeSettings(defaultSettings({}), { homeBuilds: 'no' }), /homeBuilds is on or off/);
 });
 
 test('it keeps an island of its own, builds there what the model picks block by block, and has it again after a restart', async () => {

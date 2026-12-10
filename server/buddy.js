@@ -517,7 +517,7 @@ export class Buddy extends EventEmitter {
   // the moment before it goes), as a part of the real ones; tests shorten
   // them. blockMs: the time between blocks it puts down, for tests (the
   // real time depends on how big the build is).
-  constructor({ llm, keeper = null, rooms = null, rtc = null, server = null, iceServers, name = DEFAULT_NAME, look = DEFAULT_LOOK, maxVisits = 2, wander = true, home = false, homeFile = null, peopleFile = null, memoryFile = null, worksFile = null, photos = null, logins = () => keeper?.store?.logins() ?? [], random = Math.random, now = () => Date.now(), log = (...args) => console.log(...args), tickMs = TICK_MS, blockMs = 0, firstBuildMs = FIRST_BUILD_MS, pauses = 1 }) {
+  constructor({ llm, keeper = null, rooms = null, rtc = null, server = null, iceServers, name = DEFAULT_NAME, look = DEFAULT_LOOK, maxVisits = 2, wander = true, home = false, homeBuilds = true, homeFile = null, peopleFile = null, memoryFile = null, worksFile = null, photos = null, logins = () => keeper?.store?.logins() ?? [], random = Math.random, now = () => Date.now(), log = (...args) => console.log(...args), tickMs = TICK_MS, blockMs = 0, firstBuildMs = FIRST_BUILD_MS, pauses = 1 }) {
     super();
     this.llm = llm;
     this.keeper = keeper;
@@ -561,6 +561,8 @@ export class Buddy extends EventEmitter {
     this.timers = [];
     // Its own island: the visit there, its player's token, what it built.
     this.homeOn = Boolean(home && rooms);
+    // Whether it builds ideas of its own on its island (asked, it builds there anyway).
+    this.homeBuilds = homeBuilds;
     this.homeFile = homeFile;
     this.home = null;
     this.homeToken = '';
@@ -1659,12 +1661,14 @@ export class Visit extends EventEmitter {
   // Every tick on its own island: once it has rested, it thinks what to build next.
   work(now) {
     if (this.project || this.designing || this.planning || now < this.restUntil || !this.building(now)) return;
+    if (!this.buddy.homeBuilds && !this.buildAsked) return;
     this.planBuild();
   }
 
   // What it does on its island with nothing to build and nobody to be with.
   homeIdle(now) {
     if (this.planning || this.designing) return 'Thinking about what to build next';
+    if (!this.buddy.homeBuilds) return 'Looking around its island (building only when asked)';
     if (this.full) return 'Resting: there is no room left on its island for anything new';
     const min = Math.ceil((this.restUntil - now) / 60000);
     return min > 0 ? `Resting on its island; it builds again in about ${min} min` : 'Looking around its island';

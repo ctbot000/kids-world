@@ -641,6 +641,7 @@ function settingsForm() {
   const wander = h('input', { type: 'checkbox' });
   const visits = h('select', { 'aria-label': 'Islands at once' });
   const home = h('input', { type: 'checkbox' });
+  const homeBuilds = h('input', { type: 'checkbox' });
   const save = h('button', { type: 'submit', disabled: true }, 'Save');
   const note = h('span', { class: 'muted', 'aria-live': 'polite' });
   const form = h(
@@ -652,6 +653,7 @@ function settingsForm() {
     h('label', { title: 'Now and then it visits an open island with somebody on it, the loneliest first. Off: it only comes when invited.' }, wander, 'Visits by itself'),
     h('label', {}, 'On up to', visits, 'islands at once'),
     h('label', { title: 'An island of its own on this server, on the list of open islands, where it builds big things and anyone can visit.' }, home, 'Has its own island'),
+    h('label', { title: 'Every so often it thinks of something and builds it on its own island, which takes its model’s tokens. Off: it builds there only when a friend asks.' }, homeBuilds, 'Builds on its island by itself'),
     save,
     note,
   );
@@ -661,6 +663,7 @@ function settingsForm() {
     save.disabled = false;
     note.textContent = '';
   };
+  home.addEventListener('change', () => (homeBuilds.disabled = !home.checked));
   form.addEventListener('input', changed);
   form.addEventListener('change', changed);
   form.addEventListener('submit', async (e) => {
@@ -670,7 +673,7 @@ function settingsForm() {
     const res = await api('friend', {
       method: 'PUT',
       headers: { 'X-Kids-World-Admin': '1', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ on: on.checked, name: name.value, model: model.value, wander: wander.checked, maxVisits: Number(visits.value), home: home.checked }),
+      body: JSON.stringify({ on: on.checked, name: name.value, model: model.value, wander: wander.checked, maxVisits: Number(visits.value), home: home.checked, homeBuilds: homeBuilds.checked }),
     });
     if (!res.ok) {
       save.disabled = false;
@@ -688,6 +691,8 @@ function settingsForm() {
     name.value = s.name;
     wander.checked = s.wander;
     home.checked = s.home;
+    homeBuilds.checked = s.homeBuilds;
+    homeBuilds.disabled = !s.home;
     const provider = state.llms?.[0]?.name ?? 'Ollama';
     const models = state.models.includes(s.model) ? state.models : [s.model, ...state.models];
     model.replaceChildren(...models.map((m) => h('option', { value: m }, state.models.includes(m) ? m : `${m} (not in ${provider})`)));
