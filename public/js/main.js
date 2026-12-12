@@ -424,7 +424,11 @@ function tokenKey(kind, id) {
 // pass: from an invitation to it, which lets you in without its passcode.
 // watching: what the top bar says while the keeper's admin page watches the
 // island unseen (watchIsland), or looks round a copy of it (lookAtCopy).
-function startSession({ link, mode, islandId = null, key, loadingText, first = (game) => game.joinMessage(), visit = '', passcode = '', pass = '', watching = false }) {
+// via: the island you are coming over a bridge from, { code, name, theme } (you
+// come out at the gate back to it: shared/bridges.js), and bridge: that
+// crossing, { back, to }, to go back over it should this island not be
+// reached (bounceBack).
+function startSession({ link, mode, islandId = null, key, loadingText, first = (game) => game.joinMessage(), visit = '', passcode = '', pass = '', watching = false, via = null, bridge = null }) {
   endSession(false);
   const game = new Game({ link, renderer, sound, profile, quizBook, mode });
   game.watching = Boolean(watching);
@@ -434,25 +438,43 @@ function startSession({ link, mode, islandId = null, key, loadingText, first = (
   game.friendWho = friendWho;
   game.typedPasscode = passcode;
   game.invitePass = pass;
+  game.arriveVia = via?.code ?? '';
+  game.arriveFrom = via;
   renderer.removeAvatar(-1);
   renderer.removePet(-1);
   demo.avatar = null;
   demo.pet = null;
-  session = { link, game, mode, islandId, key, visit, started: false, dirty: false };
+  session = { link, game, mode, islandId, key, visit, bridge, started: false, dirty: false };
+  // Giving up on the way over a bridge goes back over it.
+  const cancel = () => (bridge && session?.link === link && !session.started ? bounceBack(bridge) : backToTitle());
   ui.hideTitle();
-  ui.loading(loadingText, () => backToTitle());
+  ui.loading(loadingText, cancel);
   link.addEventListener('status', (e) => {
     const { state, text } = e.detail;
     if (!session || session.link !== link) return;
     ui.setStatus(state, text);
     if (!session.started) {
-      if (state === 'failed') ui.loading(`😕 ${text}`, () => backToTitle());
-      else if (state !== 'online') ui.loading(text, () => backToTitle());
+      // Over a bridge to an island that is not open (or cannot be reached):
+      // back over it, at once.
+      if (bridge && (state === 'failed' || state === 'offline')) {
+        bounceBack(bridge, { text: `${bridge.to.name} is not open right now. When its owner is on it, cross the bridge again!` });
+        return;
+      }
+      if (state === 'failed') ui.loading(`😕 ${text}`, cancel);
+      else if (state !== 'online') ui.loading(text, cancel);
       return;
     }
     // A visitor whose friend's island went away: after a little while, ask what to do.
     clearTimeout(session.goneTimer);
     if (mode !== 'host' && (state === 'offline' || state === 'reconnecting' || state === 'failed')) {
+      // Its owner went over a bridge, and it went with them (peer to peer):
+      // follow them over? (Asked once: that window shut, it is as above.)
+      const crossed = game.hostCrossed;
+      if (crossed && !session.followAsked) {
+        session.followAsked = true;
+        ui.followDialog(crossed, () => followOver(crossed.to, { code: game.code, name: game.world.name, theme: game.world.theme }), () => backToTitle());
+        return;
+      }
       session.goneTimer = setTimeout(() => {
         if (session?.link === link && link.state !== 'online') ui.islandGone(() => backToTitle());
       }, state === 'failed' ? 0 : 12000);
@@ -478,6 +500,15 @@ function startSession({ link, mode, islandId = null, key, loadingText, first = (
       ui.attach(game, gameHandlers);
       sound.startMusic();
       if (mode !== 'host' && !watching) game.profile.count('visits');
+      // A friend's island, remembered to put a bridge to (ui.js bridgeDialog).
+      if (mode !== 'host' && !watching && !game.staysAsMade) storage.noteVisited({ code: game.code, name: game.world.name, theme: game.world.theme });
+      // Over a bridge: a chime as you come out of the gate's mist, and, with
+      // no gate back here, a word on putting one down.
+      if (via) {
+        sound.play('bridge');
+        if (!game.arrivedAt && game.mayBuild) setTimeout(() => ui.toast('🌉', `No bridge leads back to ${via.name} from here yet. Put down a 🌉 Bridge Gate to it!`), 900);
+      }
+      session.onStarted?.();
       if (!profile.data.seenHelp && !watching) {
         profile.update({ seenHelp: true });
         setTimeout(() => ui.toast('👋', 'Welcome! Walk with WASD or your thumb, and tap to build. ❓ shows how to play.'), 600);
@@ -495,6 +526,15 @@ function startSession({ link, mode, islandId = null, key, loadingText, first = (
   game.addEventListener('fatal', (e) => {
     if (session?.game !== game) return;
     const { code, text, wrong, wait } = e.detail;
+    // Over a bridge to an island that will not have you: back over it,
+    // told why — and with a passcode to type, it is asked for there, to
+    // cross again with it.
+    if (bridge && !session.started) {
+      const to = bridge.to;
+      if (code === 'passcode' && !wait) bounceBack(bridge, { then: () => ui.passcodeDialog({ wrong, name: to.name }, (typed) => crossAgain(to, typed)) });
+      else bounceBack(bridge, { text, icon: wait ? '⏳' : '🙈' });
+      return;
+    }
     backToTitle();
     // An island with a passcode: type it, and off you go again.
     if (code === 'passcode' && visit && !wait) {
@@ -600,45 +640,151 @@ function makeIsland({ theme, size, name, online, settings = null, defense = fals
   if (online && signalError) ui.toast('🙈', signalError, 'warn');
 }
 
-function openIsland(id, save = null) {
+// via: over a bridge from the island with that code (you come out at the
+// gate back to it).
+function openIsland(id, save = null, { via = null, loadingText = 'Opening your island…' } = {}) {
   const snapshot = save ?? storage.loadIsland(id);
   if (!snapshot) {
     ui.toast('😕', 'That island could not be found.', 'warn');
-    return;
+    return null;
   }
   let link;
   try {
     link = new HostLink({ island: { save: snapshot }, online: !signalError, peerOptions });
   } catch (error) {
     ui.toast('😕', `That island could not be opened: ${error.message}`, 'warn');
-    return;
+    return null;
   }
-  startSession({ link, mode: 'host', islandId: id, key: tokenKey('island', id), loadingText: 'Opening your island…' });
+  return startSession({ link, mode: 'host', islandId: id, key: tokenKey('island', id), loadingText, via });
 }
 
 // passcode: the one you typed for an island that has one. pass: from an
-// invitation, which lets you in without it.
-function visitIsland(raw, passcode = '', pass = '', { isleNew = false, episode = 1 } = {}) {
+// invitation, which lets you in without it. via and bridge: over a bridge
+// (startSession).
+function visitIsland(raw, passcode = '', pass = '', { isleNew = false, episode = 1, via = null, bridge = null, loadingText: text = '' } = {}) {
   const code = normalizeCode(raw);
   if (!isValidCode(code)) {
     ui.toast('🙈', 'An island code has 6 numbers.', 'warn');
-    return;
+    return null;
   }
   // (Asking one of the isle's games for a new one: game.js 'isle-run'.)
   // (And any island of the isle is told the tickets you hold: room.js join.)
   const extra = { ...isleTickets(), ...(isleNew ? { isle: 'new', ...(episode > 1 ? { episode } : {}) } : {}) };
-  const loadingText = isleNew ? '🌟 Starting a new game of Adventure Isle…' : 'Flying to your friend’s island…';
+  const loadingText = text || (isleNew ? '🌟 Starting a new game of Adventure Isle…' : 'Flying to your friend’s island…');
   if (serverMode) {
     const link = new WsLink({ url: wsUrl() });
-    startSession({ link, mode: 'server', key: tokenKey('server', code), loadingText, first: (game) => ({ ...game.joinMessage(), code, ...extra }), visit: code, passcode, pass });
-    return;
+    return startSession({ link, mode: 'server', key: tokenKey('server', code), loadingText, first: (game) => ({ ...game.joinMessage(), code, ...extra }), visit: code, passcode, pass, via, bridge });
   }
   if (signalError) {
     ui.toast('🙈', signalError, 'warn');
-    return;
+    return null;
   }
   const link = new GuestLink({ code, peerOptions });
-  startSession({ link, mode: 'guest', key: tokenKey('visit', code), loadingText, first: (game) => ({ ...game.joinMessage(), ...extra }), visit: code, passcode, pass });
+  return startSession({ link, mode: 'guest', key: tokenKey('visit', code), loadingText, first: (game) => ({ ...game.joinMessage(), ...extra }), visit: code, passcode, pass, via, bridge });
+}
+
+// ------------------------------------------------ bridges
+
+// The list of open islands, when there is one to ask and it answers soon;
+// null when there is none, or it is slow.
+async function openIslandsSoon(ms = 2500) {
+  if (!titleHandlers.listAvailable()) return null;
+  let timer = 0;
+  try {
+    return await Promise.race([openIslands(), new Promise((done) => (timer = setTimeout(() => done(null), hurried(ms))))]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// 🌉 Over the bridge at the gate `t` to the island `to` ({ code, name,
+// theme }: shared/bridges.js). One of your own islands opens (you keep it,
+// as from My islands); anyone else's is visited, as Visit a friend does.
+// Either way you come out at its gate back here, if it has one. With a
+// keeper's list of open islands to ask, an island not open is not crossed to
+// at all (you stay); one that cannot be reached all the same sends you back
+// over the bridge (bounceBack). passcode: typed for an island that has one.
+async function crossBridge(t, to, passcode = '') {
+  const s = session;
+  if (!s?.started || s.crossing || s.duel || !isValidCode(to?.code)) return;
+  const game = s.game;
+  const from = { code: game.code, name: game.world.name, theme: game.world.theme, islandId: s.mode === 'host' ? s.islandId : null };
+  if (to.code === from.code) return;
+  const own = storage.listIslands().find((i) => i.code === to.code);
+  if (!own) {
+    s.crossing = true;
+    const open = await openIslandsSoon();
+    s.crossing = false;
+    if (session !== s) return;
+    const it = open?.find((i) => i.code === to.code);
+    // (The dedicated server lists only islands someone is on, but keeps
+    // the others a while: one not on its list may be there all the same,
+    // and if not, it says so, and you come back over the bridge.)
+    if (open && !it && !serverMode) {
+      ui.toast('😴', `${to.name} is not open right now. When its owner is on it, cross the bridge again!`, 'warn');
+      return;
+    }
+    if (it && it.players >= it.max) {
+      ui.toast('🙈', `${to.name} is full right now. Try again soon!`, 'warn');
+      return;
+    }
+    if (it?.passcode && !passcode && !visitedBefore(to.code)) {
+      ui.passcodeDialog({ name: to.name }, (typed) => crossBridge(t, to, typed));
+      return;
+    }
+  }
+  s.crossing = true;
+  game.crossing(t);
+  const go = () => {
+    if (session !== s) return;
+    endSession(true);
+    const bridge = { back: from, to };
+    const loadingText = `🌉 Over the bridge to ${to.name}…`;
+    const via = { code: from.code, name: from.name, theme: from.theme };
+    if (own) openIsland(own.id, null, { via, loadingText });
+    else visitIsland(to.code, passcode, '', { via, bridge, loadingText });
+  };
+  // Your own island, peer to peer, closes as you go: a moment first, for
+  // your friends on it to hear where you went (they can follow you over).
+  if (s.mode === 'host' && s.link.guestCount > 0) {
+    ui.loading(`🌉 Over the bridge to ${to.name}…`);
+    setTimeout(go, 700);
+  } else go();
+}
+
+// The island a bridge was crossed to could not be reached: back over it to
+// the island you came from (bridge.back: yours to open again, or a
+// friend's to visit), at the gate you left by. text: why, told there.
+// then(): once back.
+function bounceBack({ back, to }, { text = '', icon = '😴', then = null } = {}) {
+  endSession(false);
+  const via = { code: to.code, name: to.name, theme: to.theme };
+  const loadingText = '🌉 Back over the bridge…';
+  const s = back.islandId ? openIsland(back.islandId, null, { via, loadingText }) : visitIsland(back.code, '', '', { via, loadingText });
+  if (!s) {
+    backToTitle();
+    if (text) ui.toast(icon, text, 'warn');
+    return;
+  }
+  s.onStarted = () => {
+    if (text) ui.toast(icon, text, 'warn');
+    then?.();
+  };
+}
+
+// Over the bridge to `to` again, with a passcode now: from its gate here.
+function crossAgain(to, passcode) {
+  const gate = session?.game.bridges.find((b) => b.to.code === to.code);
+  if (gate) crossBridge(gate, gate.to, passcode);
+}
+
+// After the island's owner, over the bridge they went over to `to`, from
+// the island `via` ({ code, name }), which went with them.
+function followOver(to, via) {
+  endSession(false);
+  visitIsland(to.code, '', '', { via, loadingText: `🌉 Over the bridge to ${to.name}…` });
 }
 
 // The keeper's admin page watching an island unseen (shared/watch.js): its
@@ -1014,6 +1160,8 @@ const titleHandlers = {
   ctb: () => watchCtb(keeperStarted),
   visitedBefore,
   islands: () => storage.listIslands(),
+  // Friends' islands you have been on, the latest first, to put a bridge to.
+  visitedIslands: () => storage.visitedIslands(),
   open: (id) => openIsland(id),
   forget: (id) => {
     storage.forgetIsland(id);
@@ -1037,6 +1185,8 @@ const titleHandlers = {
 };
 
 const gameHandlers = {
+  // 🌉 Over a bridge (crossBridge), from its gate's window (ui.js bridgeDialog).
+  crossBridge: (t, to) => crossBridge(t, to),
   canInvite: () => session && (session.mode !== 'host' || session.link.online),
   inviteLink,
   invitePlayer,

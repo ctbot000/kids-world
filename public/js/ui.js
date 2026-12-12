@@ -22,7 +22,7 @@ import { mallowState } from './shared/mallow.js';
 import { ropeDue } from './shared/jump-rope.js';
 import { TAMES_TO_INVITE } from './shared/dragon.js';
 import { isNight } from './shared/env.js';
-import { prettyCode } from './shared/codes.js';
+import { isValidCode, prettyCode } from './shared/codes.js';
 import { STICKER_XP } from './shared/levels.js';
 import { boardsOf } from './shared/ranking.js';
 import { CLOTHES, canPay, diamondsIn, fixPrice, GEAR, isBroken, levelDoes, lookWithGear, nextLevel, ownedWeapons, ownsWeapon, POTION, priceTag, SEED_PACK, seedPrice, sellPrice, statsOf, stillToFind, usesLeft, WEAPONS, WEAPONS_ABOUT, wearing, wornWeapon } from './shared/shop.js';
@@ -61,6 +61,7 @@ import { questLocked, questTags } from './isle-quests-view.js';
 import { battleFound, battleStatus, battleTags } from './isle-battles-view.js';
 import { caughtKey, popKey, seenKey } from './shared/stickers.js';
 import { DISH_MAX, isDish } from './shared/dish.js';
+import { isGate } from './shared/bridges.js';
 import { blockIcon } from './render/atlas.js';
 import { seatOf } from './shared/seats.js';
 import { shirtColor } from './render/avatar.js';
@@ -4118,6 +4119,9 @@ export class UI {
     on('computer-open', () => this.computerDialog());
     on('stocks-open', () => this.stockDialog());
     on('dish-open', (e) => this.dishDialog(e.detail));
+    // 🌉 A bridge gate: Q at one, or one just put down (asked where it goes).
+    on('gate-open', (e) => this.bridgeDialog(e.detail));
+    on('gate-placed', (e) => !this.modalOpen && this.bridgeDialog(e.detail, { pick: true }));
     on('kit-open', () => this.robotKitDialog());
     on('station-open', () => this.stationDialog());
     on('class-open', () => this.classDialog());
@@ -5831,7 +5835,7 @@ export class UI {
       this.arcadeButton(g, r);
       return;
     }
-    if (!g.riding && !g.aboard && !g.rideTarget && !g.seat && !g.seatTarget && (g.arcadeTarget || g.gashaTarget || g.pianoTarget || g.tvTarget || g.stationTarget || g.classTarget || g.drawTarget || g.frameTarget || g.stoveTarget || g.goTarget || g.screenTarget || g.computerTarget || g.tankTarget || g.kitTarget || g.stockTarget || g.dishTarget || g.fireTarget || g.fireworkTarget || g.fishTarget)) {
+    if (!g.riding && !g.aboard && !g.rideTarget && !g.seat && !g.seatTarget && (g.arcadeTarget || g.gashaTarget || g.pianoTarget || g.tvTarget || g.stationTarget || g.classTarget || g.drawTarget || g.frameTarget || g.stoveTarget || g.goTarget || g.screenTarget || g.computerTarget || g.tankTarget || g.kitTarget || g.stockTarget || g.dishTarget || g.fireTarget || g.fireworkTarget || g.gateTarget || g.fishTarget)) {
       this.arcadeButton(g, r);
       return;
     }
@@ -5974,7 +5978,7 @@ export class UI {
   // button again.
   arcadeButton(g, r) {
     const el = $('ride');
-    const t = g.escapeTarget ?? g.chestTarget ?? g.partyTarget ?? g.arcadeTarget ?? g.gashaTarget ?? g.pianoTarget ?? g.tvTarget ?? g.stationTarget ?? g.classTarget ?? g.drawTarget ?? g.frameTarget ?? g.stoveTarget ?? g.goTarget ?? g.screenTarget ?? g.computerTarget ?? g.tankTarget ?? g.kitTarget ?? g.stockTarget ?? g.dishTarget ?? g.fireTarget ?? g.fireworkTarget ?? g.fishTarget;
+    const t = g.escapeTarget ?? g.chestTarget ?? g.partyTarget ?? g.arcadeTarget ?? g.gashaTarget ?? g.pianoTarget ?? g.tvTarget ?? g.stationTarget ?? g.classTarget ?? g.drawTarget ?? g.frameTarget ?? g.stoveTarget ?? g.goTarget ?? g.screenTarget ?? g.computerTarget ?? g.tankTarget ?? g.kitTarget ?? g.stockTarget ?? g.dishTarget ?? g.fireTarget ?? g.fireworkTarget ?? g.gateTarget ?? g.fishTarget;
     if (!t || this.modalOpen) {
       el.hidden = true;
       return;
@@ -6005,6 +6009,10 @@ export class UI {
           ? g.mallow
             ? { golden: ['🍢 Eat', 'Golden! Eat it now'], dark: ['🍢 Eat', 'A little dark — eat it now, before it burns'] }[mallowState(g.mallow.brown)] ?? ['🍢 Toast', 'Hold it over the flames until it turns golden']
             : ['🍢 Toast', 'Toast a marshmallow over the campfire']
+          : t === g.gateTarget
+            ? g.bridgeAt(t.x, t.y, t.z)
+              ? ['🌉 Cross', `Cross the bridge to ${g.bridgeAt(t.x, t.y, t.z).name}`]
+              : ['🌉 Where to?', g.mayBuild ? 'Choose where this bridge goes' : 'This bridge does not go anywhere yet']
             : null;
     const label = puzzle ? puzzle[0] : t.game ? '🕹️ Play' : t === g.pianoTarget ? '🎹 Play' : t === g.tvTarget ? '📺 Watch' : t === g.stationTarget ? '📹 Go live' : t === g.classTarget ? '✏️ Class' : t === g.drawTarget ? '🎨 Draw' : t === g.frameTarget ? '🖼️ Hang' : t === g.stoveTarget ? '🍳 Cook' : t === g.goTarget ? '⚫ Play Go' : t === g.screenTarget ? '💻 Look' : t === g.computerTarget ? '⌨️ Type' : t === g.tankTarget ? '🐟 Feed' : t === g.kitTarget ? '🤖 Build' : t === g.stockTarget ? '📈 Trade' : t === g.dishTarget ? '🍽️ Dish' : t === g.fireworkTarget ? '🎆 Light' : t.monster ? '👾 Turn' : '🎁 Turn';
     const key = `${label}|${touch}`;
@@ -7248,6 +7256,162 @@ export class UI {
           p.removeEventListener('basket', redraw);
         },
       },
+    );
+  }
+
+  // 🌉 A bridge gate's window (shared/bridges.js): the island it leads to,
+  // and a big button to cross over; for whoever may build here, where else
+  // it could lead: one of your own islands, a friend's you have been on,
+  // one open now, or any by its code. pick: the gate was just put down, so
+  // straight to picking.
+  bridgeDialog(t, { pick = false } = {}) {
+    const g = this.game;
+    let redraw = null;
+    this.openModal(
+      (root) => {
+        const body = h('div', { class: 'bridge-window' });
+        let picking = pick;
+        const mine = this.handlers.islands().filter((i) => isValidCode(i.code) && i.code !== g.code);
+        const ours = new Set(mine.map((i) => i.code));
+        const friends = this.handlers.visitedIslands().filter((i) => isValidCode(i.code) && i.code !== g.code && !ours.has(i.code));
+        // Islands on the list of open ones, by code: a code typed in that is
+        // one of them takes its name.
+        const known = new Map([...mine, ...friends].map((i) => [i.code, i]));
+        const choose = (it) => {
+          if (it.code === g.code) {
+            this.sound.play('no');
+            this.toast('🙃', 'That is this island! Pick another one.', 'warn');
+            return;
+          }
+          if (g.setBridge(t, { code: it.code, name: it.name, theme: it.theme })) this.closeModal();
+        };
+        const item = (icon, it, note) =>
+          h(
+            'div',
+            { class: 'island-item' },
+            h('span', { class: 'emoji' }, icon),
+            h('div', { class: 'info' }, h('b', { lang: langOf(it.name) || undefined }, it.name), h('span', { class: 'muted' }, note)),
+            h('button', { class: 'chip on', type: 'button', 'aria-label': `Make the bridge go to ${it.name}`, onclick: () => choose(it) }, '🌉 Here'),
+          );
+        const section = (title, items) => (items.length ? [h('h3', {}, title), h('div', { class: 'island-list' }, ...items)] : []);
+        // 🌍 Islands open now, asked for once (when there is a list to ask).
+        const openNow = h('div', {});
+        if (this.handlers.listAvailable?.()) {
+          Promise.race([this.handlers.openIslands().catch(() => []), new Promise((done) => setTimeout(() => done([]), 3000))]).then((open) => {
+            const more = open.filter((i) => !i.public && !i.watch && isValidCode(i.code) && i.code !== g.code && !known.has(i.code));
+            for (const i of more) known.set(i.code, i);
+            if (openNow.isConnected) openNow.replaceChildren(...section('🌍 Islands open now', more.slice(0, 12).map((i) => item(THEME_ICON[i.theme] ?? '🏝️', i, [i.players === 0 ? 'Nobody there right now' : `${i.players} playing`, i.passcode ? '🔒 Passcode' : ''].filter(Boolean).join(' · ')))));
+          });
+        }
+        const byCode = () => {
+          const code = typed.value();
+          if (!isValidCode(code)) {
+            this.sound.play('no');
+            typed.boxes.find((b) => !b.value)?.focus();
+            return;
+          }
+          choose(known.get(code) ?? { code, name: '', theme: 'sunny' });
+        };
+        const typed = this.digitBoxes(6, '', byCode);
+        redraw = () => {
+          // The gate picked up meanwhile: nothing here to show.
+          if (!isGate(g.world.get(t.x, t.y, t.z))) {
+            this.closeModal();
+            return;
+          }
+          const to = g.bridgeAt(t.x, t.y, t.z);
+          if (to && !picking) {
+            body.replaceChildren(
+              h('p', {}, 'This bridge goes to'),
+              h('div', { class: 'island-list' }, h('div', { class: 'island-item' }, h('span', { class: 'emoji' }, THEME_ICON[to.theme] ?? '🏝️'), h('div', { class: 'info' }, h('b', { lang: langOf(to.name) || undefined }, to.name), h('span', { class: 'muted' }, `Code ${prettyCode(to.code)}`)))),
+              h(
+                'button',
+                {
+                  class: 'big blue',
+                  type: 'button',
+                  onclick: () => {
+                    this.closeModal();
+                    this.gameHandlers?.crossBridge(t, to);
+                  },
+                },
+                '🛶 Cross the bridge',
+              ),
+              h('p', { class: 'muted' }, `If ${to.name} has a 🌉 Bridge Gate back to this island, you come out right at it.`),
+              g.mayBuild
+                ? h(
+                    'button',
+                    {
+                      class: 'chip',
+                      type: 'button',
+                      onclick: () => {
+                        picking = true;
+                        redraw();
+                      },
+                    },
+                    '✏️ Change where it goes',
+                  )
+                : '',
+            );
+            return;
+          }
+          if (!g.mayBuild) {
+            body.replaceChildren(h('p', {}, 'This bridge does not go anywhere yet. Whoever builds here can pick where it goes!'));
+            return;
+          }
+          body.replaceChildren(
+            h('p', {}, 'Where does this bridge go? Pick an island — a friend who puts a 🌉 Bridge Gate back to this one makes it a bridge both ways.'),
+            ...section('🏝️ Your islands', mine.map((i) => item(THEME_ICON[i.theme] ?? '🏝️', i, `Yours · Code ${prettyCode(i.code)}`))),
+            ...section('🧒 Friends’ islands', friends.map((i) => item(THEME_ICON[i.theme] ?? '🏝️', i, `You have been there · Code ${prettyCode(i.code)}`))),
+            openNow,
+            h('h3', {}, '🔢 An island’s code'),
+            typed.row,
+            h('button', { class: 'big blue', type: 'button', onclick: byCode }, '🌉 That island'),
+            to
+              ? h(
+                  'div',
+                  { class: 'row', style: 'margin-top:12px' },
+                  h(
+                    'button',
+                    {
+                      class: 'chip',
+                      type: 'button',
+                      onclick: () => {
+                        picking = false;
+                        redraw();
+                      },
+                    },
+                    '↩️ Keep it',
+                  ),
+                  h('button', { class: 'chip', type: 'button', onclick: () => g.setBridge(t, null) && this.closeModal() }, '🚫 Nowhere'),
+                )
+              : '',
+          );
+        };
+        root.append(h('h2', {}, '🌉 Bridge Gate'), body);
+        redraw();
+        g.addEventListener('bridges', redraw);
+      },
+      { narrow: true, onClose: () => g.removeEventListener('bridges', redraw) },
+    );
+  }
+
+  // The island's owner went over a bridge to `to`, and their island, kept
+  // on their page, went with them: follow them over, or go home.
+  followDialog({ name, to }, follow, home) {
+    if (this.modalOpen) this.closeModal();
+    const pick = (fn) => () => {
+      this.closeModal();
+      fn();
+    };
+    this.openModal(
+      (root) => {
+        root.append(
+          h('h2', {}, '🌉 Over the bridge!'),
+          h('p', {}, `${name} went over the bridge to ${to.name}, and their island goes to sleep while they are away. Follow them there?`),
+          h('div', { class: 'row', style: 'margin-top:14px' }, h('button', { class: 'chip', type: 'button', onclick: pick(home) }, '🏠 Go home'), h('button', { class: 'chip on', type: 'button', onclick: pick(follow) }, `🌉 Follow ${name}`)),
+        );
+      },
+      { narrow: true },
     );
   }
 
@@ -9135,6 +9299,15 @@ export class UI {
           if (was <= hearts) return [bar(hearts / max, 'monster')];
           return [h('div', { class: 'bar monster hit' }, h('i', { style: `left:${left}%;width:${Math.round(((was - hearts) / max) * 100)}%` }), h('span', { style: `width:${left}%` }))];
         }, 'mon');
+      }
+    }
+    // Over each bridge gate near you (shared/bridges.js), the island it
+    // leads to.
+    if (me && !g.watching) {
+      for (const b of g.bridges) {
+        if (Math.hypot(b.x + 0.5 - me.x, b.z + 0.5 - me.z) > 40) continue;
+        const label = `🌉 ${b.to.name}`;
+        tag(`bridge-${b.x},${b.y},${b.z}`, b.x + 0.5, b.y + 2.6, b.z + 0.5, label, () => [h('div', { class: 'label', lang: langOf(b.to.name) || undefined }, label)], 'bridge');
       }
     }
     for (const [key, el] of this.advTags) {

@@ -307,6 +307,12 @@ export class Sound {
         [72, 76, 79, 84, 88].forEach((n, i) => this.tone(NOTE(n), { at: i * 0.06, decay: 0.25, gain: 0.14, type: 'triangle' }));
         this.noise(0.3, { type: 'highpass', freq: 5000, gain: 0.05, at: 0.1 });
         break;
+      case 'bridge':
+        // Over a bridge to another island: a soft rush of sea air, and a
+        // rising chime as you come out of the gate's mist.
+        this.noise(0.9, { type: 'bandpass', freq: 600, sweep: 1600, q: 0.9, gain: 0.12, attack: 0.12 });
+        [67, 71, 74, 79, 83].forEach((n, i) => this.tone(NOTE(n), { at: 0.15 + i * 0.07, decay: 0.45, gain: 0.07, type: 'sine' }));
+        break;
       case 'whirl':
         // A rising whoosh as the wind snatches you up.
         this.noise(1.6, { type: 'bandpass', freq: 300, sweep: 1800, q: 1.4, gain: 0.22, attack: 0.15 });

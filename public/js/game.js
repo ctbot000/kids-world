@@ -7,6 +7,7 @@
 import * as B from './shared/blocks.js';
 import { ARCADE_GAMES, arcadeNear, cellNear, keyOf } from './shared/arcade.js';
 import { dishNear, dishWith, isDish } from './shared/dish.js';
+import { cleanBridgeTo, gateArrival, gateNear, gateTo, isGate, unpackBridges } from './shared/bridges.js';
 import { goBoardNear, isGoBoard } from './shared/go.js';
 import { cleanRound } from './shared/hideseek.js';
 import { figuresOwned, gashaponNear, isGashapon } from './shared/gashapon.js';
@@ -665,6 +666,18 @@ export class Game extends EventTarget {
     // The stock terminal beside you, to trade at (shared/stocks.js).
     this.stockTarget = null;
     this.dishTarget = null;
+    // Bridges to other islands (shared/bridges.js): the island's gates and
+    // where they lead ({ x, y, z, to } each), the gate beside you to cross,
+    // the island you are coming over the bridge from (its code, set by
+    // main.js before you arrive: you come out at the gate back to it), who
+    // here went over a bridge and to where (by player), and where the
+    // island's owner went, should they leave it that way.
+    this.bridges = [];
+    this.gateTarget = null;
+    this.arriveVia = '';
+    this.arriveFrom = null;
+    this.crossers = new Map();
+    this.hostCrossed = null;
     // The birthday cake, present or balloons beside you (shared/party.js), and
     // the song you can hear going: { key, x, y, z, stop, until, notes }.
     this.partyTarget = null;
@@ -882,6 +895,12 @@ export class Game extends EventTarget {
         break;
       case 'dishes':
         this.setDishes(msg.d ?? []);
+        break;
+      case 'bridge':
+        this.bridgeHeard(msg);
+        break;
+      case 'crossed':
+        this.crossedHeard(msg);
         break;
       case 'kit':
         this.kitHeard(msg);
@@ -1248,6 +1267,10 @@ export class Game extends EventTarget {
     }
     this.world = World.decode(msg.meta, msg.blocks);
     unpackMicro(this.world, msg.micro);
+    // Where its bridge gates lead (and so where you come out, over one).
+    this.bridges = unpackBridges(msg.bridges, { world: this.world, here: msg.code });
+    this.crossers.clear();
+    this.hostCrossed = null;
     this.renderer.setWorld(this.world);
     this.renderer.terrain.buildAll();
     // A racing island's track, to time laps round (race.js).
@@ -1263,7 +1286,16 @@ export class Game extends EventTarget {
     for (const pid of [...this.players.keys()]) this.removePlayer(pid, false, true);
     for (const id of [...this.critters.keys()]) this.dropCritter(id);
     const spawn = this.world.spawn;
-    const body = makeBody(keep?.x ?? spawn.x, keep?.y ?? spawn.y, keep?.z ?? spawn.z);
+    // Over a bridge, at the gate back to the island you came from, if there
+    // is one (shared/bridges.js), facing away from it onto this island.
+    const back = !keep && !this.watching ? gateTo(this.bridges, this.arriveVia) : null;
+    const arrive = back ? gateArrival(this.world, back.x, back.y, back.z) : null;
+    this.arrivedAt = arrive ? { x: back.x, y: back.y, z: back.z } : null;
+    // A gate back known only by its island's code (typed in): come over from
+    // that island, you know its name and look, for everyone here.
+    const from = this.arriveFrom;
+    if (back && this.mayBuild && from?.code === back.to.code && back.to.name === `Island ${back.to.code}` && from.name && from.name !== back.to.name) this.send({ t: 'bridge', at: [back.x, back.y, back.z], to: { code: from.code, name: from.name, theme: from.theme }, quiet: true });
+    const body = arrive ? makeBody(arrive.x, arrive.y, arrive.z) : makeBody(keep?.x ?? spawn.x, keep?.y ?? spawn.y, keep?.z ?? spawn.z);
     unstick(this.world, body);
     this.me = { body, yaw: Math.PI, anim: ANIM.idle, speed: 0 };
     // Watching unseen: up in the air at once, to look about from, with a
@@ -1293,6 +1325,8 @@ export class Game extends EventTarget {
     this.setRace(msg.race ?? null);
     this.setDrawings(msg.drawings ?? []);
     this.setDishes(msg.dishes ?? []);
+    this.renderer.terrain.setBridges(this.bridges);
+    this.emit('bridges');
     // What has been spent on a Grow Island all told (room.js spend).
     this.spent = Number.isFinite(msg.spent) ? msg.spent : 0;
     this.setKits(msg.kits ?? []);
@@ -1311,12 +1345,14 @@ export class Game extends EventTarget {
     }
     // The song goes on playing over a reconnect; its pieces come after this.
     if (msg.song?.id !== this.song?.id) this.setSong(msg.song ? { id: msg.song.id, name: songName(msg.song.name), ready: false } : null);
-    // An island with a view to show turns you to it as you arrive.
-    const view = !again && Number.isFinite(spawn.yaw);
-    this.renderer.view.yaw = view ? spawn.yaw : Math.PI * 0.9;
+    // An island with a view to show turns you to it as you arrive; over a
+    // bridge, you look on from its gate.
+    const view = !again && Number.isFinite(arrive?.yaw ?? spawn.yaw);
+    const yaw = arrive?.yaw ?? spawn.yaw;
+    this.renderer.view.yaw = view ? yaw : Math.PI * 0.9;
     if (view) {
       this.renderer.view.pitch = ARRIVE_PITCH;
-      this.me.yaw = spawn.yaw + Math.PI;
+      this.me.yaw = yaw + Math.PI;
     }
     // The island hears which monster figures you have, for the bop bonus of
     // owning the one you are bopping (room.js figures).
@@ -1426,7 +1462,10 @@ export class Game extends EventTarget {
     this.emit('players');
     if (!quiet && pid !== this.pid) {
       this.sound.play('leave');
-      this.emit('toast', { icon: '👋', text: kicked ? `${p.name} went home.` : `${p.name} went home. Bye bye!` });
+      const over = this.crossers.get(pid);
+      this.crossers.delete(pid);
+      if (over && !kicked) this.emit('toast', { icon: '🌉', text: `${p.name} went over the bridge to ${over.name}!` });
+      else this.emit('toast', { icon: '👋', text: kicked ? `${p.name} went home.` : `${p.name} went home. Bye bye!` });
     }
   }
 
@@ -5287,6 +5326,59 @@ export class Game extends EventTarget {
     this.emit('dish');
   }
 
+  // ------------------------------------------------ bridges
+
+  // Where the gate in cell (x, y, z) leads, as the island last said: { code,
+  // name, theme }, or null.
+  bridgeAt(x, y, z) {
+    return this.bridges.find((b) => b.x === x && b.y === y && b.z === z)?.to ?? null;
+  }
+
+  // Where the gate `t` leads from now on ({ code, name, theme }, or null for
+  // nowhere), for everyone here: the island says whether it can be.
+  setBridge(t, to) {
+    if (!this.mayBuild) {
+      this.emit('notice', { text: this.staysAsMade ? `${this.world.name} stays just as it is — no building here!` : 'The island owner is the only builder right now.', level: 'warn' });
+      return false;
+    }
+    const clean = to === null ? null : cleanBridgeTo(to, this.code);
+    if (to !== null && !clean) return false;
+    this.send({ t: 'bridge', at: [t.x, t.y, t.z], to: clean });
+    return true;
+  }
+
+  // A gate's way changed, by whoever (or the gate went): its mist takes the
+  // colours of the island it leads to, and its name shows over it.
+  bridgeHeard(msg) {
+    if (!Array.isArray(msg.at)) return;
+    const [x, y, z] = msg.at;
+    const to = msg.to ? cleanBridgeTo(msg.to, this.code) : null;
+    this.bridges = this.bridges.filter((b) => !(b.x === x && b.y === y && b.z === z));
+    if (to && isGate(this.world.get(x, y, z))) this.bridges.push({ x, y, z, to });
+    this.renderer.terrain.setBridges(this.bridges);
+    if (to && msg.pid === this.pid && !msg.quiet) {
+      this.sound.play('collect');
+      this.emit('toast', { icon: '🌉', text: `This bridge goes to ${to.name} now!` });
+    }
+    this.emit('bridges');
+  }
+
+  // Someone here went over a bridge: where to, for their goodbye. If it was
+  // the island's owner, who keeps it peer to peer, it goes with them, and
+  // their friends here can follow (main.js).
+  crossedHeard(msg) {
+    const to = cleanBridgeTo(msg.to, this.code);
+    if (!to || msg.pid === this.pid || !this.players.has(msg.pid)) return;
+    this.crossers.set(msg.pid, to);
+    if (msg.pid === this.host) this.hostCrossed = { name: this.players.get(msg.pid).name, to };
+  }
+
+  // Off over the bridge at the gate `t` (main.js crossBridge): everyone here
+  // hears where you went.
+  crossing(t) {
+    this.send({ t: 'cross', at: [t.x, t.y, t.z] });
+  }
+
   // ------------------------------------------------ the stock market
 
   // Q (or the Trade button) by a stock terminal: the market's window opens.
@@ -6276,6 +6368,11 @@ export class Game extends EventTarget {
     if (!id && this.dishTarget) {
       this.sound.play('ui');
       this.emit('dish-open', this.dishTarget);
+      return;
+    }
+    if (!id && this.gateTarget) {
+      this.sound.play('ui');
+      this.emit('gate-open', this.gateTarget);
       return;
     }
     if (!id && this.fishTarget) {
@@ -8140,10 +8237,15 @@ export class Game extends EventTarget {
       if (grid) microBack.push([x, y, z, encodeMicro(grid)]);
       this.pending.set(w.index(x, y, z), seq);
     }
+    // A bridge gate you put down (on its own, or at the end of a stamped
+    // bridge) is asked where it leads, once the island has it (ui.js).
+    let gate = null;
+    if (kind !== 'undo') for (let i = 0; i < cells.length && !gate; i += 4) if (isGate(cells[i + 3]) && !isGate(w.get(cells[i], cells[i + 1], cells[i + 2]))) gate = { x: cells[i], y: cells[i + 1], z: cells[i + 2] };
     applyCells(w, cells);
     this.changed(cells);
     if (this.me && !this.seat && !this.aboard) unstick(w, this.riding?.body ?? this.me.body);
     const msg = { t: 'edit', seq, kind, cells };
+    if (gate) this.newGate = { ...gate, seq };
     if (expect) msg.expect = expect;
     // Coins Undo gives back on a Grow Island, off what it has had spent on it.
     if (refund) msg.refund = refund;
@@ -8185,6 +8287,15 @@ export class Game extends EventTarget {
     }
     if (!mine) this.editEffects(msg.kind, msg.cells, false);
     if (this.me && !this.seat && !this.aboard) unstick(w, this.riding?.body ?? this.me.body);
+    // The bridge gate you put down is there (the island put it down too):
+    // where does it lead?
+    const gate = this.newGate;
+    if (mine && gate?.seq === msg.seq) {
+      this.newGate = null;
+      let there = false;
+      for (let i = 0; i < msg.cells.length && !there; i += 4) there = msg.cells[i] === gate.x && msg.cells[i + 1] === gate.y && msg.cells[i + 2] === gate.z && isGate(msg.cells[i + 3]);
+      if (there && isGate(w.get(gate.x, gate.y, gate.z)) && !this.bridgeAt(gate.x, gate.y, gate.z)) this.emit('gate-placed', { x: gate.x, y: gate.y, z: gate.z });
+    }
   }
 
   ack(msg) {
@@ -8202,6 +8313,8 @@ export class Game extends EventTarget {
     }
     // Anything else of this edit that was not echoed back has settled too.
     for (const [k, seq] of this.pending) if (seq === msg.seq) this.pending.delete(k);
+    // (A bridge gate the island would not have is asked nothing.)
+    if (this.newGate?.seq === msg.seq) this.newGate = null;
     if (fix.length) {
       applyCells(w, fix);
       this.changed(fix);
@@ -9363,6 +9476,9 @@ export class Game extends EventTarget {
     // nearest one within reach, when no machine or campfire is there too. Only
     // on foot, standing on the ground.
     this.fireworkTarget = !this.riding && !this.aboard && !this.seat && !this.seatTarget && !this.arcadeTarget && !this.gashaTarget && !this.pianoTarget && !this.tvTarget && !this.stationTarget && !this.classTarget && !this.drawTarget && !this.frameTarget && !this.stoveTarget && !this.goTarget && !this.screenTarget && !this.computerTarget && !this.tankTarget && !this.kitTarget && !this.stockTarget && !this.dishTarget && !this.fireTarget && !this.dizzy && !on.flying && on.onGround ? fireworkNear(this.world, on) : null;
+    // A bridge gate beside you (shared/bridges.js), for Q to open its window:
+    // where it leads, to cross over (ui.js bridgeDialog). Only on foot.
+    this.gateTarget = !this.watching && !this.riding && !this.aboard && !this.seat && !this.seatTarget && !this.arcadeTarget && !this.gashaTarget && !this.pianoTarget && !this.tvTarget && !this.stationTarget && !this.classTarget && !this.drawTarget && !this.frameTarget && !this.stoveTarget && !this.goTarget && !this.screenTarget && !this.computerTarget && !this.tankTarget && !this.kitTarget && !this.stockTarget && !this.dishTarget && !this.fireTarget && !this.fireworkTarget && !this.dizzy && !on.flying && on.onGround ? gateNear(this.world, on) : null;
     // In an escape house, the puzzle you face: a button, a crate or a dial.
     this.escapeTarget = this.escapeHouse && !this.riding && !this.aboard && !this.seat && !this.dizzy && !on.flying ? puzzleNear(this.world, this.escapeHouse, on, this.me.yaw) : null;
     if (this.escapeHouse) this.escapeHints();
@@ -9376,7 +9492,7 @@ export class Game extends EventTarget {
     // else beside you to use; while your line is out, where its bobber is.
     this.fishTarget = this.fishing
       ? this.fishing.spot
-      : !this.watching && !this.riding && !this.aboard && !this.seat && !this.seatTarget && !this.rideTarget && !this.hoopTarget && !this.hooping && !this.arcadeTarget && !this.gashaTarget && !this.pianoTarget && !this.tvTarget && !this.stationTarget && !this.classTarget && !this.drawTarget && !this.frameTarget && !this.stoveTarget && !this.goTarget && !this.screenTarget && !this.computerTarget && !this.tankTarget && !this.kitTarget && !this.stockTarget && !this.dishTarget && !this.escapeTarget && !this.chestTarget && !this.dizzy && !on.flying && !on.inWater && on.onGround
+      : !this.watching && !this.riding && !this.aboard && !this.seat && !this.seatTarget && !this.rideTarget && !this.hoopTarget && !this.hooping && !this.arcadeTarget && !this.gashaTarget && !this.pianoTarget && !this.tvTarget && !this.stationTarget && !this.classTarget && !this.drawTarget && !this.frameTarget && !this.stoveTarget && !this.goTarget && !this.screenTarget && !this.computerTarget && !this.tankTarget && !this.kitTarget && !this.stockTarget && !this.dishTarget && !this.gateTarget && !this.escapeTarget && !this.chestTarget && !this.dizzy && !on.flying && !on.inWater && on.onGround
         ? castSpot(this.world, on, this.me.yaw)
         : null;
     this.landTarget = this.landAhead();
@@ -10138,6 +10254,7 @@ export class Game extends EventTarget {
     this.tankTarget = null;
     this.stockTarget = null;
     this.dishTarget = null;
+    this.gateTarget = null;
     this.partyTarget = null;
     this.endPartySong();
     this.kitTarget = null;

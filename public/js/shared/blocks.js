@@ -540,6 +540,13 @@ export const ESCALATOR_DOWN = furniture(389, 'escalator-down', { name: 'Down Esc
 // long one; one alongside the other way round brings you back. After the
 // escalators.
 export const WALKWAY = furniture(393, 'walkway', { name: 'Moving Walkway', color: '#aab3bf', after: 389, category: 'building', solid: false, sound: 'stone', real: 'escalator', escalator: 1, flat: true });
+// A bridge gate (shared/bridges.js, render/gate-model.js): a wooden arch with
+// a shimmering mist in it, the way over the sea to another island — a
+// friend's, or another of yours — picked as it is put down. Walk up to it
+// and cross, and you come out on that island at its gate back here, if it
+// has one. Turned to face you, so you cross from where you put it down;
+// it glows a little at night. After the moving walkway.
+export const BRIDGE_GATE = furniture(450, 'bridge-gate', { name: 'Bridge Gate', color: '#5fc4f0', after: 393, category: 'building', light: 7, sound: 'wood', real: 'bridge-gate' });
 // The block of the same door the other way round: swung open, or shut again.
 export const turnedDoor = (id) => {
   const d = BLOCKS[id];

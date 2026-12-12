@@ -9306,3 +9306,9 @@ h2.trade-done {
     animation: none;
   }
 }
+
+/* Over a bridge gate, the island it leads to (ui.js adventureTags). */
+.adv-tag.bridge {
+  background: rgba(230, 247, 255, 0.92);
+  color: #1d5f86;
+}

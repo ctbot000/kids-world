@@ -22,6 +22,7 @@ import { rockingMaterials, rockingModel, rockingAt, rockPhase } from './rocking-
 import { GENTLE, swingMaterials, swingModel, swingAt, swingPhase } from './swing-model.js';
 import { toyMaterial } from './toon.js';
 import { chestMaterials, chestModel } from './chest-model.js';
+import { gateMaterials, gateModel } from './gate-model.js';
 import { TILE } from './atlas.js';
 import { isReal, RealWorld } from './real.js';
 import { CartoonWorld, isCartoon } from './cartoon.js';
@@ -479,6 +480,10 @@ export class Terrain {
     // The food on the island's dishes (shared/dish.js), by "x,y,z": drawn
     // on their plates by the mesher (setDish).
     this.dishFood = new Map();
+    // Where the island's bridge gates lead (shared/bridges.js), by "x,y,z":
+    // each gate's mist is drawn in the colours of that kind of island
+    // (setBridges).
+    this.bridgeTo = new Map();
     // The birthday banners drawn, by their cells: what spells on along a row
     // reaches past its chunk (cellsChanged).
     this.banners = new Set();
@@ -560,6 +565,7 @@ export class Terrain {
     this.clear();
     this.party = new Party();
     this.dishFood = new Map();
+    this.bridgeTo = new Map();
     this.world = world;
     this.light = new LightMap(world);
     this.light.computeAll();
@@ -666,6 +672,19 @@ export class Terrain {
     this.dishFood = new Map(rows.map(([x, y, z, food]) => [`${x},${y},${z}`, food]));
     for (const key of new Set([...old.keys(), ...this.dishFood.keys()])) {
       if (String(old.get(key)) === String(this.dishFood.get(key))) continue;
+      const [x, , z] = key.split(',').map(Number);
+      this.dirty.add(`${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`);
+    }
+  }
+
+  // Where every bridge gate leads now (the island's own list, { x, y, z,
+  // to } each): the chunks of those whose kind of island changed drawn again,
+  // their mists in its colours.
+  setBridges(list) {
+    const old = this.bridgeTo;
+    this.bridgeTo = new Map(list.map((b) => [`${b.x},${b.y},${b.z}`, b.to]));
+    for (const key of new Set([...old.keys(), ...this.bridgeTo.keys()])) {
+      if (old.get(key)?.theme === this.bridgeTo.get(key)?.theme) continue;
       const [x, , z] = key.split(',').map(Number);
       this.dirty.add(`${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`);
     }
@@ -879,6 +898,11 @@ export class Terrain {
     if (kind === 'swing-set') {
       this.swingMaterials ??= swingMaterials(toyMaterial);
       return swingModel(this.swingMaterials);
+    }
+    if (kind === 'bridge-gate') {
+      this.gateMaterials ??= gateMaterials(toyMaterial);
+      const [x, y, z] = cell ?? [];
+      return gateModel(this.gateMaterials, this.bridgeTo.get(`${x},${y},${z}`)?.theme ?? '');
     }
     if (PARTY_KINDS.has(kind)) {
       this.partyMaterials ??= partyMaterials(toyMaterial);

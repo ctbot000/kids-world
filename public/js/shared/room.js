@@ -41,6 +41,7 @@ import { SPLASH_COOL_MS, VolcanoSim } from './volcano.js';
 import { underTent } from './tents.js';
 import { FIG_HEARTS, isMonsterGashapon, kindsOfFigures } from './gashapon.js';
 import { cleanDishFood, DISH_MAX, isDish } from './dish.js';
+import { BRIDGES_MAX, cleanBridgeTo, isGate, packBridge, unpackBridges } from './bridges.js';
 import { CHEST_REACH } from './treasure.js';
 import { isBeast, isFakeMimic } from './beasts.js';
 import { mimicAt } from './book/mimic.js';
@@ -272,6 +273,9 @@ export class Room {
     // The food set on the island's dishes (dish.js), by cell: { x, y, z,
     // food: [key, ...] }. Saved with the island.
     this.dishes = new Map();
+    // Where the island's bridge gates lead (bridges.js), by cell: { x, y,
+    // z, to: { code, name, theme } }. Saved with the island.
+    this.bridges = new Map();
     // The robots let out of their kits, driving on the island, by their
     // kit's cell: { k, at, sim, env, since, stopped }. Never saved.
     this.bots = new Map();
@@ -448,6 +452,8 @@ export class Room {
       if (isKit(before) && !isKit(after)) this.botHome(k);
       // A dish picked up (or painted over): what is on it goes with it.
       if (isDish(before) && !isDish(after) && this.dishes.delete(k)) this.sendDishes();
+      // A bridge gate picked up (or built over): its bridge goes with it.
+      if (isGate(before) && !isGate(after) && this.bridges.delete(k)) this.broadcast({ t: 'bridge', at: [x, y, z], to: null });
       // An arcade machine picked up (or painted over): its game goes with it.
       if (gameOfBlock(before) && !gameOfBlock(after)) this.arcadeGone(x, y, z);
       // A Go board picked up: its game goes with it.
@@ -722,6 +728,12 @@ export class Room {
         break;
       case 'dish':
         this.dish(conn, p, msg);
+        break;
+      case 'bridge':
+        this.bridgeTo(conn, p, msg);
+        break;
+      case 'cross':
+        this.crossed(conn, p, msg);
         break;
       case 'kit':
         this.kit(conn, p, msg);
@@ -1094,6 +1106,7 @@ export class Room {
       drawings: this.packDrawings(),
       micro: packMicro(this.world),
       dishes: this.packDishes(),
+      bridges: this.packBridges(),
       kits: this.packKits(),
       bots: this.packBots(),
       ...(this.screens ? { screens: this.screens } : {}),
@@ -1335,6 +1348,7 @@ export class Room {
     const drawings = move(this.drawings);
     const kits = move(this.kits);
     const dishes = move(this.dishes);
+    const bridges = move(this.bridges);
     const regrow = move(this.regrow);
     // The micro bricks go along with their blocks.
     const old = this.world;
@@ -1347,7 +1361,7 @@ export class Room {
     this.world = world;
     this.encoded = null;
     this.hookWorld();
-    Object.assign(this, { drawings, kits, dishes, regrow });
+    Object.assign(this, { drawings, kits, dishes, bridges, regrow });
     for (const c of this.critters.list) {
       c.x += dx;
       c.z += dz;
@@ -4290,6 +4304,42 @@ export class Room {
     this.changed();
   }
 
+  // ------------------------------------------------ bridges
+
+  // Where a bridge gate leads (bridges.js), set by someone who may build
+  // here, wherever they stand on the island (a gate put down at the far end
+  // of a long bridge is a way off): { at: [x, y, z], to: { code, name,
+  // theme } }, to null for nowhere. Kept, saved with the island and told to
+  // everyone.
+  bridgeTo(conn, p, msg) {
+    const at = msg.at;
+    if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isInteger) || !isGate(this.world.get(...at))) return;
+    if (this.shared || this.ownerWho) return this.notice(conn, `${this.world.name} stays just as it is — no building here!`);
+    if (this.settings.build === 'host' && p.id !== this.host) return this.notice(conn, 'The island owner is the only builder right now.');
+    const to = msg.to === null ? null : cleanBridgeTo(msg.to, this.code);
+    if (msg.to !== null && !to) return;
+    const k = this.world.index(...at);
+    if (to && !this.bridges.has(k) && this.bridges.size >= BRIDGES_MAX) return this.notice(conn, `This island has ${BRIDGES_MAX} bridges already!`);
+    if (to) this.bridges.set(k, { x: at[0], y: at[1], z: at[2], to });
+    else if (!this.bridges.delete(k)) return;
+    // (quiet: a gate's island named as someone comes over from it, which
+    // tells them nothing.)
+    this.broadcast({ t: 'bridge', pid: p.id, at, to, ...(msg.quiet === true ? { quiet: true } : {}) });
+    this.changed();
+  }
+
+  // Someone going over the bridge at the gate at `at` (main.js
+  // crossBridge), standing at it: everyone else here is told where to.
+  // Peer to peer, an island its owner leaves closes behind them, and their
+  // friends on it can follow them over (ui.js followDialog).
+  crossed(conn, p, msg) {
+    const at = msg.at;
+    if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isInteger) || !isGate(this.world.get(...at))) return;
+    const b = this.bridges.get(this.world.index(...at));
+    if (!b || Math.hypot(p.s[0] - at[0] - 0.5, p.s[2] - at[2] - 0.5) > REACH + 2 || Math.abs(p.s[1] - at[1]) > 4) return;
+    this.broadcast({ t: 'crossed', pid: p.id, to: b.to }, conn);
+  }
+
   // A pet's dinner (pets.js), as its owner's page tells it, standing near
   // the dish: where it is off to (op dinner), for everyone's page to send it
   // there too, and then its bite (op eat) — one piece off the plate, the one
@@ -4418,6 +4468,12 @@ export class Room {
     return [...this.drawings.values()].map((d) => [d.x, d.y, d.z, encodePicture(d.px)]);
   }
 
+  // The bridge gates and where they lead, as [x, y, z, code, name, theme]
+  // each (bridges.js packBridge).
+  packBridges() {
+    return [...this.bridges.values()].map(packBridge);
+  }
+
   // The dishes' food, as [x, y, z, [key, ...]] each.
   packDishes() {
     return [...this.dishes.values()].map((d) => [d.x, d.y, d.z, d.food]);
@@ -4459,6 +4515,7 @@ export class Room {
       ...(this.world.micro.size ? { micro: packMicro(this.world) } : {}),
       ...(this.kits.size ? { kits: this.packKits() } : {}),
       ...(this.dishes.size ? { dishes: this.packDishes() } : {}),
+      ...(this.bridges.size ? { bridges: this.packBridges() } : {}),
       ...(isGrow(this.world) ? { spent: this.spent } : {}),
     };
   }
@@ -4516,6 +4573,8 @@ export class Room {
       const food = cleanDishFood(raw);
       if (food.length && isDish(this.world.get(x, y, z))) this.dishes.set(this.world.index(x, y, z), { x, y, z, food });
     }
+    // Where the bridge gates still there lead.
+    for (const b of unpackBridges(save.bridges, { world: this.world, here: this.code })) this.bridges.set(this.world.index(b.x, b.y, b.z), b);
     this.settings = cleanSettings(save.settings);
     this.passcode = isPasscode(save.passcode) ? save.passcode : '';
     // An island made with ⚔️ Adventure on, from when any island could be

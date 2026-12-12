@@ -12267,3 +12267,87 @@ test('🔬 Micro Bricks from the toy box build with micro bricks: a click puts o
   assert.deepEqual(pageErrors, []);
   await page.browserContext().close();
 });
+
+test('bridges between islands: a gate put down asks where it goes, 🌉 Cross takes you over, and you come out at the gate back there, both ways', { skip }, async () => {
+  const page = await openPlayer(base + '?p2p=1', { name: 'Happy Panda', look: { animal: 'panda' } });
+  const here = () => page.evaluate(() => ({ code: window.kidsWorld.game.code, name: window.kidsWorld.game.world.name }));
+  // Two islands of your own.
+  await makeIsland(page, { online: false, theme: 'Flat Land', name: 'Panda Point' });
+  const first = await here();
+  await page.click('#btn-settings');
+  await clickButton(page, 'Leave island', '#modal');
+  await until(page, () => !document.getElementById('title').hidden);
+  await makeIsland(page, { online: false, theme: 'Flat Land', name: 'Bamboo Bay' });
+  const second = await here();
+  assert.match(first.code, /^\d{6}$/);
+  assert.match(second.code, /^\d{6}$/);
+  // A gate put down beside you, on level ground, nothing about to take the
+  // button: asked where it goes, the other island is there to pick.
+  const putGate = async (to) => {
+    const gate = await page.evaluate(async () => {
+      const B = await import('/js/shared/blocks.js');
+      const kw = window.kidsWorld;
+      const room = kw.session.link.room;
+      const b = kw.game.me.body;
+      const z = Math.floor(b.z);
+      const ground = room.world.top(Math.floor(b.x), z);
+      let x = Math.floor(b.x) + 3;
+      while (x < Math.floor(b.x) + 40 && [0, 1, 2].some((dz) => room.world.top(x, z - dz) !== ground || room.world.get(x, ground + 1, z - dz) !== 0)) x++;
+      for (const c of [...room.critters.list]) {
+        if (Math.hypot(c.x - x, c.z - z) < 16) {
+          room.critters.remove(c.id);
+          room.broadcast({ t: 'cdel', id: c.id, by: 0 });
+        }
+      }
+      kw.game.edit('build', [x, ground + 1, z, B.BRIDGE_GATE]);
+      return { x, y: ground + 1, z };
+    });
+    await until(page, () => !document.getElementById('modal').hidden && document.querySelector('#modal h2').textContent.includes('Bridge Gate'));
+    await clickSwitch(page, `#modal button[aria-label="Make the bridge go to ${to.name}"]`);
+    await until(page, ({ gate, to }) => window.kidsWorld.game.bridgeAt(gate.x, gate.y, gate.z)?.code === to.code && document.getElementById('modal').hidden, { gate, to });
+    assert.deepEqual(await page.evaluate(() => window.kidsWorld.session.link.room.packBridges().map((b) => b.slice(3, 5))), [[to.code, to.name]]);
+    return gate;
+  };
+  // Walking up to a gate, 🌉 Cross shows; its window says where it goes,
+  // and crossing takes you there.
+  const cross = async (gate, to, walk = true) => {
+    if (walk) {
+      await page.evaluate((gate) => {
+        const kw = window.kidsWorld;
+        Object.assign(kw.game.me.body, { x: gate.x + 0.5, y: gate.y, z: gate.z - 0.6, vx: 0, vy: 0, vz: 0, flying: false });
+        kw.game.sendMove(true);
+        for (let i = 0; i < 60; i++) kw.step(1 / 60, 1);
+      }, gate);
+    }
+    await until(page, () => !document.getElementById('ride').hidden && document.getElementById('ride').textContent.includes('🌉 Cross'));
+    await page.click('#ride');
+    await until(page, (name) => document.querySelector('#modal-body p')?.textContent === 'This bridge goes to' && document.querySelector('#modal-body .island-item b')?.textContent === name, to.name);
+    await clickButton(page, 'Cross the bridge', '#modal');
+    await until(page, (code) => window.kidsWorld.session?.started && window.kidsWorld.game.code === code, to.code, 60000 * SLOW);
+  };
+  const gate2 = await putGate(first);
+  await cross(gate2, first);
+  // No gate back on the first island yet: you come out where everyone does, told so.
+  assert.equal(await page.evaluate(() => window.kidsWorld.game.arrivedAt), null);
+  await until(page, (name) => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes(`No bridge leads back to ${name}`)), second.name);
+  const gate1 = await putGate(second);
+  await cross(gate1, second);
+  // Out at the second island's gate back to the first (saved with it as you
+  // left), a step in front of it, looking away from it.
+  const out = () =>
+    page.evaluate(() => {
+      const kw = window.kidsWorld;
+      const b = kw.game.me.body;
+      return { at: kw.game.arrivedAt, x: b.x, z: b.z, yaw: kw.renderer.view.yaw };
+    });
+  let o = await out();
+  assert.deepEqual(o.at, gate2);
+  assert.ok(Math.abs(o.x - gate2.x - 0.5) < 0.01 && Math.abs(o.z - (gate2.z - 0.5)) < 0.01, `in front of the gate: ${JSON.stringify(o)}`);
+  assert.ok(Math.abs(o.yaw) < 0.01, 'looking out of it');
+  // And straight back: the button is there as you come out.
+  await cross(gate2, first, false);
+  o = await out();
+  assert.deepEqual(o.at, gate1);
+  assert.deepEqual(pageErrors, []);
+  await page.browserContext().close();
+});

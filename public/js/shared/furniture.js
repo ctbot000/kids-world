@@ -763,6 +763,18 @@ const MODELS = {
     return [box(0.22, 0, 0.22, 0.78, 0.05, 0.78, '#f2f0e8', 'plain'), box(0.28, 0.05, 0.28, 0.72, 0.08, 0.72, '#fbfaf5', 'plain')];
   },
 
+  // A bridge gate (shared/bridges.js): two wooden posts, a red beam across
+  // their tops and the glowing mist between them — its picture in the toy
+  // box; render/gate-model.js draws it as itself, taller than a cell.
+  'bridge-gate'() {
+    return [
+      box(0.04, 0, 0.42, 0.16, 0.9, 0.58, WOOD, 'planks'),
+      box(0.84, 0, 0.42, 0.96, 0.9, 0.58, WOOD, 'planks'),
+      box(0, 0.86, 0.38, 1, 1, 0.62, '#e8453c', 'plain'),
+      box(0.16, 0.02, 0.48, 0.84, 0.86, 0.52, '#9fe3ff', 'glow'),
+    ];
+  },
+
   // A pet's bed (shared/pets.js): a round basket of woven bands with a soft
   // pink cushion in it and a little pillow at the back, for a pet to curl up
   // in at night.

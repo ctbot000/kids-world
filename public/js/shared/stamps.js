@@ -412,6 +412,29 @@ function bridge() {
   return c.list();
 }
 
+// A bridge out over the water with a 🌉 Bridge Gate at its far end, facing
+// back along the planks (shared/bridges.js): put it down, pick a friend's
+// island for it, and walk across. Lanterns on the posts either side.
+function friendBridge() {
+  const c = new Cells();
+  for (let z = 0; z <= 15; z++) {
+    for (let x = -1; x <= 1; x++) c.put(x, 0, z, B.PLANKS);
+    if (z % 3 === 0) {
+      c.put(-2, 0, z, B.WOOD);
+      c.put(2, 0, z, B.WOOD);
+      c.put(-2, 1, z, B.WOOD);
+      c.put(2, 1, z, B.WOOD);
+    } else {
+      c.put(-2, 0, z, B.PLANKS);
+      c.put(2, 0, z, B.PLANKS);
+    }
+  }
+  c.put(-2, 2, 15, B.LAMP);
+  c.put(2, 2, 15, B.LAMP);
+  c.put(0, 1, 14, B.BRIDGE_GATE);
+  return c.list();
+}
+
 function rainbow() {
   const c = new Cells();
   const bands = [RED, ORANGE, YELLOW, GREEN, SKY, BLUE, PURPLE];
@@ -1251,6 +1274,7 @@ export const STAMPS = [
   { key: 'circus-tent', name: 'Circus Tent', icon: '🎪', cells: circusTent() },
   { key: 'camping-tent', name: 'Camping Tent', icon: '⛺', cells: campingTent() },
   { key: 'bridge', name: 'Bridge', icon: '🌉', cells: bridge() },
+  { key: 'friend-bridge', name: 'Friend Bridge', icon: '🌁', cells: friendBridge() },
   { key: 'rainbow', name: 'Rainbow', icon: '🌈', cells: rainbow() },
   { key: 'heart', name: 'Big Heart', icon: '💖', cells: heart() },
   { key: 'star', name: 'Big Star', icon: '⭐', cells: star() },

@@ -239,6 +239,21 @@ export function forgetIsland(id) {
   );
 }
 
+// Friends' islands you have been on, the latest first, to put a 🌉 bridge
+// to (ui.js bridgeDialog): { code, name, theme, at } each.
+export const MAX_VISITED = 12;
+
+export function visitedIslands() {
+  const list = load('visited', []);
+  return Array.isArray(list) ? list.filter((v) => v && typeof v.code === 'string' && typeof v.name === 'string') : [];
+}
+
+export function noteVisited({ code, name, theme }) {
+  const list = visitedIslands().filter((v) => v.code !== code);
+  list.unshift({ code, name, theme, at: Date.now() });
+  save('visited', list.slice(0, MAX_VISITED));
+}
+
 export function newIslandId() {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
