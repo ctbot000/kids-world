@@ -4,7 +4,8 @@
 // test-runs.js). A run going on now, with how long it has been at it against
 // how long one usually takes; the latest run, and the usual, fastest and
 // slowest of the latest that passed; each run's time as a bar (Chart.js),
-// oldest to newest, the usual time across them; the runs, newest first, each
+// oldest to newest, the usual time across them; the flaky tests, which passed
+// only when run again, with what each failed with; the runs, newest first, each
 // opening to how long each of its test files took; and the test files that
 // took longest in the latest run that passed, beside how long each usually
 // takes. The tab shows once there is a run. Each part is drawn again only
@@ -56,9 +57,10 @@ export function setUpTests({ h, ago, plural, num }) {
   const canvas = h('canvas', { role: 'img', 'aria-label': 'How long each run took, oldest to newest; the list of runs below has the numbers.' });
   const legend = h('div', { class: 'tests-legend muted' });
   const chartBox = h('div', { class: 'usage-chart' }, h('h4', {}, `How long each run took, the latest ${CHART_RUNS}`), h('div', { class: 'usage-canvas' }, canvas), legend);
+  const flakyBox = h('section', { class: 'tests-part', 'aria-label': 'Flaky tests' });
   const runsBox = h('section', { class: 'tests-part', 'aria-label': 'Runs' });
   const filesBox = h('section', { class: 'tests-part', 'aria-label': 'Test files' });
-  $('tests').replaceChildren(where, now, tiles, chartBox, runsBox, filesBox);
+  $('tests').replaceChildren(where, now, tiles, chartBox, flakyBox, runsBox, filesBox);
   let chart = null;
   let chartRuns = [];
 
@@ -262,6 +264,41 @@ export function setUpTests({ h, ago, plural, num }) {
     );
   }
 
+  // The tests that passed only when run again, in the runs kept, the latest
+  // first: in how many runs, when last, and what it failed with there (a run
+  // from before that was kept names only the test).
+  function drawFlaky() {
+    const list = reply.flakyTests ?? [];
+    if (!list.length) return flakyBox.replaceChildren();
+    flakyBox.replaceChildren(
+      h('h3', {}, 'Flaky tests, the latest first'),
+      h('p', { class: 'muted' }, `Tests that failed and then passed when run again, in the ${plural(reply.runs.length, 'run', 'runs')} kept. Each is a fault in the test or the game until it is fixed.`),
+      h(
+        'div',
+        { class: 'usage-wrap' },
+        h(
+          'table',
+          { class: 'usage tests-flaky' },
+          h('thead', {}, h('tr', {}, ...['Test', 'Runs', 'Latest', 'What it failed with'].map((t) => h('th', { scope: 'col' }, t)))),
+          h(
+            'tbody',
+            {},
+            ...list.map((f) =>
+              h(
+                'tr',
+                { 'data-test': f.test },
+                h('th', { scope: 'row' }, f.test, f.last.job ? h('div', { class: 'muted' }, f.last.job) : null),
+                h('td', {}, String(f.runs)),
+                h('td', {}, ago(f.last.startedAt), h('div', { class: 'muted' }, h('code', {}, short(f.last.commit)))),
+                h('td', {}, f.last.error ? h('details', {}, h('summary', {}, f.last.error.split('\n')[0].slice(0, 80)), h('pre', { class: 'tests-error' }, f.last.error)) : h('span', { class: 'muted' }, 'not kept')),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   function runRows(run) {
     const [label, look] = STATUS[run.status] ?? [run.status, ''];
     const c = run.counts;
@@ -374,6 +411,7 @@ export function setUpTests({ h, ago, plural, num }) {
     part('now', [running, reply.usual, running.length ? Date.now() : 0], () => drawNow(running));
     part('tiles', [reply.runs.slice(0, reply.usualOf + running.length), reply.usual, minute], drawTiles);
     part('chart', [reply.runs.slice(0, CHART_RUNS + running.length), reply.usual], drawChart);
+    part('flaky', [reply.flakyTests, reply.runs.length, minute], drawFlaky);
     part('runs', [reply.runs, allRuns, [...open]], drawRuns);
     part('files', [reply.files, allFiles], drawFiles);
   }

@@ -5,7 +5,9 @@
 // run on its own at the end. A file that passes gets a line; one that fails
 // gets everything it printed. A file that fails runs again, just its failed
 // tests (node's --test-rerun-failures), up to TEST_RETRIES times (1), and
-// passes if they do: the tests that passed only then are named at the end.
+// passes if they do: the tests that passed only then are named at the end,
+// each with what it failed with first, which is all there is to say why a
+// flaky test failed (TEST_SUMMARY's flakes keep it for the admin page).
 //   npm test -- --touch    also the end-to-end tests with no mouse, as on a touch screen
 //   npm test -- <files or node --test flags>    plain node --test, on just those
 // E2E_SHARDS (how many processes share the end-to-end tests, for each of mouse
@@ -18,8 +20,11 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const FLAGS = ['--test', '--test-timeout=180000', '--test-force-exit'];
+// The most of a failed test's error kept, in characters.
+const ERROR_MAX = 3000;
 const args = process.argv.slice(2);
 const touch = args.includes('--touch');
 const rest = args.filter((arg) => arg !== '--touch');
@@ -46,7 +51,7 @@ async function runAll() {
   const jobs = [...e2e('', {}), ...(touch ? e2e(' with no mouse', { E2E_NO_MOUSE: '1' }) : []), ...files];
   // Where each job's run keeps which of its tests passed, for running only the failed ones again.
   const states = mkdtempSync(join(tmpdir(), 'kids-world-test-'));
-  jobs.forEach((job, k) => Object.assign(job, { state: join(states, `${k}.json`), attempt: 0, flaky: [], ms: 0, again: 0 }));
+  jobs.forEach((job, k) => Object.assign(job, { state: join(states, `${k}.json`), attempt: 0, flaky: [], errors: new Map(), ms: 0, again: 0 }));
   const retries = Number(env.TEST_RETRIES ?? 1);
 
   // How long each took last time, longest first; the end-to-end ones first the very first time.
@@ -67,6 +72,9 @@ async function runAll() {
   const failed = [];
   const again = [];
   const flaky = [];
+  // The tests that passed only when run again: { test, job, error }, its
+  // error the first time it failed.
+  const flakes = [];
   const counts = { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0 };
   console.log(`${jobs.length} test files and shares of the end-to-end tests, up to ${most} at once (${mostE2e} end-to-end)`);
 
@@ -110,10 +118,14 @@ async function runAll() {
         if (last) for (const what of Object.keys(counts)) counts[what] += count(what);
         if (code === 0) {
           console.log(`✔ ${job.name}: ${count('tests')} tests, ${seconds(took)}${job.attempt ? `, passing on run ${job.attempt + 1}` : ''}`);
-          flaky.push(...job.flaky.map((name) => `${name.slice(2)} (${job.name})`));
+          for (const name of new Set(job.flaky)) {
+            flaky.push(`${name.slice(2)} (${job.name})`);
+            flakes.push({ test: name.slice(2), job: job.name, error: job.errors.get(name) ?? null });
+          }
         } else if (!last) {
           console.log(`↻ ${job.name}: failed after ${seconds(took)} (exit ${code}), running ${names.length > 1 ? `its ${names.length} failed tests` : names.length ? 'its failed test' : 'it'} again:${names.map((name) => `\n  ${name}`).join('')}`);
           job.flaky.push(...names);
+          for (const [name, error] of failures(plain)) if (!job.errors.has(name)) job.errors.set(name, error);
           job.attempt++;
           waiting.unshift(job);
         } else {
@@ -141,6 +153,7 @@ async function runAll() {
         counts,
         jobs: jobs.map((job) => ({ name: job.name, ms: job.ms, ...(job.again ? { again: job.again } : {}), ...(failed.includes(job.name) ? { ok: false } : {}) })),
         flaky,
+        flakes,
         failed,
         heldMs: held * 2000,
         atOnce: { jobs: most, e2e: mostE2e, shards, cores },
@@ -149,7 +162,7 @@ async function runAll() {
     } catch {}
   }
   const took = seconds(Date.now() - started);
-  if (flaky.length) console.log(`Passed only when run again (flaky):\n${flaky.map((name) => `  ${name}`).join('\n')}`);
+  if (flakes.length) console.log(`Passed only when run again (flaky):\n${flakes.map((f) => `  ${f.test} (${f.job})${f.error ? `\n${f.error.replace(/^/gm, '      ')}` : ''}`).join('\n')}`);
   if (held) console.log(`Short of memory, new tests were held back for about ${held * 2} s`);
   const tally = `${counts.pass} of ${counts.tests} tests passed${counts.skipped ? `, ${counts.skipped} skipped` : ''}`;
   if (failed.length) {
@@ -173,6 +186,33 @@ function memoryShort() {
   } catch {
     return false;
   }
+}
+
+// What each failed test failed with, from the list of them that ends the spec
+// reporter's output, by its line there (as ✖ and its name): its error, and of
+// the stack only the lines in the project's own files (not node's, nor the
+// packages'), named from the project's folder; at most ERROR_MAX of it.
+function failures(plain) {
+  const found = new Map();
+  const roots = [`${pathToFileURL(process.cwd()).href}/`, `${process.cwd()}/`];
+  for (const entry of (plain.split('✖ failing tests:')[1] ?? '').split(/^test at .*$/m)) {
+    const lines = entry.split('\n');
+    const at = lines.findIndex((line) => /^✖ .+ \([\d.]+ms\)$/.test(line));
+    if (at < 0) continue;
+    const kept = [];
+    for (const line of lines.slice(at + 1)) {
+      if (!/^\s+at /.test(line)) kept.push(line);
+      else if (!line.includes('node_modules') && roots.some((root) => line.includes(root))) kept.push(roots.reduce((l, root) => l.replaceAll(root, ''), line));
+      // The last line of the stack opens what else the error has, in braces.
+      else if (line.endsWith(' {')) kept.push('  {');
+    }
+    while (kept.length && !kept.at(-1).trim()) kept.pop();
+    while (kept.length && !kept[0].trim()) kept.shift();
+    const indent = Math.min(...kept.filter((line) => line.trim()).map((line) => line.match(/^ */)[0].length));
+    const error = kept.map((line) => line.slice(indent)).join('\n');
+    if (error) found.set(lines[at].replace(/ \([\d.]+ms\)$/, ''), error.length > ERROR_MAX ? `${error.slice(0, ERROR_MAX)}…` : error);
+  }
+  return found;
 }
 
 // A test's name as a pattern that matches only it.

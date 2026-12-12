@@ -212,9 +212,32 @@ async function until(page, fn, arg, timeout = 30000 * SLOW) {
           : { note: document.querySelector('#modal .login-note')?.textContent, boxes: [...document.querySelectorAll('#modal input')].map((b) => b.value), says: document.getElementById('modal').textContent.trim().replace(/\s+/g, ' ').slice(0, 120) },
       }))
       .catch(() => null);
-    error.message += ` while waiting for ${String(fn).slice(0, 160)}; page: ${JSON.stringify(state)}`;
+    error.message += ` while waiting for ${String(fn).slice(0, 300)}; page: ${JSON.stringify(state && { ...state, ...(await around(page)) })}`;
     throw error;
   }
+}
+
+// Where you are, what the button beside you says, and what stands near you,
+// for a failure's message: an animal or a parked ride there takes the button
+// (the birthday cake's 🎂 Sing was a hot-air balloon's 🎈 Drive), or stands in
+// your way. Nothing with no game going.
+function around(page) {
+  return page
+    .evaluate(() => {
+      const g = window.kidsWorld?.game;
+      const b = g?.me?.body;
+      if (!b) return {};
+      const round = (v) => Math.round(v * 100) / 100;
+      const ride = document.getElementById('ride');
+      const near = [];
+      for (const c of g.critters?.values() ?? []) {
+        const p = c.model?.group?.position;
+        const d = p ? Math.hypot(p.x - b.x, p.z - b.z) : Infinity;
+        if (d < 4) near.push(`${c.type} ${round(d)}`);
+      }
+      return { me: { at: [b.x, b.y, b.z].map(round), onGround: b.onGround }, button: ride && !ride.hidden ? ride.textContent : undefined, near };
+    })
+    .catch((e) => ({ failedToLook: e.message }));
 }
 const inGame = (page) => until(page, () => window.kidsWorld.session?.started && window.kidsWorld.game?.world, null, 60000 * SLOW);
 
@@ -1594,7 +1617,7 @@ test('an Up Escalator from the toy box goes down with a click, two more clicks o
   await page.evaluate((c) => Object.assign(window.kidsWorld.game.me.body, { x: c.x + 0.5 - c.rx * 0.4, y: c.y, z: c.z + 0.5 - c.rz * 0.4, vx: 0, vy: 0, vz: 0 }), { ...foot, rx, rz });
   await page.evaluate(() => window.kidsWorld.step(1 / 60, 20));
   const riding = await page.evaluate(() => ({ on: Boolean(window.kidsWorld.game.escalator), y: window.kidsWorld.game.me.body.y }));
-  assert.ok(riding.on && riding.y > foot.y, `on its steps (${JSON.stringify(riding)})`);
+  assert.ok(riding.on && riding.y > foot.y, `on its steps (${JSON.stringify({ ...riding, ...(await around(page)) })})`);
   await until(page, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('An escalator!')));
   await page.evaluate(() => window.kidsWorld.step(1 / 60, 150));
   const top = await page.evaluate(() => {
@@ -1602,9 +1625,22 @@ test('an Up Escalator from the toy box goes down with a click, two more clicks o
     const b = kw.game.me.body;
     return { y: b.y, on: Boolean(kw.game.escalator), sticker: Boolean(kw.profile.data.stickers['moving-stairs']) };
   });
-  assert.equal(top.y, foot.y + 3, 'on the deck');
-  assert.ok(!top.on, 'stepped off');
-  assert.ok(top.sticker, 'a sticker for the ride');
+  // Flaky (3 of 100 pushes to 2026-12-12) but not when tried: should it go
+  // wrong again, where you got to, what is near, and every block over its
+  // steps and the deck, a step to each side, by distance along and height.
+  const over = await page.evaluate((c) => {
+    const w = window.kidsWorld.game.world;
+    const found = [];
+    for (let a = -1; a <= 5; a++) for (let s = -1; s <= 1; s++) for (let y = 0; y <= 5; y++) {
+      const id = w.get(c.x + c.rx * a + c.rz * s, c.y + y, c.z + c.rz * a + c.rx * s);
+      if (id) found.push(`${a},${s},${y}:${id}`);
+    }
+    return found.join(' ');
+  }, { ...foot, rx, rz });
+  const seen = JSON.stringify({ top, foot, run: [rx, rz], ...(await around(page)), over });
+  assert.equal(top.y, foot.y + 3, `on the deck: ${seen}`);
+  assert.ok(!top.on, `stepped off: ${seen}`);
+  assert.ok(top.sticker, `a sticker for the ride: ${seen}`);
   assert.deepEqual(pageErrors, []);
   await page.browserContext().close();
 });
@@ -1785,6 +1821,14 @@ test('a birthday party: a friend hears the song round the cake, and with the but
 test('the Birthday Party stamp from the toy box goes down with a click, and its cake is ready to sing to', { skip }, async () => {
   const page = await openPlayer(base + '?p2p=1');
   await makeIsland(page, { online: false, theme: 'Flat Land' });
+  // Nothing to ride where the room goes: the island parks a hot-air balloon
+  // and others near where everyone comes in, and one left standing by the
+  // cake takes its button, 🎈 Drive for 🎂 Sing (island seed 517940506).
+  await page.evaluate(() => {
+    const room = window.kidsWorld.session.link.room;
+    for (const c of [...room.critters.list]) room.critters.remove(c.id);
+  });
+  await until(page, () => window.kidsWorld.game.critters.size === 0);
   await page.click('#btn-toybox');
   await clickButton(page, 'Stamps', '#modal');
   await clickButton(page, 'Birthday Party', '#modal');
@@ -6418,18 +6462,20 @@ test('the admin page shows each player, their login and their islands, folded aw
   }
 });
 
-test('the admin page’s Tests tab: how long the tests took before each push, the one going on now, each run opened to its test files, and the files that took longest beside their usual', { skip }, async () => {
+test('the admin page’s Tests tab: how long the tests took before each push, the one going on now, the flaky tests with what each failed with, each run opened to its test files, and the files that took longest beside their usual', { skip }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kids-world-e2e-'));
   const store = await new KeeperStore(dir).open();
   // Runs ten minutes apart, hours ago, as check.mjs writes them.
   let now = Date.now() - 6 * 3_600_000;
   const runs = new TestRuns({ dir, now: () => now });
-  const add = async (k, ms, { ok = true, full = false, hook = true, jobs = [], failed = [], pid = 2 ** 30 } = {}) => {
+  // flaky: names as test.mjs gave them before it kept what each failed with (flakes).
+  const add = async (k, ms, { ok = true, full = false, hook = true, jobs = [], failed = [], flaky = [], flakes, pid = 2 ** 30 } = {}) => {
     now += 600_000;
     const run = await runs.start({ commit: `${String(k).padStart(7, '0')}${'f'.repeat(33)}`, subject: `Change ${k}`, hook, full, load: 2.5, node: 'v26.0.0', pid });
     now += ms;
     const counts = { tests: 200, pass: failed.length ? 199 : 200, fail: failed.length, cancelled: 0, skipped: 0 };
-    if (ok !== null) await runs.end(run, { ok, copyMs: 1000, testsMs: ms - 1500, summary: { counts, jobs, flaky: [], failed, heldMs: 0, atOnce: { jobs: 4, e2e: 2, shards: 4, cores: 8 } } });
+    if (flakes) flaky = flakes.map((f) => `${f.test} (${f.job})`);
+    if (ok !== null) await runs.end(run, { ok, copyMs: 1000, testsMs: ms - 1500, summary: { counts, jobs, flaky, ...(flakes ? { flakes } : {}), failed, heldMs: 0, atOnce: { jobs: 4, e2e: 2, shards: 4, cores: 8 } } });
   };
   const times = (e2e, sea, engine, again = 0) => [
     { name: 'test/e2e.test.js 1/4', ms: e2e },
@@ -6437,12 +6483,13 @@ test('the admin page’s Tests tab: how long the tests took before each push, th
     { name: 'test/engine.test.js', ms: engine, ...(again ? { again } : {}) },
   ];
   await add(1, 100_000, { jobs: times(80_000, 4000, 2000) });
-  await add(2, 120_000, { jobs: times(95_000, 4200, 2100) });
+  await add(2, 120_000, { jobs: times(95_000, 4200, 2100), flaky: ['a cake to sing to (test/e2e.test.js 2/4)', 'an escalator up (test/e2e.test.js 1/4)'] });
   await add(3, 60_000, { ok: false, failed: ['test/sea.test.js'], jobs: [...times(50_000, 3000, 2000).filter((j) => j.name !== 'test/sea.test.js'), { name: 'test/sea.test.js', ms: 3000, again: 900, ok: false }] });
   // Cut off: its process is gone.
   await add(4, 30_000, { ok: null });
   await add(5, 300_000, { full: true, hook: false, jobs: times(200_000, 9000, 5000) });
-  await add(6, 110_000, { jobs: [...times(90_000, 12_000, 2000, 500), { name: 'test/new.test.js', ms: 1000 }] });
+  const error = 'TimeoutError: Waiting failed\npage: {"button":"🎈 DriveQ","near":["balloon 2.06"]}\n    at TestContext.<anonymous> (test/e2e.test.js:1843:9)';
+  await add(6, 110_000, { jobs: [...times(90_000, 12_000, 2000, 500), { name: 'test/new.test.js', ms: 1000 }], flakes: [{ test: 'a cake to sing to', job: 'test/e2e.test.js 1/4', error }] });
   // Going on now, in this process, half a minute in.
   now = Date.now() - 30_000;
   await runs.start({ commit: `0000007${'f'.repeat(33)}`, subject: 'Change 7', hook: true, full: false });
@@ -6474,6 +6521,21 @@ test('the admin page’s Tests tab: how long the tests took before each push, th
     const legend = await page.$eval('.tests-legend', (el) => el.textContent);
     for (const bit of ['Passed', 'Passed, full (CHECK_FULL)', 'Failed', 'Usually, 1 min 50 s']) assert.ok(legend.includes(bit), bit);
 
+    // The flaky tests, the latest first: in how many runs, when last, and
+    // what it failed with there, under its first line; or that it was not kept.
+    const flaky = await page.$$eval('.tests-flaky tbody tr', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent)));
+    assert.deepEqual(
+      flaky.map((f) => [f[0], f[1], f[2].slice(-7), f[3]]),
+      [
+        ['a cake to sing to' + 'test/e2e.test.js 1/4', '2', '0000006', `TimeoutError: Waiting failed${error}`],
+        ['an escalator up' + 'test/e2e.test.js 1/4', '1', '0000002', 'not kept'],
+      ],
+    );
+    assert.match(await page.$eval('.tests-flaky', (el) => el.closest('section').querySelector('p').textContent), /in the 7 runs kept/);
+    assert.equal(await page.$eval('.tests-flaky details', (d) => d.open), false, 'what it failed with opens on a click');
+    await page.click('.tests-flaky summary');
+    await until(page, () => document.querySelector('.tests-flaky details').open && document.querySelector('.tests-error').checkVisibility());
+
     // The runs, newest first.
     const rows = await page.$$eval('.tests-runs tbody tr[data-run]', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent)));
     assert.deepEqual(
@@ -6491,6 +6553,7 @@ test('the admin page’s Tests tab: how long the tests took before each push, th
     assert.match(rows[2][0], /by hand$/);
     assert.match(rows[1][0], /pre-push$/);
     assert.match(rows[4][3], /199 of 200failed: test\/sea\.test\.js/);
+    assert.equal(rows[1][3], '200 of 200 · 1 flaky');
 
     // A run opened: how its time went, and each test file's, longest first.
     await page.click('.tests-runs tbody tr:nth-child(2) button');
@@ -11174,6 +11237,21 @@ test('two soul weapons are combined into one and taken apart again, and a duel s
     await clickButton(page, '🚪 Give up this try', '#modal');
     await until(page, () => !window.kidsWorld.session && !document.getElementById('title').hidden);
     assert.deepEqual((await held()).made, ['toon'], 'it waits at the forge');
+  } catch (error) {
+    // Flaky (2 of 100 pushes to 2026-12-01) but not when tried: should a step
+    // fail again, the forge's cards, the show over it and the souls held.
+    const seen = await page
+      .evaluate(() => ({
+        cards: [...document.querySelectorAll('#modal .forge-weapon')].map((c) => `${c.dataset.id}: ${c.textContent.trim().replace(/\s+/g, ' ').slice(0, 60)}`),
+        fusion: document.querySelector('#modal .forge-fusion')?.textContent.trim().replace(/\s+/g, ' '),
+        show: document.querySelector('.soul-show')?.textContent.trim().replace(/\s+/g, ' ').slice(0, 160),
+        screen: Boolean(window.kidsWorld.ui.soulScreen),
+        souls: window.kidsWorld.isle?.data.gear.souls,
+        stickers: window.stickerToasts,
+      }))
+      .catch((e) => `(could not look: ${e.message})`);
+    error.message += `; the forge then: ${JSON.stringify(seen)}`;
+    throw error;
   } finally {
     await page.browserContext().close();
     await games.shutdown();

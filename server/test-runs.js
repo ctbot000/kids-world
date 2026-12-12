@@ -5,9 +5,11 @@
 // one place), written as it starts, running, and again as it ends: whether it
 // passed, how long it took in all, copying the commit out and running the
 // tests, the tests' counts, and how long each test file and each share of the
-// end-to-end tests took (scripts/test.mjs's TEST_SUMMARY). One still marked
-// running whose process is gone was cut off (Ctrl+C on a push, say) and reads
-// as stopped. The newest TEST_RUNS_KEPT are kept.
+// end-to-end tests took (scripts/test.mjs's TEST_SUMMARY), and the tests that
+// passed only when run again, each with what it failed with first. One still
+// marked running whose process is gone was cut off (Ctrl+C on a push, say) and
+// reads as stopped. The newest TEST_RUNS_KEPT are kept; across them, the
+// flaky tests are listed for the admin page, so none goes unnoticed.
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -59,6 +61,36 @@ function brief(run) {
   };
 }
 
+// The tests a run passed only when it ran them again: { test, job, error }.
+// Runs from before their errors were kept name them as "test (job)".
+function flakesOf(run) {
+  if (Array.isArray(run.flakes)) return run.flakes.filter((f) => typeof f?.test === 'string');
+  if (!Array.isArray(run.flaky)) return [];
+  return run.flaky
+    .filter((name) => typeof name === 'string')
+    .map((name) => {
+      const [, test = name, job = ''] = name.match(/^(.*) \(([^()]*)\)$/) ?? [];
+      return { test, job, error: null };
+    });
+}
+
+// The flaky tests in the runs kept (newest first), the latest first: in how
+// many runs each passed only when run again, and the latest of them, with
+// what it failed with there.
+function flakyOf(runs) {
+  const tests = new Map();
+  for (const run of runs) {
+    const seen = new Set();
+    for (const f of flakesOf(run)) {
+      const t = tests.get(f.test);
+      if (!t) tests.set(f.test, { test: f.test, runs: 1, last: { id: run.id, commit: run.commit ?? '', subject: run.subject ?? '', startedAt: run.startedAt, job: f.job ?? '', error: typeof f.error === 'string' ? f.error : null } });
+      else if (!seen.has(f.test)) t.runs++;
+      seen.add(f.test);
+    }
+  }
+  return [...tests.values()];
+}
+
 // How long each test file (and share of the end-to-end tests) took in the
 // latest run that passed, longest first, beside how long it usually takes:
 // over the runs of its kind that passed (passed, which has it among them).
@@ -103,8 +135,9 @@ export class TestRuns {
     const endedAt = this.now();
     const ended = { ...run, status: ok ? 'passed' : 'failed', endedAt, ms: endedAt - run.startedAt, copyMs, testsMs };
     if (summary) {
-      const { counts = null, jobs = [], flaky = [], failed = [], heldMs = 0, atOnce = null } = summary;
-      Object.assign(ended, { counts, jobs, flaky, failed, heldMs, atOnce });
+      const { counts = null, jobs = [], flaky = [], flakes, failed = [], heldMs = 0, atOnce = null } = summary;
+      // (A commit's own test.mjs runs it: one from before flakes has none.)
+      Object.assign(ended, { counts, jobs, flaky, ...(Array.isArray(flakes) ? { flakes } : {}), failed, heldMs, atOnce });
     }
     await this.write(ended);
     return ended;
@@ -170,8 +203,9 @@ export class TestRuns {
   }
 
   // What the Tests tab shows: every run kept in brief, newest first; how long
-  // a run usually takes, light and full, and its fastest and slowest; and how
-  // long each test file took in the latest run that passed.
+  // a run usually takes, light and full, and its fastest and slowest; the
+  // flaky tests across them; and how long each test file took in the latest
+  // run that passed.
   async summary() {
     const runs = await this.list();
     const passed = (full) => runs.filter((r) => r.status === 'passed' && Boolean(r.full) === full).slice(0, USUAL_OF);
@@ -187,6 +221,7 @@ export class TestRuns {
       usualOf: USUAL_OF,
       usual,
       runs: runs.map(brief),
+      flakyTests: flakyOf(runs),
       files: latest ? filesOf(latest, passed(Boolean(latest.full))) : null,
     };
   }

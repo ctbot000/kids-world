@@ -2902,6 +2902,34 @@ dialog.cc-light img {
   vertical-align: middle;
 }
 
+/* A flaky test's name wraps rather than widening the table; what it failed with opens under its first line. */
+.tests-flaky th[scope='row'] {
+  min-width: 18em;
+  max-width: 36em;
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+}
+
+.usage.tests-flaky td:last-child {
+  text-align: left;
+  white-space: normal;
+}
+
+.tests-flaky summary {
+  cursor: pointer;
+}
+
+.tests-error {
+  max-width: 60em;
+  max-height: 320px;
+  margin: 6px 0 0;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Pictures of what the AI friend built: a row of three for each build. */
 .build-photos {
   list-style: none;

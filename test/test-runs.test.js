@@ -1,9 +1,10 @@
 // The tests' runs before a push, timed for the admin page's Tests tab
 // (server/test-runs.js): each written as it starts and again as it ends, one
 // cut off read as stopped, the newest kept, how long a run usually takes and
-// each test file's time beside its usual; the admin page's API for them; and
-// scripts/check.mjs timing real runs of scripts/test.mjs on commits of a
-// project made for the test, passing and failing, and never in their way.
+// each test file's time beside its usual, and the flaky tests across them; the
+// admin page's API for them; and scripts/check.mjs timing real runs of
+// scripts/test.mjs on commits of a project made for the test, passing, failing
+// and flaky, and never in their way.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
@@ -144,6 +145,40 @@ test('how long a run usually takes, light and full, and each test file’s time 
   assert.deepEqual([none.runs, none.usual, none.files], [[], { light: null, full: null }, null]);
 });
 
+test('the flaky tests across the runs kept, the latest first: in how many runs each, and what it failed with in the latest, where that was kept', async () => {
+  const dir = await tempDir();
+  const now = clock();
+  const runs = new TestRuns({ dir, now, alive: () => false });
+  const add = async (commit, summary) => {
+    now.add(600_000);
+    await runs.end(await runs.start({ commit, subject: commit }), { ok: true, summary: { ...summaryOf({}), ...summary } });
+  };
+  // From before what a flaky test failed with was kept: its name and file only.
+  await add('old', { flaky: ['the cake (test/e2e.test.js 2/4)', 'the escalator (it rose) (test/e2e.test.js 1/4)'] });
+  await add('none', {});
+  // Flaky with a mouse and with none: one run, as far as the count goes.
+  await add('new', {
+    flaky: ['the cake (test/e2e.test.js 3/4)', 'the cake (test/e2e.test.js 3/4 with no mouse)'],
+    flakes: [
+      { test: 'the cake', job: 'test/e2e.test.js 3/4', error: 'TimeoutError: page: {"button":"🎈 DriveQ"}' },
+      { test: 'the cake', job: 'test/e2e.test.js 3/4 with no mouse', error: 'TimeoutError: again' },
+    ],
+  });
+  const s = await runs.summary();
+  assert.deepEqual(
+    s.flakyTests.map((t) => [t.test, t.runs, t.last.commit, t.last.job, t.last.error]),
+    [
+      ['the cake', 2, 'new', 'test/e2e.test.js 3/4', 'TimeoutError: page: {"button":"🎈 DriveQ"}'],
+      ['the escalator (it rose)', 1, 'old', 'test/e2e.test.js 1/4', null],
+    ],
+  );
+  assert.deepEqual(
+    s.runs.map((r) => r.flaky),
+    [2, 0, 2],
+  );
+  assert.deepEqual((await new TestRuns({ dir: await tempDir() }).summary()).flakyTests, []);
+});
+
 test('the admin page reads the runs, and one run whole, from the data folder', async () => {
   const dir = await tempDir();
   const store = await new KeeperStore(dir).open();
@@ -180,7 +215,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false',
 // A project of its own with this test.mjs, an end-to-end test file (as every
 // project test.mjs runs has) and one more, committed; uses: a package one more
 // imports, which the project's own node_modules has.
-async function project({ fail = false, uses = '' } = {}) {
+async function project({ fail = false, uses = '', flaky = false } = {}) {
   const dir = await tempDir();
   const repo = join(dir, 'repo');
   await mkdir(join(repo, 'scripts'), { recursive: true });
@@ -189,6 +224,8 @@ async function project({ fail = false, uses = '' } = {}) {
   const file = (name, body) => `import assert from 'node:assert/strict';\nimport { test } from 'node:test';\ntest('${name}', () => ${body});\n`;
   await writeFile(join(repo, 'test/e2e.test.js'), file('end to end', '{}'));
   await writeFile(join(repo, 'test/sums.test.js'), file('sums', fail ? 'assert.equal(1 + 1, 3)' : 'assert.equal(1 + 1, 2)'));
+  // Fails the first time, in the copy of the commit it runs in, and passes when run again there.
+  if (flaky) await writeFile(join(repo, 'test/flaky.test.js'), `import { existsSync, writeFileSync } from 'node:fs';\n${file('fails the first time', "{\n  if (existsSync('.flaked')) return;\n  writeFileSync('.flaked', '');\n  assert.equal('🎈 Drive', '🎂 Sing');\n}")}`);
   if (uses) {
     await writeFile(join(repo, 'test/uses.test.js'), `import two from '${uses}';\n${file('uses', 'assert.equal(two, 2)')}`);
     await writeFile(join(repo, '.gitignore'), 'node_modules/\n');
@@ -275,4 +312,29 @@ test('check.mjs times a failing run by hand, with the test file that failed and 
   assert.equal(sums.ok, false);
   assert.ok(sums.again > 0, 'its failed test was run again');
   assert.ok(run.jobs.filter((j) => j.name.startsWith('test/e2e')).every((j) => j.ok !== false));
+});
+
+test('check.mjs keeps a flaky test, one that failed and passed when run again, with what it failed with the first time: the error and its lines in the project, and the admin page lists it', async () => {
+  const { repo, data } = await project({ flaky: true });
+  const ran = check(repo, data);
+  assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+  assert.match(ran.stdout, /Passed only when run again \(flaky\):\n {2}fails the first time \(test\/flaky\.test\.js\)\n {6}AssertionError/);
+  const [run] = await new TestRuns({ dir: data }).list();
+  assert.equal(run.status, 'passed');
+  assert.deepEqual(run.flaky, ['fails the first time (test/flaky.test.js)']);
+  assert.deepEqual(
+    run.flakes.map((f) => [f.test, f.job]),
+    [['fails the first time', 'test/flaky.test.js']],
+  );
+  const { error } = run.flakes[0];
+  assert.match(error, /^AssertionError \[ERR_ASSERTION\]: Expected values to be strictly equal:/);
+  assert.match(error, /^\+ '🎈 Drive'\n- '🎂 Sing'$/m);
+  assert.match(error, /^\{\n {2}generatedMessage: true,$/m, 'what else the error has, in its braces');
+  assert.match(error, /^ {4}at .*\(test\/flaky\.test\.js:\d+:\d+\)$/m, 'its own line in the test, named from the project');
+  assert.doesNotMatch(error, /node:internal|file:\/\/|kids-world-check-/, 'none of node’s lines, nor where the commit was copied to');
+  const { flakyTests } = await new TestRuns({ dir: data }).summary();
+  assert.deepEqual(
+    flakyTests.map((t) => [t.test, t.runs, t.last.job, t.last.error]),
+    [['fails the first time', 1, 'test/flaky.test.js', error]],
+  );
 });
