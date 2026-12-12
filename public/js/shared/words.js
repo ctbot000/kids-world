@@ -58,10 +58,18 @@ export const ISLAND_WORDS = {
 };
 export const ISLAND_PLACES = ['Island', 'Cove', 'Bay', 'Isle', 'Meadow', 'Hills', 'Harbor', 'Beach', 'Valley', 'Garden', 'Village', 'Park'];
 
-export function randomIslandName(theme = 'sunny', random = Math.random) {
+// A name for a new island of `theme`, other than any of `taken` (the names of
+// your own islands, which Make it refuses), whatever their capitals: when the
+// name rolled is one of them, another of that kind's names left, if any is.
+export function randomIslandName(theme = 'sunny', random = Math.random, taken = []) {
   const words = ISLAND_WORDS[theme] ?? ISLAND_WORDS.sunny;
-  const place = theme === 'flat' ? pick(['Meadow', 'Park', 'Fields', 'Village', 'Plains'], random) : theme === 'park' ? pick(['Park', 'Island', 'Fair', 'Land', 'Pier', 'Isle'], random) : theme === 'race' ? pick(['Speedway', 'Raceway', 'Circuit', 'Island', 'Isle', 'Track'], random) : theme === 'zoo' ? pick(['Zoo', 'Safari', 'Island', 'Isle', 'Park', 'Gardens'], random) : theme === 'escape' ? pick(['Manor', 'House', 'Island', 'Isle', 'Mansion', 'Hall'], random) : theme === 'grow' ? pick(['Island', 'Isle', 'Acres', 'Plot', 'Land'], random) : pick(ISLAND_PLACES, random);
-  return `${pick(words, random)} ${place}`;
+  const places = theme === 'flat' ? ['Meadow', 'Park', 'Fields', 'Village', 'Plains'] : theme === 'park' ? ['Park', 'Island', 'Fair', 'Land', 'Pier', 'Isle'] : theme === 'race' ? ['Speedway', 'Raceway', 'Circuit', 'Island', 'Isle', 'Track'] : theme === 'zoo' ? ['Zoo', 'Safari', 'Island', 'Isle', 'Park', 'Gardens'] : theme === 'escape' ? ['Manor', 'House', 'Island', 'Isle', 'Mansion', 'Hall'] : theme === 'grow' ? ['Island', 'Isle', 'Acres', 'Plot', 'Land'] : ISLAND_PLACES;
+  const place = pick(places, random);
+  const name = `${pick(words, random)} ${place}`;
+  const mine = new Set(taken.map((other) => String(other).toLocaleLowerCase()));
+  if (!mine.has(name.toLocaleLowerCase())) return name;
+  const left = words.flatMap((word) => places.map((p) => `${word} ${p}`)).filter((other) => !mine.has(other.toLocaleLowerCase()));
+  return left.length ? pick(left, random) : name;
 }
 
 // Invisible characters, all but what emoji are made of (see cleanChat).

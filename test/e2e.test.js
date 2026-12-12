@@ -5173,6 +5173,41 @@ test('an island you made is saved, under the name you typed and in the size you 
   await context.close();
 });
 
+// (Three Flat Land islands of one player's rolled the same name 1 time in
+// 20: Make it refused it, and the quiz book test never got onto its island.)
+test('🎲 New name in Make an island never rolls the name of an island of yours, and Make it refuses one typed again', { skip }, async () => {
+  const page = await openPlayer(base + '?p2p=1');
+  await makeIsland(page, { online: false, theme: 'Flat Land', name: 'Builder Meadow' });
+  await page.click('#btn-settings');
+  await clickButton(page, 'Leave island', '#modal');
+  await until(page, () => !document.getElementById('title').hidden);
+  await page.evaluate(() => {
+    const { profile, ui } = window.kidsWorld;
+    profile.earn(profile.islandPrice(ui.handlers.islands().length));
+  });
+  await clickButton(page, 'Make an island');
+  await clickButton(page, 'Flat Land', '#modal');
+  // Dice that roll Flat Land's first name, the one it has.
+  const rolled = await page.evaluate(() => {
+    const random = Math.random;
+    Math.random = () => 0;
+    try {
+      [...document.querySelectorAll('#modal button')].find((b) => b.textContent.includes('New name')).click();
+    } finally {
+      Math.random = random;
+    }
+    return document.querySelector('#modal .name-input').value;
+  });
+  assert.equal(rolled, 'Builder Park', 'the next name left');
+  const box = await page.$('#modal .name-input');
+  await box.evaluate((el) => (el.value = ''));
+  await box.type('builder MEADOW');
+  await clickButton(page, 'Make it', '#modal');
+  await until(page, () => document.querySelector('#modal .island-name-note')?.textContent === 'One of your islands is called “builder MEADOW” already. Pick another name!');
+  assert.deepEqual(pageErrors, []);
+  await page.browserContext().close();
+});
+
 // ---------------------------------------------------------------- the keeper
 
 // Polls something on this side (the keeper's store) until it holds.

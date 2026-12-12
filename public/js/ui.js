@@ -816,7 +816,7 @@ export class UI {
       nameBox.addEventListener('input', () => say(''));
       const roll = (anew) => {
         if (!anew && (!rolled || nameBox.value !== rolled)) return;
-        rolled = randomIslandName(theme);
+        rolled = randomIslandName(theme, Math.random, this.handlers.islands().map((i) => i.name));
         nameBox.value = rolled;
         say('');
       };
