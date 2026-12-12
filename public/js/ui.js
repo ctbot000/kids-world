@@ -4642,23 +4642,26 @@ export class UI {
               ),
             ),
             // Last in the Bricks tab: the 🔬 Micro tool, for tiny bricks.
-            current === 'bricks' && !grow
-              ? h(
-                  'button',
-                  {
-                    class: `choice micro-choice${g.tool === 'micro' ? ' on' : ''}`,
-                    type: 'button',
-                    onclick: () => {
-                      g.basketPick = null;
-                      g.setTool('micro');
-                      this.closeModal();
-                      this.toast('🔬', 'Tap any side to put tiny bricks on it! ➖ takes them away, 🎨 paints them, and tap ➕ or 🎨 again for the colours. 🧱 Build goes back to whole bricks.');
+            // (Nothing in the other tabs: replaceChildren would write null.)
+            ...(current === 'bricks' && !grow
+              ? [
+                  h(
+                    'button',
+                    {
+                      class: `choice micro-choice${g.tool === 'micro' ? ' on' : ''}`,
+                      type: 'button',
+                      onclick: () => {
+                        g.basketPick = null;
+                        g.setTool('micro');
+                        this.closeModal();
+                        this.toast('🔬', 'Tap any side to put tiny bricks on it! ➖ takes them away, 🎨 paints them, and tap ➕ or 🎨 again for the colours. 🧱 Build goes back to whole bricks.');
+                      },
                     },
-                  },
-                  h('span', { class: 'emoji' }, '🔬'),
-                  'Micro Bricks',
-                )
-              : null,
+                    h('span', { class: 'emoji' }, '🔬'),
+                    'Micro Bricks',
+                  ),
+                ]
+              : []),
           );
         }
       };
