@@ -29,6 +29,12 @@ export class World {
     this.chunksZ = Math.ceil(D / CHUNK);
     // Called as onSet(x, y, z, before, after) for every change.
     this.onSet = null;
+    // Out past its sides, the lanes of its sea bridges (sea-bridges.js
+    // setLanes): beyond(x, y, z), the block in a cell out there, and
+    // hold(body), which holds a body out on one to it (or says it is not).
+    this.lanes = [];
+    this.beyond = null;
+    this.hold = null;
   }
 
   index(x, y, z) {
@@ -39,10 +45,11 @@ export class World {
     return x >= 0 && y >= 0 && z >= 0 && x < this.W && y < this.H && z < this.D;
   }
 
-  // Below the world is solid magic floor; beside and above it is air.
+  // Below the world is solid magic floor; beside and above it is air (but
+  // for its sea bridges' lanes beside it).
   get(x, y, z) {
     if (y < 0) return MAGIC_FLOOR;
-    if (x < 0 || z < 0 || x >= this.W || z >= this.D || y >= this.H) return AIR;
+    if (x < 0 || z < 0 || x >= this.W || z >= this.D || y >= this.H) return this.beyond !== null && y < this.H ? this.beyond(x, y, z) : AIR;
     return this.blocks[(x * this.D + z) * this.H + y];
   }
 

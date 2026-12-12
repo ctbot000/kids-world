@@ -378,12 +378,15 @@ function stepOnce(world, b, input, dt, autoJump, events, move, bounce, ramps) {
     if (hitZ) b.vz = 0;
   }
 
-  // The edges of the world are invisible walls; the sky is open for flyers.
+  // The edges of the world are invisible walls (but out along a sea
+  // bridge: world.hold, sea-bridges.js); the sky is open for flyers.
   const r = b.radius;
-  if (b.x < r) (b.x = r), (b.vx = 0);
-  if (b.z < r) (b.z = r), (b.vz = 0);
-  if (b.x > world.W - r) (b.x = world.W - r), (b.vx = 0);
-  if (b.z > world.D - r) (b.z = world.D - r), (b.vz = 0);
+  if (!world.hold?.(b)) {
+    if (b.x < r) (b.x = r), (b.vx = 0);
+    if (b.z < r) (b.z = r), (b.vz = 0);
+    if (b.x > world.W - r) (b.x = world.W - r), (b.vx = 0);
+    if (b.z > world.D - r) (b.z = world.D - r), (b.vz = 0);
+  }
   if (b.y > world.H + 6) (b.y = world.H + 6), (b.vy = Math.min(0, b.vy));
   if (b.y < 1) {
     b.y = 1;
@@ -442,8 +445,10 @@ export function shove(world, b, dx, dz) {
   if (dx) sweep(world, b, 0, dx);
   if (dz) sweep(world, b, 2, dz);
   const r = b.radius;
-  b.x = Math.min(world.W - r, Math.max(r, b.x));
-  b.z = Math.min(world.D - r, Math.max(r, b.z));
+  if (!world.hold?.(b)) {
+    b.x = Math.min(world.W - r, Math.max(r, b.x));
+    b.z = Math.min(world.D - r, Math.max(r, b.z));
+  }
   return b.x !== x || b.z !== z;
 }
 

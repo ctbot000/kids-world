@@ -435,6 +435,23 @@ function friendBridge() {
   return c.list();
 }
 
+// A sea bridge (sea-bridges.js): as the 🌉 Sea Bridge stamp lays one, with
+// its arch at the end — only its picture, as one is laid out to the
+// island's edge from wherever it is put down (tools.js seaBridgeEdit).
+function seaBridge() {
+  const c = new Cells();
+  for (let z = 0; z <= 9; z++) {
+    for (let x = -2; x <= 2; x++) {
+      const post = (x === -2 || x === 2) && z % 3 === 0 && z < 9;
+      c.put(x, 0, z, post ? B.WOOD : B.PLANKS);
+      if (post) c.put(x, 1, z, B.WOOD);
+      if (post && z % 9 === 0) c.put(x, 2, z, B.LAMP);
+    }
+  }
+  c.put(0, 1, 9, B.SEA_BRIDGE);
+  return c.list();
+}
+
 function rainbow() {
   const c = new Cells();
   const bands = [RED, ORANGE, YELLOW, GREEN, SKY, BLUE, PURPLE];
@@ -1275,6 +1292,8 @@ export const STAMPS = [
   { key: 'camping-tent', name: 'Camping Tent', icon: '⛺', cells: campingTent() },
   { key: 'bridge', name: 'Bridge', icon: '🌉', cells: bridge() },
   { key: 'friend-bridge', name: 'Friend Bridge', icon: '🌁', cells: friendBridge() },
+  // (Laid out to the island's edge from where it is put down: sea: true.)
+  { key: 'sea-bridge', name: 'Sea Bridge', icon: '🌊', cells: seaBridge(), sea: true },
   { key: 'rainbow', name: 'Rainbow', icon: '🌈', cells: rainbow() },
   { key: 'heart', name: 'Big Heart', icon: '💖', cells: heart() },
   { key: 'star', name: 'Big Star', icon: '⭐', cells: star() },

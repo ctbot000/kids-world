@@ -547,6 +547,13 @@ export const WALKWAY = furniture(393, 'walkway', { name: 'Moving Walkway', color
 // has one. Turned to face you, so you cross from where you put it down;
 // it glows a little at night. After the moving walkway.
 export const BRIDGE_GATE = furniture(450, 'bridge-gate', { name: 'Bridge Gate', color: '#5fc4f0', after: 393, category: 'building', light: 7, sound: 'wood', real: 'bridge-gate' });
+// A sea bridge's arch (shared/sea-bridges.js, render/gate-model.js): two
+// stone towers either side of a bridge's planks at the island's very edge,
+// a beam across them and pennants in the colours of the island it leads
+// to. Laid with its planks by the 🌉 Sea Bridge stamp (tools.js
+// seaBridgeEdit), not put down on its own (category: false). You walk
+// through it, out over the sea. Turned to face back along the planks.
+export const SEA_BRIDGE = furniture(454, 'sea-bridge', { name: 'Sea Bridge', color: '#3d8fd6', after: 450, category: false, solid: false, light: 12, sound: 'stone', real: 'sea-bridge' });
 // The block of the same door the other way round: swung open, or shut again.
 export const turnedDoor = (id) => {
   const d = BLOCKS[id];

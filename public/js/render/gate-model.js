@@ -102,6 +102,14 @@ export function gateMaterials(make = (f) => new THREE.MeshPhysicalMaterial({ met
     return mists.get(key);
   };
   out.mists = mists;
+  // A sea bridge's pennants, in the first colour of the mist of the island
+  // it leads to (grey for none yet), made as they are first needed.
+  const flags = new Map();
+  out.flag = (theme = '') => {
+    const key = MIST[theme] ? theme : '';
+    if (!flags.has(key)) flags.set(key, make({ color: mistOf(key)[0], roughness: 0.6, sheen: 0.4, side: THREE.DoubleSide }));
+    return flags.get(key);
+  };
   return out;
 }
 
@@ -167,6 +175,72 @@ export function gateModel(materials, theme = '') {
   group.userData.together = true;
   group.userData.tick = (time) => {
     mistMat.uniforms.uTime.value = time;
+  };
+  return group;
+}
+
+// A sea bridge's arch (blocks.js SEA_BRIDGE, shared/sea-bridges.js): two
+// square stone towers astride the bridge's planks, two cells out either side
+// of its middle, with pointed dark caps, a wooden beam across their tops
+// with a red board and a golden star on it, a lantern hanging inside each
+// tower, and a pennant flying from each cap in the colours of the island it
+// leads to (grey while it leads nowhere). Laid out as the gate is, its foot
+// in the middle of its cell, facing -z, back along the planks; far wider and
+// taller than its cell.
+export const ARCH = { spread: 2, height: 3.3, tower: 0.78 };
+
+function archShapes() {
+  if (shapes.arch) return shapes.arch;
+  const { spread, height, tower } = ARCH;
+  const parts = { wood: [], stone: [], red: [], cap: [], gold: [] };
+  for (const side of [-1, 1]) {
+    const x = side * spread;
+    parts.stone.push({ g: roundedBox(tower, height, tower, 0.06), m: at(x, height / 2 - 0.5, 0) });
+    parts.stone.push({ g: roundedBox(tower + 0.16, 0.14, tower + 0.16, 0.04), m: at(x, height - 0.5, 0) });
+    parts.cap.push({ g: new THREE.ConeGeometry(tower * 0.78, 0.8, 4), m: at(x, height - 0.03, 0, 0, Math.PI / 4) });
+    parts.wood.push({ g: new THREE.CylinderGeometry(0.025, 0.025, 0.7, 8), m: at(x, height + 0.6, 0) });
+    // The lantern, hanging from the beam just inside the tower.
+    parts.gold.push({ g: roundedBox(0.2, 0.28, 0.2, 0.04), m: at(x - side * 0.62, height - 1.32, 0) });
+    parts.wood.push({ g: new THREE.CylinderGeometry(0.015, 0.015, 0.4, 6), m: at(x - side * 0.62, height - 0.98, 0) });
+  }
+  parts.wood.push({ g: roundedBox(spread * 2 + 0.6, 0.22, 0.3, 0.05), m: at(0, height - 0.72, 0) });
+  parts.red.push({ g: roundedBox(1.5, 0.42, 0.12, 0.04), m: at(0, height - 1.04, 0) });
+  for (const z of [-0.07, 0.07]) parts.gold.push({ g: starShape(0.13, 0.03), m: at(0, height - 1.04, z) });
+  const body = {};
+  for (const [k, l] of Object.entries(parts)) if (l.length) body[k] = bake(l);
+  // A pennant: a long triangle off its pole.
+  const flag = new THREE.BufferGeometry();
+  flag.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.16, 0, 0, -0.16, 0, 0.62, 0, 0], 3));
+  flag.computeVertexNormals();
+  shapes.arch = { body, flag };
+  return shapes.arch;
+}
+
+// A whole sea bridge's arch in the materials given (gateMaterials), its
+// pennants in the colours of the kind of island it leads to (`theme`, ''
+// for none). They flutter by group.userData.tick(time).
+export function seaArchModel(materials, theme = '') {
+  const s = archShapes();
+  const group = new THREE.Group();
+  group.name = 'sea-bridge';
+  for (const [k, g] of Object.entries(s.body)) {
+    const m = new THREE.Mesh(g, materials[k]);
+    m.userData.shared = true;
+    group.add(m);
+  }
+  const flags = [];
+  for (const side of [-1, 1]) {
+    const f = new THREE.Mesh(s.flag, materials.flag(theme));
+    f.position.set(side * ARCH.spread, ARCH.height + 0.78, 0);
+    f.userData.shared = true;
+    group.add(f);
+    flags.push(f);
+  }
+  group.userData.tick = (time) => {
+    flags.forEach((f, i) => {
+      f.rotation.y = Math.PI / 2 + Math.sin(time * 2.4 + i) * 0.35;
+      f.updateMatrix();
+    });
   };
   return group;
 }

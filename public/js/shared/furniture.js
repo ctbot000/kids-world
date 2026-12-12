@@ -775,6 +775,19 @@ const MODELS = {
     ];
   },
 
+  // A sea bridge's arch (shared/sea-bridges.js): two stone towers, a beam
+  // across their tops and a pennant on each — its picture as boxes;
+  // render/gate-model.js draws it as itself, wider than its cell, astride
+  // the bridge's planks.
+  'sea-bridge'() {
+    return [
+      box(0, 0, 0.36, 0.18, 1, 0.64, '#a3a9b1', 'plain'),
+      box(0.82, 0, 0.36, 1, 1, 0.64, '#a3a9b1', 'plain'),
+      box(0, 0.8, 0.42, 1, 0.92, 0.58, WOOD, 'planks'),
+      box(0.4, 0.92, 0.47, 0.6, 1, 0.53, '#f2c03a', 'plain'),
+    ];
+  },
+
   // A pet's bed (shared/pets.js): a round basket of woven bands with a soft
   // pink cushion in it and a little pillow at the back, for a pet to curl up
   // in at night.

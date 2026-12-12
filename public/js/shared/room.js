@@ -41,7 +41,8 @@ import { SPLASH_COOL_MS, VolcanoSim } from './volcano.js';
 import { underTent } from './tents.js';
 import { FIG_HEARTS, isMonsterGashapon, kindsOfFigures } from './gashapon.js';
 import { cleanDishFood, DISH_MAX, isDish } from './dish.js';
-import { BRIDGES_MAX, cleanBridgeTo, isGate, packBridge, unpackBridges } from './bridges.js';
+import { BRIDGES_MAX, cleanBridgeTo, cleanIslandLook, isBridge, packBridge, unpackBridges } from './bridges.js';
+import { alongOf, isSeaArch, lanesOf, SEA_BRIDGES_MAX, setLanes, SPAN } from './sea-bridges.js';
 import { CHEST_REACH } from './treasure.js';
 import { isBeast, isFakeMimic } from './beasts.js';
 import { mimicAt } from './book/mimic.js';
@@ -453,7 +454,9 @@ export class Room {
       // A dish picked up (or painted over): what is on it goes with it.
       if (isDish(before) && !isDish(after) && this.dishes.delete(k)) this.sendDishes();
       // A bridge gate picked up (or built over): its bridge goes with it.
-      if (isGate(before) && !isGate(after) && this.bridges.delete(k)) this.broadcast({ t: 'bridge', at: [x, y, z], to: null });
+      // (A sea bridge's arch too, and the bridge on past the edge with it.)
+      if (isBridge(before) && !isBridge(after) && this.bridges.delete(k)) this.broadcast({ t: 'bridge', at: [x, y, z], to: null });
+      if (isSeaArch(before) || isSeaArch(after)) this.lanes();
       // An arcade machine picked up (or painted over): its game goes with it.
       if (gameOfBlock(before) && !gameOfBlock(after)) this.arcadeGone(x, y, z);
       // A Go board picked up: its game goes with it.
@@ -1136,9 +1139,15 @@ export class Room {
     }
     const far = sky ? sky.reach + 60 : 0;
     const within = (v, c, hi) => (sky ? Math.min(c + far, Math.max(c - far, v)) : Math.min(hi, Math.max(0, v)));
-    const x = within(s[0], sky?.c.x, w.W);
+    let x = within(s[0], sky?.c.x, w.W);
     const y = within(s[1], sky?.c.y, w.H + 8);
-    const z = within(s[2], sky?.c.z, w.D);
+    let z = within(s[2], sky?.c.z, w.D);
+    // Out past the island's edge on a sea bridge (sea-bridges.js), as far
+    // as its lane goes.
+    if (!sky && w.hold && (s[0] < 0 || s[2] < 0 || s[0] > w.W || s[2] > w.D)) {
+      const out = { x: s[0], z: s[2], seaBridges: true };
+      if (w.hold(out)) ({ x, z } = out);
+    }
     const state = [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2), +(s[3] % (Math.PI * 2)).toFixed(2), Math.max(0, Math.min(17, s[4] | 0)), s[5] & 0xff];
     p.s = state;
     // Up in the air (or flying, or swimming), for a boss's stomp to miss.
@@ -1362,6 +1371,7 @@ export class Room {
     this.encoded = null;
     this.hookWorld();
     Object.assign(this, { drawings, kits, dishes, bridges, regrow });
+    this.lanes();
     for (const c of this.critters.list) {
       c.x += dx;
       c.z += dz;
@@ -4313,19 +4323,33 @@ export class Room {
   // everyone.
   bridgeTo(conn, p, msg) {
     const at = msg.at;
-    if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isInteger) || !isGate(this.world.get(...at))) return;
+    if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isInteger) || !isBridge(this.world.get(...at))) return;
     if (this.shared || this.ownerWho) return this.notice(conn, `${this.world.name} stays just as it is — no building here!`);
     if (this.settings.build === 'host' && p.id !== this.host) return this.notice(conn, 'The island owner is the only builder right now.');
     const to = msg.to === null ? null : cleanBridgeTo(msg.to, this.code);
     if (msg.to !== null && !to) return;
     const k = this.world.index(...at);
+    const sea = isSeaArch(this.world.get(...at));
     if (to && !this.bridges.has(k) && this.bridges.size >= BRIDGES_MAX) return this.notice(conn, `This island has ${BRIDGES_MAX} bridges already!`);
-    if (to) this.bridges.set(k, { x: at[0], y: at[1], z: at[2], to });
+    if (to && sea && !this.bridges.has(k) && [...this.bridges.values()].filter((b) => isSeaArch(this.world.get(b.x, b.y, b.z))).length >= SEA_BRIDGES_MAX) return this.notice(conn, `This island has ${SEA_BRIDGES_MAX} sea bridges already!`);
+    // A sea bridge's look of the island it leads to: as sent, or kept while
+    // it leads to the same island still.
+    const was = this.bridges.get(k);
+    const look = sea && to ? cleanIslandLook(msg.look) || (was?.to.code === to.code ? (was.look ?? '') : '') : '';
+    if (to) this.bridges.set(k, { x: at[0], y: at[1], z: at[2], to, ...(look ? { look } : {}) });
     else if (!this.bridges.delete(k)) return;
-    // (quiet: a gate's island named as someone comes over from it, which
-    // tells them nothing.)
-    this.broadcast({ t: 'bridge', pid: p.id, at, to, ...(msg.quiet === true ? { quiet: true } : {}) });
+    if (sea) this.lanes();
+    // (quiet: a gate's island named as someone comes over from it, or its
+    // look brought over, which tells them nothing.)
+    this.broadcast({ t: 'bridge', pid: p.id, at, to, ...(look ? { look } : {}), ...(msg.quiet === true ? { quiet: true } : {}) });
     this.changed();
+  }
+
+  // The lanes of the island's sea bridges out past its edge, for its world
+  // to hand out the cells of and hold everyone out there to
+  // (sea-bridges.js setLanes).
+  lanes() {
+    setLanes(this.world, lanesOf(this.world, [...this.bridges.values()]));
   }
 
   // Someone going over the bridge at the gate at `at` (main.js
@@ -4334,9 +4358,12 @@ export class Room {
   // friends on it can follow them over (ui.js followDialog).
   crossed(conn, p, msg) {
     const at = msg.at;
-    if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isInteger) || !isGate(this.world.get(...at))) return;
+    if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isInteger) || !isBridge(this.world.get(...at))) return;
     const b = this.bridges.get(this.world.index(...at));
-    if (!b || Math.hypot(p.s[0] - at[0] - 0.5, p.s[2] - at[2] - 0.5) > REACH + 2 || Math.abs(p.s[1] - at[1]) > 4) return;
+    if (!b) return;
+    // Over a sea bridge, from out in its middle; over a gate, from at it.
+    const lane = this.world.lanes.find((l) => l.x === at[0] && l.y === at[1] && l.z === at[2]);
+    if (lane ? alongOf(lane, this.world, p.s[0], p.s[2]) < SPAN - 4 : Math.hypot(p.s[0] - at[0] - 0.5, p.s[2] - at[2] - 0.5) > REACH + 2 || Math.abs(p.s[1] - at[1]) > 4) return;
     this.broadcast({ t: 'crossed', pid: p.id, to: b.to }, conn);
   }
 
@@ -4575,6 +4602,7 @@ export class Room {
     }
     // Where the bridge gates still there lead.
     for (const b of unpackBridges(save.bridges, { world: this.world, here: this.code })) this.bridges.set(this.world.index(b.x, b.y, b.z), b);
+    this.lanes();
     this.settings = cleanSettings(save.settings);
     this.passcode = isPasscode(save.passcode) ? save.passcode : '';
     // An island made with ⚔️ Adventure on, from when any island could be

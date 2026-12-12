@@ -29,6 +29,7 @@ import { addProgress, mergeProfiles } from './shared/keeper.js';
 import { makePet, placePet, petPose, stepPet } from './shared/pets.js';
 import { lookWithGear } from './shared/shop.js';
 import { soulOf } from './shared/souls.js';
+import { lookOf } from './shared/sea-bridges.js';
 import { lookHair, lookTall } from './shared/words.js';
 import { generate, SIZES } from './shared/worldgen.js';
 
@@ -472,7 +473,7 @@ function startSession({ link, mode, islandId = null, key, loadingText, first = (
       const crossed = game.hostCrossed;
       if (crossed && !session.followAsked) {
         session.followAsked = true;
-        ui.followDialog(crossed, () => followOver(crossed.to, { code: game.code, name: game.world.name, theme: game.world.theme }), () => backToTitle());
+        ui.followDialog(crossed, () => followOver(crossed.to, { code: game.code, name: game.world.name, theme: game.world.theme, look: noteLook(game, crossed.to.code) }), () => backToTitle());
         return;
       }
       session.goneTimer = setTimeout(() => {
@@ -506,7 +507,7 @@ function startSession({ link, mode, islandId = null, key, loadingText, first = (
       // no gate back here, a word on putting one down.
       if (via) {
         sound.play('bridge');
-        if (!game.arrivedAt && game.mayBuild) setTimeout(() => ui.toast('🌉', `No bridge leads back to ${via.name} from here yet. Put down a 🌉 Bridge Gate to it!`), 900);
+        if (!game.arrivedAt && game.mayBuild) setTimeout(() => ui.toast('🌉', `No bridge leads back to ${via.name} from here yet. Put down a 🌉 Bridge Gate or a 🌊 Sea Bridge to it!`), 900);
       }
       session.onStarted?.();
       if (!profile.data.seenHelp && !watching) {
@@ -522,6 +523,11 @@ function startSession({ link, mode, islandId = null, key, loadingText, first = (
         if (kept && session?.game === game && !game.song) game.playSong(kept.blob, kept.name).catch(() => {});
       });
     }
+  });
+  // Walked out along a sea bridge to its middle (game.js seaCross): over it,
+  // once the frame it was walked in is done (crossing may end this game).
+  game.addEventListener('sea-cross', (e) => {
+    queueMicrotask(() => session?.game === game && crossBridge(e.detail, e.detail.to));
   });
   game.addEventListener('fatal', (e) => {
     if (session?.game !== game) return;
@@ -563,6 +569,8 @@ function endSession(save = true) {
   const s = session;
   clearTimeout(s.goneTimer);
   if (save) saveIsland();
+  // How the island looks, to see it across the sea from a sea bridge to it.
+  if (s.started && !s.lookNoted) noteLook(s.game);
   session = null;
   updateListing();
   s.game.close();
@@ -737,12 +745,16 @@ async function crossBridge(t, to, passcode = '') {
   }
   s.crossing = true;
   game.crossing(t);
+  // How this island looks, taken over the bridge: for that one's sea bridge
+  // back here to show it across the sea (game.js welcome).
+  const look = noteLook(game, to.code);
+  s.lookNoted = true;
   const go = () => {
     if (session !== s) return;
     endSession(true);
     const bridge = { back: from, to };
     const loadingText = `🌉 Over the bridge to ${to.name}…`;
-    const via = { code: from.code, name: from.name, theme: from.theme };
+    const via = { code: from.code, name: from.name, theme: from.theme, ...(look ? { look } : {}) };
     if (own) openIsland(own.id, null, { via, loadingText });
     else visitIsland(to.code, passcode, '', { via, bridge, loadingText });
   };
@@ -752,6 +764,18 @@ async function crossBridge(t, to, passcode = '') {
     ui.loading(`🌉 Over the bridge to ${to.name}…`);
     setTimeout(go, 700);
   } else go();
+}
+
+// How the island `game` is on looks from far off (shared/sea-bridges.js
+// lookOf), mapped round its sea bridge to the island with code `toward`, if
+// it has one, and remembered by its code (storage.js noteLook). Or '' for
+// one never seen from a bridge (the isle, watched unseen, or unknown).
+function noteLook(game, toward = '') {
+  if (!game?.world || !game.me || game.watching || game.shared || !isValidCode(game.code) || !game.renderer.terrain.sea) return '';
+  const lane = game.world.lanes.find((l) => l.to.code === toward);
+  const look = lookOf(game.world, { lanes: game.world.lanes, around: lane ? { x: lane.x, z: lane.z } : null });
+  if (look) storage.noteLook(game.code, look);
+  return look;
 }
 
 // The island a bridge was crossed to could not be reached: back over it to
@@ -1162,6 +1186,8 @@ const titleHandlers = {
   islands: () => storage.listIslands(),
   // Friends' islands you have been on, the latest first, to put a bridge to.
   visitedIslands: () => storage.visitedIslands(),
+  // How an island you have been on looks, for a sea bridge to it ('' if not known).
+  islandLook: (code) => storage.islandLook(code),
   open: (id) => openIsland(id),
   forget: (id) => {
     storage.forgetIsland(id);

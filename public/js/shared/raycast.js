@@ -54,7 +54,8 @@ export function raycast(world, ox, oy, oz, dx, dy, dz, maxDist, stopAt) {
     if (t > maxDist) break;
     // Leaving the world sideways or downward ends the search; above it, keep going.
     if (x < -1 || z < -1 || x > world.W || z > world.D || y < -1) break;
-    const id = world.get(x, y, z);
+    // (A sea bridge's planks past its sides are walked on, never aimed at.)
+    const id = y >= 0 && (x < 0 || z < 0 || x >= world.W || z >= world.D) ? 0 : world.get(x, y, z);
     if (stopAt(id, x, y, z, startId, t)) return { x, y, z, nx, ny, nz, dist: t, id };
   }
   return null;

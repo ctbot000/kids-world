@@ -14,6 +14,7 @@
 import * as B from './blocks.js';
 import { cellNear } from './arcade.js';
 import { isValidCode } from './codes.js';
+import { isSeaArch, readLook } from './sea-bridges.js';
 import { THEMES } from './worldgen.js';
 import { cleanIslandName } from './words.js';
 
@@ -22,10 +23,13 @@ export const BRIDGES_MAX = 32;
 
 // Whether a block is a bridge gate, any way it faces.
 export const isGate = (id) => B.BLOCKS[id]?.model === 'bridge-gate';
+// Whether it is either way to another island: a bridge gate, or a sea
+// bridge's arch (sea-bridges.js), which leads somewhere as a gate does.
+export const isBridge = (id) => isGate(id) || isSeaArch(id);
 
-// The bridge gate nearest a body standing at it: { x, y, z, key } of its
-// cell, or null.
-export const gateNear = (world, body, reach = 2.4) => cellNear(world, body, (id) => (isGate(id) ? {} : null), reach);
+// The bridge gate (or sea bridge's arch) nearest a body standing at it: {
+// x, y, z, key } of its cell, or null.
+export const gateNear = (world, body, reach = 2.4) => cellNear(world, body, (id) => (isBridge(id) ? {} : null), reach);
 
 // Where a gate leads, as anyone sent it, tidied: { code, name, theme }, or
 // null. Never `here`, the island it stands on. A name that is none (an
@@ -40,21 +44,27 @@ export function cleanBridgeTo(raw, here = '') {
 }
 
 // A gate and where it leads, as the island sends it and saves it:
-// [x, y, z, code, name, theme].
-export const packBridge = ({ x, y, z, to }) => [x, y, z, to.code, to.name, to.theme];
+// [x, y, z, code, name, theme], and for a sea bridge what that island looks
+// like (sea-bridges.js lookOf), when that is known.
+export const packBridge = ({ x, y, z, to, look }) => [x, y, z, to.code, to.name, to.theme, ...(look ? [look] : [])];
 
-// Packed gates back, each { x, y, z, to }: only rows that make sense, on
-// cells of `world` that hold a gate (when a world is given), at most
-// BRIDGES_MAX, never to `here`.
+// A look sent for a sea bridge, if it is one (sea-bridges.js readLook), or ''.
+export const cleanIslandLook = (look) => (typeof look === 'string' && readLook(look) ? look : '');
+
+// Packed gates back, each { x, y, z, to } (and `look`, for a sea bridge's
+// arch with one): only rows that make sense, on cells of `world` that hold
+// a gate or an arch (when a world is given), at most BRIDGES_MAX, never to
+// `here`.
 export function unpackBridges(rows, { world = null, here = '' } = {}) {
   const out = [];
   for (const row of Array.isArray(rows) ? rows : []) {
     if (out.length >= BRIDGES_MAX) break;
     if (!Array.isArray(row) || !row.slice(0, 3).every(Number.isInteger)) continue;
-    const [x, y, z, code, name, theme] = row;
+    const [x, y, z, code, name, theme, raw] = row;
     const to = cleanBridgeTo({ code, name, theme }, here);
-    if (!to || (world && !isGate(world.get(x, y, z)))) continue;
-    out.push({ x, y, z, to });
+    if (!to || (world && !isBridge(world.get(x, y, z)))) continue;
+    const look = world && isSeaArch(world.get(x, y, z)) ? cleanIslandLook(raw) : '';
+    out.push({ x, y, z, to, ...(look ? { look } : {}) });
   }
   return out;
 }

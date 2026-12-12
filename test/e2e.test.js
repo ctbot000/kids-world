@@ -12351,3 +12351,145 @@ test('bridges between islands: a gate put down asks where it goes, 🌉 Cross ta
   assert.deepEqual(pageErrors, []);
   await page.browserContext().close();
 });
+
+test('sea bridges: the stamp lays one from the shore to the edge, asked where it goes; walked out into the mist, over, and out on the sea bridge back there', { skip }, async () => {
+  const page = await openPlayer(base + '?p2p=1', { name: 'Happy Panda', look: { animal: 'panda' } });
+  const here = () => page.evaluate(() => ({ code: window.kidsWorld.game.code, name: window.kidsWorld.game.world.name }));
+  await makeIsland(page, { online: false, theme: 'Flat Land', name: 'Panda Point' });
+  const first = await here();
+  await page.click('#btn-settings');
+  await clickButton(page, 'Leave island', '#modal');
+  await until(page, () => !document.getElementById('title').hidden);
+  await makeIsland(page, { online: false, theme: 'Flat Land', name: 'Bamboo Bay' });
+  const second = await here();
+  // The 🌊 Sea Bridge stamp put down as you would: on the last cell of land
+  // in the middle of a side (stamps.js FACING: 0 +z, 1 +x), looking out to
+  // sea. Asked where it goes, the other island is there to pick, and the
+  // bridge goes on past the island's edge, over the sea.
+  const lay = async (facing, to) => {
+    const shore = await page.evaluate((facing) => {
+      const kw = window.kidsWorld;
+      const g = kw.game;
+      const room = kw.session.link.room;
+      const w = g.world;
+      const [fx, fz] = [
+        [0, 1],
+        [1, 0],
+      ][facing];
+      let x = Math.floor(w.W / 2);
+      let z = Math.floor(w.D / 2);
+      while (w.top(x + fx, z + fz) > w.sea) (x += fx), (z += fz);
+      for (const c of [...room.critters.list]) {
+        if (Math.hypot(c.x - x, c.z - z) < 24) {
+          room.critters.remove(c.id);
+          room.broadcast({ t: 'cdel', id: c.id, by: 0 });
+        }
+      }
+      Object.assign(g.me.body, { x: x - fx * 2 + 0.5, y: w.top(x - fx * 2, z - fz * 2) + 1, z: z - fz * 2 + 0.5, vx: 0, vy: 0, vz: 0, flying: false });
+      g.sendMove(true);
+      kw.renderer.view.yaw = [Math.PI, -Math.PI / 2][facing];
+      g.tool = 'stamp';
+      g.stamp = 'sea-bridge';
+      const y = w.top(x, z);
+      const hit = { x, y, z, nx: 0, ny: 1, nz: 0, id: w.get(x, y, z), dist: 3 };
+      g.commit(g.plan(hit), hit);
+      g.tool = 'build';
+      return { x, z };
+    }, facing);
+    await until(page, () => !document.getElementById('modal').hidden && document.querySelector('#modal h2').textContent.includes('Sea Bridge'));
+    await clickSwitch(page, `#modal button[aria-label="Make the bridge go to ${to.name}"]`);
+    await until(page, (code) => window.kidsWorld.game.world.lanes.some((l) => l.to.code === code) && document.getElementById('modal').hidden, to.code);
+    const lane = await page.evaluate(() => {
+      const { x, y, z, ox, oz } = window.kidsWorld.game.world.lanes[0];
+      return { x, y, z, ox, oz };
+    });
+    assert.deepEqual([lane.ox, lane.oz], [[0, 1], [1, 0]][facing], 'out the way you looked');
+    assert.ok(Math.abs(lane.x - shore.x) + Math.abs(lane.z - shore.z) > 2, 'out at the edge');
+    return lane;
+  };
+  // Up to the arch on its planks (🌊 Sea Bridge shows there), then on, out
+  // over the sea, into the mist in the middle: over to the other island.
+  const walkOver = async (lane, to) => {
+    await page.evaluate((lane) => {
+      const kw = window.kidsWorld;
+      Object.assign(kw.game.me.body, { x: lane.x + 0.5 - lane.ox * 2, y: lane.y, z: lane.z + 0.5 - lane.oz * 2, vx: 0, vy: 0, vz: 0, flying: false });
+      kw.game.sendMove(true);
+      for (let i = 0; i < 30; i++) kw.step(1 / 60, 1);
+    }, lane);
+    await until(page, () => !document.getElementById('ride').hidden && document.getElementById('ride').textContent.includes('🌊 Sea Bridge'));
+    const yaw = Math.atan2(-lane.ox, -lane.oz);
+    await page.evaluate(async (yaw) => {
+      const kw = window.kidsWorld;
+      const g = kw.game;
+      kw.renderer.view.yaw = yaw;
+      kw.input.keys.add('KeyW');
+      try {
+        // (Ten steps a picture: drawing each is slow without a GPU.)
+        for (let i = 0; i < 72 && kw.game === g && !kw.session?.crossing; i++) {
+          kw.step(1 / 60, 10);
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      } finally {
+        kw.input.keys.delete('KeyW');
+      }
+    }, yaw);
+    await until(page, (code) => window.kidsWorld.session?.started && window.kidsWorld.game.code === code, to.code, 60000 * SLOW);
+  };
+  const lane2 = await lay(1, first);
+  await walkOver(lane2, first);
+  // No way back on the first island yet: you come out where everyone does, told so.
+  assert.equal(await page.evaluate(() => window.kidsWorld.game.arrivedAt), null);
+  await until(page, (name) => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes(`No bridge leads back to ${name}`)), second.name);
+  const lane1 = await lay(0, second);
+  // How the second island looks went over the bridge with you: it is seen
+  // at the end of this one, its sea bridge back meeting it.
+  assert.ok(await page.evaluate(() => window.kidsWorld.game.world.lanes[0].look.length > 100));
+  await walkOver(lane1, second);
+  // Out on the second island's sea bridge back to the first, in the mist
+  // near its middle, looking back to the island.
+  const out = await page.evaluate(async () => {
+    const S = await import('/js/shared/sea-bridges.js');
+    const kw = window.kidsWorld;
+    const g = kw.game;
+    const b = g.me.body;
+    const lane = S.laneUnder(g.world.lanes, g.world, b);
+    return { at: g.arrivedAt, along: lane && S.alongOf(lane, g.world, b.x, b.z), y: b.y, yaw: kw.renderer.view.yaw, SPAN: S.SPAN, seen: kw.renderer.seaBridges.parts.size };
+  });
+  assert.deepEqual(out.at, { x: lane2.x, y: lane2.y, z: lane2.z });
+  assert.ok(Math.abs(out.along - (out.SPAN - 2)) < 1, `out in the mist: ${JSON.stringify(out)}`);
+  assert.equal(out.y, lane2.y, 'on its planks');
+  assert.ok(Math.abs(out.yaw - Math.atan2(lane2.ox, lane2.oz)) < 0.01, 'looking back to the island');
+  assert.equal(out.seen, 1, 'the first island seen at its end');
+  // And in along it, onto the island (no animal on the shore to stop you:
+  // gone from the page too before a step is taken).
+  const gone = await page.evaluate((lane) => {
+    const room = window.kidsWorld.session.link.room;
+    const ids = [];
+    for (const c of [...room.critters.list]) {
+      if (Math.hypot(c.x - lane.x, c.z - lane.z) < 30) {
+        room.critters.remove(c.id);
+        room.broadcast({ t: 'cdel', id: c.id, by: 0 });
+        ids.push(c.id);
+      }
+    }
+    return ids;
+  }, lane2);
+  await until(page, (ids) => ids.every((id) => !window.kidsWorld.game.critters.has(id)), gone);
+  const back = await page.evaluate(async (yaw) => {
+    const S = await import('/js/shared/sea-bridges.js');
+    const kw = window.kidsWorld;
+    const g = kw.game;
+    kw.input.keys.add('KeyW');
+    kw.renderer.view.yaw = yaw;
+    try {
+      kw.step(1 / 60, 60 * 7);
+    } finally {
+      kw.input.keys.delete('KeyW');
+    }
+    const lane = g.world.lanes[0];
+    return S.alongOf(lane, g.world, g.me.body.x, g.me.body.z);
+  }, out.yaw);
+  assert.ok(back < -3, `on the island: ${back}`);
+  assert.deepEqual(pageErrors, []);
+  await page.browserContext().close();
+});

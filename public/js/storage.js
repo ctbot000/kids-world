@@ -254,6 +254,22 @@ export function noteVisited({ code, name, theme }) {
   save('visited', list.slice(0, MAX_VISITED));
 }
 
+// What islands you have been on look like from far off (shared/
+// sea-bridges.js lookOf), the latest first, to see one across the sea from a
+// sea bridge to it: { code, look } each.
+export const MAX_LOOKS = 8;
+
+export function islandLook(code) {
+  const list = load('looks', []);
+  return (Array.isArray(list) ? list : []).find((v) => v?.code === code && typeof v.look === 'string')?.look ?? '';
+}
+
+export function noteLook(code, look) {
+  const list = load('looks', []);
+  const rest = (Array.isArray(list) ? list : []).filter((v) => v?.code !== code);
+  save('looks', [{ code, look }, ...rest].slice(0, MAX_LOOKS));
+}
+
 export function newIslandId() {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');

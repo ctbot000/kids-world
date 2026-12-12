@@ -6,7 +6,8 @@
 import * as B from './blocks.js';
 import { runOf, slopeOf } from './escalator.js';
 import { cellHitsBody } from './physics.js';
-import { grownTree, placeTemplate, stampByKey } from './stamps.js';
+import { LAY_MAX } from './sea-bridges.js';
+import { FACING, grownTree, placeTemplate, stampByKey } from './stamps.js';
 
 export const MAX_EDIT_CELLS = 8000;
 export const REACH = 24;
@@ -527,11 +528,64 @@ export function stampOrigin(hit) {
 export function stampEdit(world, hit, key, facing) {
   const stamp = stampByKey(key);
   if (!stamp) return { cells: [], collected: [] };
+  if (stamp.sea) return seaBridgeEdit(world, hit, facing);
   const o = new Overlay(world);
   const [ox, oy, oz] = stampOrigin(hit);
   const touched = [];
   for (const [x, y, z, id] of placeTemplate(stamp.cells, ox, oy, oz, facing)) {
     if (o.set(x, y, z, id)) touched.push([x, y, z]);
+  }
+  settle(o, touched);
+  const cells = o.cells();
+  return { cells, collected: collectedBy(world, cells) };
+}
+
+// The 🌉 Sea Bridge stamp (sea-bridges.js): planks five wide from where it
+// is put down straight out the way you look, to the island's very edge, a
+// step over the sea at least, with posts along both sides every third plank
+// and lanterns on every ninth, and its arch at the edge, turned to face back
+// along them. It builds through nothing but air, water and plants (and its
+// planks join any ground they meet): with something in the way of walking
+// along it, the edge too far off (LAY_MAX), or no room beside it for its
+// planks at the edge, it is nothing at all, and `blocked` says why ('way',
+// 'far' or 'side').
+export function seaBridgeEdit(world, hit, facing) {
+  const [x0, oy, z0] = stampOrigin(hit);
+  const { f, r } = FACING[((facing % 4) + 4) % 4];
+  const y = Math.max(oy, world.sea + 1);
+  const nothing = (blocked) => ({ cells: [], collected: [], blocked });
+  // How many planks long, to the edge: this one, and on to the last cell.
+  const n = f[0] > 0 ? world.W - x0 : f[0] < 0 ? x0 + 1 : f[1] > 0 ? world.D - z0 : z0 + 1;
+  if (n < 1 || n > LAY_MAX) return nothing('far');
+  const c = f[0] ? z0 : x0;
+  const side = f[0] ? world.D : world.W;
+  if (c < 2 || c > side - 3 || y < 2 || y + 3 >= world.H) return nothing('side');
+  const o = new Overlay(world);
+  const touched = [];
+  const put = (x, yy, z, id) => {
+    if (B.SOLID[o.get(x, yy, z)] || !o.set(x, yy, z, id)) return;
+    touched.push([x, yy, z]);
+  };
+  const open = (id) => !B.SOLID[id];
+  for (let a = 0; a < n; a++) {
+    const last = a === n - 1;
+    for (let q = -2; q <= 2; q++) {
+      const x = x0 + a * f[0] + q * r[0];
+      const z = z0 + a * f[1] + q * r[1];
+      const post = (q === -2 || q === 2) && a % 3 === 0 && !last;
+      // Nothing in the way of walking along it.
+      if (q >= -1 && q <= 1 && !(open(world.get(x, y + 1, z)) && open(world.get(x, y + 2, z)))) return nothing('way');
+      put(x, y, z, post ? B.WOOD : B.PLANKS);
+      if (post) put(x, y + 1, z, B.WOOD);
+      if (post && a % 9 === 0) put(x, y + 2, z, B.LAMP);
+      // (Walked through: plants in the way are trodden flat.)
+      if (q >= -1 && q <= 1 && B.KIND[world.get(x, y + 1, z)] === B.K_PLANT) o.set(x, y + 1, z, B.AIR);
+    }
+    if (last) {
+      const back = [[1, 0], [0, 1], [-1, 0], [0, -1]].findIndex(([dx, dz]) => dx === -f[0] && dz === -f[1]);
+      o.set(x0 + a * f[0], y + 1, z0 + a * f[1], B.turnedTo(B.SEA_BRIDGE, back));
+      touched.push([x0 + a * f[0], y + 1, z0 + a * f[1]]);
+    }
   }
   settle(o, touched);
   const cells = o.cells();

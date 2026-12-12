@@ -61,6 +61,7 @@ import { environment, Sky } from './sky.js';
 import { RealFlagModel } from './real-models.js';
 import { isRealAnimal, RealAnimal } from './real-animals.js';
 import { NEAR_FADE, Terrain } from './terrain.js';
+import { SeaBridges } from './sea-bridges.js';
 import { setStudio, toyLight } from './toon.js';
 import { cartoonLight } from './cartoon-light.js';
 import { NestModel } from './bluster-models.js';
@@ -245,6 +246,8 @@ export class Renderer {
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.08, 1500);
     this.camera.position.set(0, 40, 40);
     this.terrain = new Terrain(this.scene, atlas);
+    // The island's sea bridges past its edge, and the islands at their ends.
+    this.seaBridges = new SeaBridges(this.scene, this.terrain);
     // (Blocks changed on an island of the Lost Kingdom: shown by its renderer.)
     this.terrain.onCells = (cells) => {
       if (this.vistaReady) this.vista.world?.cellsChanged(cells);
@@ -375,6 +378,7 @@ export class Renderer {
     // blocks' terrain only has its furniture (a treasure chest) to draw.
     this.vistaOn = isVista(world.theme) && !this.vistaFailed;
     this.terrain.setWorld(world, this.gl, this.level ?? 'low', { vista: this.vistaOn, asReal: isVista(world.theme) && this.vistaFailed });
+    this.seaBridges.clear();
     // A dream of the Land of Nod (nod/view.js): no island and no blocks at
     // all, but bodies of any shape hung in a sky of its own, with its own
     // light, and up wherever you are.
@@ -835,6 +839,14 @@ export class Renderer {
     t.group.position.set(-W / 2, 0, -D / 2);
     pivot.add(t.group);
     return pivot;
+  }
+
+  // The island's sea bridges out past its edge (shared/sea-bridges.js
+  // lanesOf: `lanes` on `world`, the island with code `here`), drawn on out
+  // over the sea to the islands they lead to — on an island of blocks.
+  setSeaBridges(world, lanes, here = '') {
+    const blocks = world === this.world && !this.real && !this.cartoon && !this.vistaOn && !this.nod && !this.book;
+    this.seaBridges.set(world, blocks ? lanes : [], here);
   }
 
   removeAvatar(pid) {
@@ -1637,6 +1649,7 @@ export class Renderer {
     this.terrain.update(state.focus, 6);
     this.terrain.updateVisibility(this.camera.position, fogFar);
     this.terrain.animate(this.time, state.time, state.satIn, state.swinging);
+    this.seaBridges.frame(this.time, env, this.camera.position, fogFar);
     this.fires.update(dt, state.focus);
     this.campfireSparks(dt, state.focus);
     this.effects.update(dt);

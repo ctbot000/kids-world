@@ -22,7 +22,7 @@ import { rockingMaterials, rockingModel, rockingAt, rockPhase } from './rocking-
 import { GENTLE, swingMaterials, swingModel, swingAt, swingPhase } from './swing-model.js';
 import { toyMaterial } from './toon.js';
 import { chestMaterials, chestModel } from './chest-model.js';
-import { gateMaterials, gateModel } from './gate-model.js';
+import { gateMaterials, gateModel, seaArchModel } from './gate-model.js';
 import { TILE } from './atlas.js';
 import { isReal, RealWorld } from './real.js';
 import { CartoonWorld, isCartoon } from './cartoon.js';
@@ -461,7 +461,10 @@ function realOnly(world, cx, cz) {
 }
 
 export class Terrain {
-  constructor(scene, atlas) {
+  // share: another Terrain whose textures and materials (and so its light
+  // and fog) this one draws with too (render/sea-bridges.js), and leaves
+  // for it to dispose of.
+  constructor(scene, atlas, { share = null } = {}) {
     this.scene = scene;
     this.atlas = atlas;
     this.group = new THREE.Group();
@@ -490,6 +493,12 @@ export class Terrain {
     this.world = null;
     this.light = null;
     this.studsOn = true;
+    this.shared = Boolean(share);
+    if (share) {
+      for (const k of ['texture', 'foliageTexture', 'uniforms', 'materials', 'studGeometry']) this[k] = share[k];
+      this.feet = new Set();
+      return;
+    }
 
     const tex = new THREE.DataArrayTexture(atlas.data, TILE, TILE, atlas.count);
     tex.format = THREE.RGBAFormat;
@@ -904,6 +913,11 @@ export class Terrain {
       const [x, y, z] = cell ?? [];
       return gateModel(this.gateMaterials, this.bridgeTo.get(`${x},${y},${z}`)?.theme ?? '');
     }
+    if (kind === 'sea-bridge') {
+      this.gateMaterials ??= gateMaterials(toyMaterial);
+      const [x, y, z] = cell ?? [];
+      return seaArchModel(this.gateMaterials, this.bridgeTo.get(`${x},${y},${z}`)?.theme ?? '');
+    }
     if (PARTY_KINDS.has(kind)) {
       this.partyMaterials ??= partyMaterials(toyMaterial);
       return partyModel(this.partyMaterials, kind, cell, this.world, this.party);
@@ -987,8 +1001,10 @@ export class Terrain {
   // animation: their fish stop swimming where no one can see them.
   updateVisibility(eye, fogFar) {
     const far = fogFar + CHUNK * 1.5;
+    // (Drawn somewhere else than the island's own corner: sea-bridges.js.)
+    const at = this.group.position;
     for (const chunk of this.chunks.values()) {
-      const d = Math.hypot((chunk.cx + 0.5) * CHUNK - eye.x, (chunk.cz + 0.5) * CHUNK - eye.z);
+      const d = Math.hypot((chunk.cx + 0.5) * CHUNK + at.x - eye.x, (chunk.cz + 0.5) * CHUNK + at.z - eye.z);
       chunk.group.visible = d < far;
       if (chunk.studs) chunk.studs.visible = this.studsOn && d < STUD_DISTANCE;
     }
@@ -1013,6 +1029,7 @@ export class Terrain {
   dispose() {
     this.clear();
     this.scene.remove(this.group);
+    if (this.shared) return;
     for (const m of Object.values(this.materials)) m.dispose();
     this.texture.dispose();
     this.foliageTexture.dispose();

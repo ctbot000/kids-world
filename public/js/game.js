@@ -7,7 +7,8 @@
 import * as B from './shared/blocks.js';
 import { ARCADE_GAMES, arcadeNear, cellNear, keyOf } from './shared/arcade.js';
 import { dishNear, dishWith, isDish } from './shared/dish.js';
-import { cleanBridgeTo, gateArrival, gateNear, gateTo, isGate, unpackBridges } from './shared/bridges.js';
+import { cleanBridgeTo, cleanIslandLook, gateArrival, gateNear, gateTo, isBridge, isGate, unpackBridges } from './shared/bridges.js';
+import { alongOf, isSeaArch, laneSpot, laneTo, laneUnder, lanesOf, setLanes, SPAN } from './shared/sea-bridges.js';
 import { goBoardNear, isGoBoard } from './shared/go.js';
 import { cleanRound } from './shared/hideseek.js';
 import { figuresOwned, gashaponNear, isGashapon } from './shared/gashapon.js';
@@ -1267,8 +1268,11 @@ export class Game extends EventTarget {
     }
     this.world = World.decode(msg.meta, msg.blocks);
     unpackMicro(this.world, msg.micro);
-    // Where its bridge gates lead (and so where you come out, over one).
+    // Where its bridge gates lead (and so where you come out, over one),
+    // and its sea bridges out past its edge (sea-bridges.js).
     this.bridges = unpackBridges(msg.bridges, { world: this.world, here: msg.code });
+    setLanes(this.world, lanesOf(this.world, this.bridges));
+    this.seaArmed = false;
     this.crossers.clear();
     this.hostCrossed = null;
     this.renderer.setWorld(this.world);
@@ -1286,17 +1290,29 @@ export class Game extends EventTarget {
     for (const pid of [...this.players.keys()]) this.removePlayer(pid, false, true);
     for (const id of [...this.critters.keys()]) this.dropCritter(id);
     const spawn = this.world.spawn;
-    // Over a bridge, at the gate back to the island you came from, if there
-    // is one (shared/bridges.js), facing away from it onto this island.
-    const back = !keep && !this.watching ? gateTo(this.bridges, this.arriveVia) : null;
-    const arrive = back ? gateArrival(this.world, back.x, back.y, back.z) : null;
+    // Over a bridge, on the sea bridge back to the island you came from, out
+    // in the mist on its middle and facing this island (sea-bridges.js), or
+    // at the gate back to it (shared/bridges.js), facing away from it onto
+    // this island, if there is one.
+    const lane = !keep && !this.watching ? laneTo(this.world.lanes, this.arriveVia) : null;
+    const back = lane ?? (!keep && !this.watching ? gateTo(this.bridges.filter((b) => isGate(this.world.get(b.x, b.y, b.z))), this.arriveVia) : null);
+    const mid = lane ? laneSpot(lane, this.world, SPAN - 2) : null;
+    const arrive = lane ? { x: mid.x, y: lane.y, z: mid.z, yaw: mid.yaw } : back ? gateArrival(this.world, back.x, back.y, back.z) : null;
     this.arrivedAt = arrive ? { x: back.x, y: back.y, z: back.z } : null;
     // A gate back known only by its island's code (typed in): come over from
-    // that island, you know its name and look, for everyone here.
+    // that island, you know its name, for everyone here — and over a sea
+    // bridge, how it looks now, to see it across the sea by.
     const from = this.arriveFrom;
-    if (back && this.mayBuild && from?.code === back.to.code && back.to.name === `Island ${back.to.code}` && from.name && from.name !== back.to.name) this.send({ t: 'bridge', at: [back.x, back.y, back.z], to: { code: from.code, name: from.name, theme: from.theme }, quiet: true });
+    if (back && this.mayBuild && from?.code === back.to.code) {
+      const named = back.to.name === `Island ${back.to.code}` && from.name && from.name !== back.to.name;
+      const look = lane && from.look && from.look !== lane.look ? cleanIslandLook(from.look) : '';
+      if (named || look) this.send({ t: 'bridge', at: [back.x, back.y, back.z], to: named ? { code: from.code, name: from.name, theme: from.theme } : back.to, ...(look ? { look } : {}), quiet: true });
+    }
     const body = arrive ? makeBody(arrive.x, arrive.y, arrive.z) : makeBody(keep?.x ?? spawn.x, keep?.y ?? spawn.y, keep?.z ?? spawn.z);
     unstick(this.world, body);
+    // (Yours, and only yours, walks out along sea bridges past the island's
+    // edge: shared/sea-bridges.js holdOn.)
+    body.seaBridges = true;
     this.me = { body, yaw: Math.PI, anim: ANIM.idle, speed: 0 };
     // Watching unseen: up in the air at once, to look about from, with a
     // camera nothing gets in the way of (ghostMove).
@@ -1326,6 +1342,7 @@ export class Game extends EventTarget {
     this.setDrawings(msg.drawings ?? []);
     this.setDishes(msg.dishes ?? []);
     this.renderer.terrain.setBridges(this.bridges);
+    this.renderer.setSeaBridges(this.world, this.world.lanes, msg.code);
     this.emit('bridges');
     // What has been spent on a Grow Island all told (room.js spend).
     this.spent = Number.isFinite(msg.spent) ? msg.spent : 0;
@@ -5335,26 +5352,33 @@ export class Game extends EventTarget {
   }
 
   // Where the gate `t` leads from now on ({ code, name, theme }, or null for
-  // nowhere), for everyone here: the island says whether it can be.
-  setBridge(t, to) {
+  // nowhere), for everyone here: the island says whether it can be. For a
+  // sea bridge's arch, `look`: how that island looks, if known (main.js
+  // keeps the looks of islands you have been on), to see it across the sea.
+  setBridge(t, to, look = '') {
     if (!this.mayBuild) {
       this.emit('notice', { text: this.staysAsMade ? `${this.world.name} stays just as it is — no building here!` : 'The island owner is the only builder right now.', level: 'warn' });
       return false;
     }
     const clean = to === null ? null : cleanBridgeTo(to, this.code);
     if (to !== null && !clean) return false;
-    this.send({ t: 'bridge', at: [t.x, t.y, t.z], to: clean });
+    const seen = clean && isSeaArch(this.world.get(t.x, t.y, t.z)) ? cleanIslandLook(look) : '';
+    this.send({ t: 'bridge', at: [t.x, t.y, t.z], to: clean, ...(seen ? { look: seen } : {}) });
     return true;
   }
 
   // A gate's way changed, by whoever (or the gate went): its mist takes the
-  // colours of the island it leads to, and its name shows over it.
+  // colours of the island it leads to, and its name shows over it. A sea
+  // bridge's goes on past the island's edge to it, or no more.
   bridgeHeard(msg) {
     if (!Array.isArray(msg.at)) return;
     const [x, y, z] = msg.at;
     const to = msg.to ? cleanBridgeTo(msg.to, this.code) : null;
     this.bridges = this.bridges.filter((b) => !(b.x === x && b.y === y && b.z === z));
-    if (to && isGate(this.world.get(x, y, z))) this.bridges.push({ x, y, z, to });
+    const look = to && isSeaArch(this.world.get(x, y, z)) ? cleanIslandLook(msg.look) : '';
+    if (to && isBridge(this.world.get(x, y, z))) this.bridges.push({ x, y, z, to, ...(look ? { look } : {}) });
+    setLanes(this.world, lanesOf(this.world, this.bridges));
+    this.renderer.setSeaBridges(this.world, this.world.lanes, this.code);
     this.renderer.terrain.setBridges(this.bridges);
     if (to && msg.pid === this.pid && !msg.quiet) {
       this.sound.play('collect');
@@ -5377,6 +5401,19 @@ export class Game extends EventTarget {
   // hears where you went.
   crossing(t) {
     this.send({ t: 'cross', at: [t.x, t.y, t.z] });
+  }
+
+  // Out along a sea bridge past its middle, on foot (`on` your body): over
+  // to the island it leads to (main.js crossBridge), once — and once more
+  // only after a step or two back from there.
+  seaCross(on) {
+    const lanes = this.world.lanes;
+    const lane = lanes.length && !this.watching && !this.riding && !this.aboard ? laneUnder(lanes, this.world, on) : null;
+    const out = lane ? alongOf(lane, this.world, on.x, on.z) : -1;
+    if (lane && out > SPAN && this.seaArmed) {
+      this.seaArmed = false;
+      this.emit('sea-cross', lane);
+    } else if (out < SPAN - 2) this.seaArmed = true;
   }
 
   // ------------------------------------------------ the stock market
@@ -8240,7 +8277,7 @@ export class Game extends EventTarget {
     // A bridge gate you put down (on its own, or at the end of a stamped
     // bridge) is asked where it leads, once the island has it (ui.js).
     let gate = null;
-    if (kind !== 'undo') for (let i = 0; i < cells.length && !gate; i += 4) if (isGate(cells[i + 3]) && !isGate(w.get(cells[i], cells[i + 1], cells[i + 2]))) gate = { x: cells[i], y: cells[i + 1], z: cells[i + 2] };
+    if (kind !== 'undo') for (let i = 0; i < cells.length && !gate; i += 4) if (isBridge(cells[i + 3]) && !isBridge(w.get(cells[i], cells[i + 1], cells[i + 2]))) gate = { x: cells[i], y: cells[i + 1], z: cells[i + 2] };
     applyCells(w, cells);
     this.changed(cells);
     if (this.me && !this.seat && !this.aboard) unstick(w, this.riding?.body ?? this.me.body);
@@ -8293,8 +8330,8 @@ export class Game extends EventTarget {
     if (mine && gate?.seq === msg.seq) {
       this.newGate = null;
       let there = false;
-      for (let i = 0; i < msg.cells.length && !there; i += 4) there = msg.cells[i] === gate.x && msg.cells[i + 1] === gate.y && msg.cells[i + 2] === gate.z && isGate(msg.cells[i + 3]);
-      if (there && isGate(w.get(gate.x, gate.y, gate.z)) && !this.bridgeAt(gate.x, gate.y, gate.z)) this.emit('gate-placed', { x: gate.x, y: gate.y, z: gate.z });
+      for (let i = 0; i < msg.cells.length && !there; i += 4) there = msg.cells[i] === gate.x && msg.cells[i + 1] === gate.y && msg.cells[i + 2] === gate.z && isBridge(msg.cells[i + 3]);
+      if (there && isBridge(w.get(gate.x, gate.y, gate.z)) && !this.bridgeAt(gate.x, gate.y, gate.z)) this.emit('gate-placed', { x: gate.x, y: gate.y, z: gate.z });
     }
   }
 
@@ -9147,6 +9184,13 @@ export class Game extends EventTarget {
     const cells = plan.cells;
     if (!cells.length) {
       this.sound.play('no');
+      // A sea bridge that cannot be laid from here (tools.js seaBridgeEdit): why.
+      const why = {
+        way: 'Something is in the way! Stand on the shore, look out to the open sea, and put the 🌊 Sea Bridge down at the water’s edge.',
+        far: 'The edge of the island’s sea is too far from here. Go nearer to it, out along the shore, and look out to sea!',
+        side: 'There is no room for a 🌊 Sea Bridge so near the corner of the island. Try a bit further along the shore!',
+      }[plan.blocked];
+      if (why) this.emit('notice', { text: why, level: 'info' });
       return;
     }
     const kind = plan.kind === 'collect' ? 'pick' : plan.kind;
@@ -9479,6 +9523,9 @@ export class Game extends EventTarget {
     // A bridge gate beside you (shared/bridges.js), for Q to open its window:
     // where it leads, to cross over (ui.js bridgeDialog). Only on foot.
     this.gateTarget = !this.watching && !this.riding && !this.aboard && !this.seat && !this.seatTarget && !this.arcadeTarget && !this.gashaTarget && !this.pianoTarget && !this.tvTarget && !this.stationTarget && !this.classTarget && !this.drawTarget && !this.frameTarget && !this.stoveTarget && !this.goTarget && !this.screenTarget && !this.computerTarget && !this.tankTarget && !this.kitTarget && !this.stockTarget && !this.dishTarget && !this.fireTarget && !this.fireworkTarget && !this.dizzy && !on.flying && on.onGround ? gateNear(this.world, on) : null;
+    // Walked out over the sea along a sea bridge, to its middle: over to
+    // the island it leads to.
+    this.seaCross(on);
     // In an escape house, the puzzle you face: a button, a crate or a dial.
     this.escapeTarget = this.escapeHouse && !this.riding && !this.aboard && !this.seat && !this.dizzy && !on.flying ? puzzleNear(this.world, this.escapeHouse, on, this.me.yaw) : null;
     if (this.escapeHouse) this.escapeHints();
