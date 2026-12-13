@@ -62,7 +62,7 @@ import { battleFound, battleStatus, battleTags } from './isle-battles-view.js';
 import { caughtKey, popKey, seenKey } from './shared/stickers.js';
 import { DISH_MAX, isDish } from './shared/dish.js';
 import { isBridge } from './shared/bridges.js';
-import { isSeaArch, laneSpot, SPAN } from './shared/sea-bridges.js';
+import { floorAt, isSeaArch, laneSpot, SPAN } from './shared/sea-bridges.js';
 import { blockIcon } from './render/atlas.js';
 import { seatOf } from './shared/seats.js';
 import { shirtColor } from './render/avatar.js';
@@ -6013,7 +6013,7 @@ export class UI {
           : t === g.gateTarget
             ? g.bridgeAt(t.x, t.y, t.z)
               ? isSeaArch(g.world.get(t.x, t.y, t.z))
-                ? ['🌊 Sea Bridge', `This bridge goes to ${g.bridgeAt(t.x, t.y, t.z).name}: walk out over the sea to cross`]
+                ? ['🌊 Sea Bridge', `This bridge goes to ${g.bridgeAt(t.x, t.y, t.z).name}: walk along it, over the sea, onto it`]
                 : ['🌉 Cross', `Cross the bridge to ${g.bridgeAt(t.x, t.y, t.z).name}`]
               : ['🌉 Where to?', g.mayBuild ? 'Choose where this bridge goes' : 'This bridge does not go anywhere yet']
             : null;
@@ -7332,7 +7332,7 @@ export class UI {
               h('p', {}, 'This bridge goes to'),
               h('div', { class: 'island-list' }, h('div', { class: 'island-item' }, h('span', { class: 'emoji' }, THEME_ICON[to.theme] ?? '🏝️'), h('div', { class: 'info' }, h('b', { lang: langOf(to.name) || undefined }, to.name), h('span', { class: 'muted' }, `Code ${prettyCode(to.code)}`)))),
               sea
-                ? h('p', {}, `🚶 Walk out along the bridge, over the sea, into the mist in its middle — and on over to ${to.name}!`)
+                ? h('p', {}, `🚶 Walk out along the bridge, over the sea, and on over onto ${to.name}!`)
                 : h(
                     'button',
                     {
@@ -7345,7 +7345,7 @@ export class UI {
                     },
                     '🛶 Cross the bridge',
                   ),
-              h('p', { class: 'muted' }, sea ? `If ${to.name} has a 🌊 Sea Bridge back to this island, you come out on it, out in the mist, and walk the rest of the way.` : `If ${to.name} has a 🌉 Bridge Gate back to this island, you come out right at it.`),
+              h('p', { class: 'muted' }, sea ? `In the middle of the sea it meets ${to.name}’s own 🌊 Sea Bridge back to this island. Until ${to.name} has one, or while nobody is on it, a fence stands across the middle.` : `If ${to.name} has a 🌉 Bridge Gate back to this island, you come out right at it.`),
               g.mayBuild
                 ? h(
                     'button',
@@ -9320,13 +9320,13 @@ export class UI {
         const high = isSeaArch(g.world.get(b.x, b.y, b.z)) ? 4.6 : 2.6;
         tag(`bridge-${b.x},${b.y},${b.z}`, b.x + 0.5, b.y + high, b.z + 0.5, label, () => [h('div', { class: 'label', lang: langOf(b.to.name) || undefined }, label)], 'bridge');
       }
-      // And over the mist on each sea bridge's middle, out at sea, where you
-      // cross over to it (shared/sea-bridges.js).
+      // And over each sea bridge's middle, out at sea, where its half meets
+      // the far island's (shared/sea-bridges.js).
       for (const lane of g.world.lanes) {
         const at = laneSpot(lane, g.world, SPAN);
         if (Math.hypot(at.x - me.x, at.z - me.z) > 70) continue;
         const label = `🌊 ${lane.to.name}`;
-        tag(`sea-${lane.x},${lane.y},${lane.z}`, at.x, lane.y + 4.2, at.z, label, () => [h('div', { class: 'label', lang: langOf(lane.to.name) || undefined }, label)], 'bridge');
+        tag(`sea-${lane.x},${lane.y},${lane.z}`, at.x, floorAt(lane, SPAN) + 4.2, at.z, label, () => [h('div', { class: 'label', lang: langOf(lane.to.name) || undefined }, label)], 'bridge');
       }
     }
     for (const [key, el] of this.advTags) {

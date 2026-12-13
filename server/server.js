@@ -218,7 +218,9 @@ export function createGameServer({
         }
         entry = { room, emptySince: 0 };
         rooms.set(code, entry);
-      } else if (msg.t === 'join') {
+      } else if (msg.t === 'join' || msg.t === 'peek') {
+        // (peek: seeing an island from the far end of a sea bridge to it,
+        // Room.peek.)
         const code = normalizeCode(msg.code);
         entry = isValidCode(code) ? (rooms.get(code) ?? null) : null;
         if (!entry) {
@@ -230,7 +232,7 @@ export function createGameServer({
         return;
       }
       entry.room.attach(conn);
-      entry.room.receive(conn, { ...msg, t: 'join' });
+      entry.room.receive(conn, { ...msg, t: msg.t === 'peek' ? 'peek' : 'join' });
     });
     ws.on('close', () => entry?.room.detach(conn));
   }

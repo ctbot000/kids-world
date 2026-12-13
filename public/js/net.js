@@ -414,6 +414,12 @@ export class GuestLink extends Link {
     if (this.conn?.open && this.heard) sendText(this.conn, JSON.stringify(msg));
   }
 
+  // What it says first if it has to dial again from now on: a link that
+  // only looked at an island (far.js peek), walked onto it, joins it.
+  rejoinWith(joinMessage) {
+    this.joinMessage = joinMessage;
+  }
+
   // Our own peer id is random and disposable, so a peer that loses the
   // signaling server is replaced rather than reconnected.
   createPeer() {
@@ -597,6 +603,10 @@ export class WsLink extends Link {
     this.retryTimer = 0;
     this.lastSeen = 0;
     this.closed = false;
+  }
+
+  rejoinWith(firstMessage) {
+    this.firstMessage = firstMessage;
   }
 
   start(firstMessage) {

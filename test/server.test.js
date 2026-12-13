@@ -8,6 +8,7 @@ import { connect } from 'node:net';
 import { after, before, test } from 'node:test';
 import * as B from '../public/js/shared/blocks.js';
 import { PROTOCOL } from '../public/js/shared/room.js';
+import { SPAN } from '../public/js/shared/sea-bridges.js';
 import { World } from '../public/js/shared/world.js';
 import { applyCells } from '../public/js/shared/tools.js';
 import { createGameServer } from '../server/server.js';
@@ -241,6 +242,40 @@ test('an island file can be opened on the server', async () => {
   assert.equal((await broken.next((m) => m.t === 'error')).code, 'load');
   await a.close();
   await c.close();
+});
+
+test('an island is seen from the far end of a sea bridge to it, and walked onto from there, over the same connection', async () => {
+  const a = await create('Happy Panda');
+  const room = server.rooms.get(a.code).room;
+  const w = room.world;
+  const z = Math.floor(w.D / 2);
+  const y = w.sea + 2;
+  for (let q = -2; q <= 2; q++) w.set(w.W - 1, y - 1, z + q, B.PLANKS);
+  w.set(w.W - 1, y, z, B.turnedTo(B.SEA_BRIDGE, 2));
+  a.send({ t: 'bridge', at: [w.W - 1, y, z], to: { code: '654321', name: 'Candy Bay', theme: 'candy' } });
+  await a.next((m) => m.t === 'bridge');
+  const peek = async (code, from) => {
+    const c = new Client();
+    await c.opened;
+    c.send({ t: 'peek', protocol: PROTOCOL, code, from });
+    c.first = await c.next((m) => m.t === 'welcome' || m.t === 'error');
+    return c;
+  };
+  const nowhere = await peek('999999', '654321');
+  assert.equal(nowhere.first.code, 'missing');
+  const stranger = await peek(a.code, '111111');
+  assert.equal(stranger.first.code, 'unjoined');
+  const c = await peek(a.code, '654321');
+  assert.equal(c.first.you, -1);
+  assert.equal(room.players.size, 1, 'nobody new');
+  c.send({ t: 'join', protocol: PROTOCOL, name: 'Clever Fox', look: { animal: 'fox' }, arrive: { x: w.W + SPAN - 0.5, y, z: z + 0.5, yaw: 0 } });
+  const welcome = await c.next((m) => m.t === 'welcome');
+  assert.ok(welcome.you > 0);
+  const came = await a.next((m) => m.t === 'joined');
+  assert.deepEqual(came.player.s.slice(0, 3), [w.W + SPAN - 0.5, y, z + 0.5]);
+  await a.close();
+  await c.close();
+  await stranger.close();
 });
 
 // ---------------------------------------------------------------- raw frames

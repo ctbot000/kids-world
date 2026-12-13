@@ -590,6 +590,52 @@ export class Terrain {
     for (let cx = 0; cx < world.chunksX; cx++) for (let cz = 0; cz < world.chunksZ; cz++) this.dirty.add(`${cx},${cz}`);
   }
 
+  // This island as drawn, handed to a Terrain of its own sharing these
+  // materials (`parent` holding it), to be seen from another island across
+  // the sea: what walking over a sea bridge leaves behind (renderer.js
+  // crossOver). This one is left with nothing drawn.
+  handOff(parent) {
+    const t = new Terrain(parent, this.atlas, { share: this });
+    t.world = this.world;
+    t.light = this.light;
+    this.moveChunks(this, t);
+    this.world = null;
+    this.light = null;
+    return t;
+  }
+
+  // Another Terrain's island, as it drew it (one across the sea, walked
+  // onto: renderer.js crossOver), drawn here now without drawing it again:
+  // its world, its light and its chunks, and the open sea round it.
+  adopt(other) {
+    this.clear();
+    this.party = new Party();
+    this.dishFood = new Map();
+    this.bridgeTo = new Map();
+    this.world = other.world;
+    this.light = other.light;
+    this.moveChunks(other, this);
+    this.buildSea();
+  }
+
+  moveChunks(from, to) {
+    for (const [key, chunk] of from.chunks) {
+      to.group.add(chunk.group);
+      to.chunks.set(key, chunk);
+    }
+    from.chunks.clear();
+    for (const key of from.dirty) to.dirty.add(key);
+    from.dirty.clear();
+    for (const k of ['tanks', 'campfires']) {
+      for (const [key, v] of from[k]) to[k].set(key, v);
+      from[k].clear();
+    }
+    for (const k of ['banners', 'feet']) {
+      for (const v of from[k]) to[k].add(v);
+      from[k].clear();
+    }
+  }
+
   clear() {
     for (const chunk of this.chunks.values()) this.disposeChunk(chunk);
     this.chunks.clear();
@@ -599,26 +645,50 @@ export class Terrain {
     this.cartoon?.dispose();
     this.cartoon = null;
     this.vista = false;
-    if (this.sea) {
-      this.group.remove(this.sea);
-      this.sea.geometry.dispose();
-      this.floor.geometry.dispose();
-      this.group.remove(this.floor);
-      this.sea = null;
-    }
+    if (this.sea) this.dropSea();
+    this.seaHoles = [];
   }
 
-  // The open sea around the island, and a sandy sea bed under it, out to the horizon.
+  // Islands across the sea, drawn with their own sea round them (sea
+  // bridges: render/sea-bridges.js), each [x0, z0, x1, z1] in this island's
+  // cells: the open sea here leaves them out, as it does this island.
+  setSeaHoles(holes) {
+    const key = holes.map((h) => h.join()).join('|');
+    if (key === (this.seaHoles ?? []).map((h) => h.join()).join('|')) return;
+    this.seaHoles = holes;
+    if (!this.sea) return;
+    this.dropSea();
+    this.buildSea();
+  }
+
+  dropSea() {
+    this.group.remove(this.sea);
+    this.sea.geometry.dispose();
+    this.floor.geometry.dispose();
+    this.group.remove(this.floor);
+    this.sea = null;
+  }
+
+  // The open sea around the island, and a sandy sea bed under it, out to the
+  // horizon (and round any island across the sea: setSeaHoles).
   buildSea() {
     const { W, D, sea } = this.world;
     const R = 1400;
     const y = sea + WATER_TOP - 0.02;
-    const rects = [
-      [-R, -R, W + R, 0],
-      [-R, D, W + R, D + R],
-      [-R, 0, 0, D],
-      [W, 0, W + R, D],
-    ];
+    // Cut up along every edge of the holes, the pieces not in one.
+    const holes = [[0, 0, W, D], ...(this.seaHoles ?? [])];
+    const cuts = (lo, hi, i, j) => [...new Set([lo, hi, ...holes.flatMap((h) => [h[i], h[j]]).filter((v) => v > lo && v < hi)])].sort((a, b) => a - b);
+    const xs = cuts(-R, W + R, 0, 2);
+    const zs = cuts(-R, D + R, 1, 3);
+    const rects = [];
+    for (let i = 0; i + 1 < xs.length; i++) {
+      for (let j = 0; j + 1 < zs.length; j++) {
+        const cx = (xs[i] + xs[i + 1]) / 2;
+        const cz = (zs[j] + zs[j + 1]) / 2;
+        if (holes.some(([x0, z0, x1, z1]) => cx > x0 && cx < x1 && cz > z0 && cz < z1)) continue;
+        rects.push([xs[i], zs[j], xs[i + 1], zs[j + 1]]);
+      }
+    }
     const build = (yy, layer, tint, sky) => {
       const pos = [];
       const uvl = [];
@@ -1001,10 +1071,15 @@ export class Terrain {
   // animation: their fish stop swimming where no one can see them.
   updateVisibility(eye, fogFar) {
     const far = fogFar + CHUNK * 1.5;
-    // (Drawn somewhere else than the island's own corner: sea-bridges.js.)
+    // (Drawn somewhere else than the island's own corner, and turned, as
+    // an island across the sea is: sea-bridges.js.)
     const at = this.group.position;
+    const c = Math.cos(this.group.rotation.y);
+    const s = Math.sin(this.group.rotation.y);
     for (const chunk of this.chunks.values()) {
-      const d = Math.hypot((chunk.cx + 0.5) * CHUNK + at.x - eye.x, (chunk.cz + 0.5) * CHUNK + at.z - eye.z);
+      const x = (chunk.cx + 0.5) * CHUNK;
+      const z = (chunk.cz + 0.5) * CHUNK;
+      const d = Math.hypot(x * c + z * s + at.x - eye.x, -x * s + z * c + at.z - eye.z);
       chunk.group.visible = d < far;
       if (chunk.studs) chunk.studs.visible = this.studsOn && d < STUD_DISTANCE;
     }

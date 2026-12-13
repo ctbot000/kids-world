@@ -42,7 +42,7 @@ import { underTent } from './tents.js';
 import { FIG_HEARTS, isMonsterGashapon, kindsOfFigures } from './gashapon.js';
 import { cleanDishFood, DISH_MAX, isDish } from './dish.js';
 import { BRIDGES_MAX, cleanBridgeTo, cleanIslandLook, isBridge, packBridge, unpackBridges } from './bridges.js';
-import { alongOf, isSeaArch, lanesOf, SEA_BRIDGES_MAX, setLanes, SPAN } from './sea-bridges.js';
+import { alongOf, isSeaArch, laneUnder, lanesOf, SEA_BRIDGES_MAX, setLanes, SPAN } from './sea-bridges.js';
 import { CHEST_REACH } from './treasure.js';
 import { isBeast, isFakeMimic } from './beasts.js';
 import { mimicAt } from './book/mimic.js';
@@ -58,6 +58,7 @@ import { canFloat } from './fishing.js';
 import { applyStroke, blankPicture, cleanStroke, decodePicture, encodePicture, isBlank, isPictureAt, MAX_PICTURES } from './drawing.js';
 import { cleanPiece } from './song.js';
 import { canWatch } from './watch.js';
+import { isValidCode } from './codes.js';
 import { hasPower, METEOR_FALL_MS, ROD_LOB_MS, weaponOf } from './shop.js';
 import { fairShot } from './aim.js';
 import { duelWorld, SoulDuel } from './nod/duel.js';
@@ -169,6 +170,9 @@ const GUESS_EVERY_MS = 10000;
 // without the passcode, within this long.
 const PASS_MS = 30 * 60000;
 const MAX_PASSES = 16;
+// How many pages may see the island at once from the far ends of its sea
+// bridges (peek), at most.
+const MAX_PEEKS = 24;
 // King Grumble's stomp: who it knocks over is worked out this long after he
 // lands, so that a jump only just reaching the host still counts; anyone
 // in the air within this long of then is missed.
@@ -577,15 +581,28 @@ export class Room {
         // nobody else comes in that way.
         this.sendTo(conn, { t: 'error', code: 'locked', text: 'This island is not open to visitors right now.' });
       } else if (c.watch) {
-        // Watching unseen (watch.js): only its pings, and its goodbye.
+        // Watching unseen (watch.js): only its pings, and its goodbye; and,
+        // seeing it from the far end of a sea bridge (peek), walking over
+        // the middle onto it: in as anyone comes in, or, not let in, still
+        // seeing it.
         if (msg.t === 'ping') this.sendTo(conn, { t: 'pong' });
         else if (msg.t === 'leave') {
           this.clients.delete(conn);
           conn.close?.();
+        } else if (msg.t === 'join' && c.peek) {
+          const from = c.peek;
+          c.watch = false;
+          c.peek = '';
+          this.join(conn, c, { ...msg, from });
+          if (!c.pid) {
+            c.watch = true;
+            c.peek = from;
+          }
         }
       } else if (!c.pid) {
         if (msg.t === 'join') this.join(conn, c, msg);
         else if (msg.t === 'watch') this.watch(conn, c, msg);
+        else if (msg.t === 'peek') this.peek(conn, c, msg);
         else if (msg.t === 'ping') this.sendTo(conn, { t: 'pong' });
       } else {
         this.handle(conn, c, msg);
@@ -938,6 +955,10 @@ export class Room {
       this.players.set(p.id, p);
       this.prunePlayers();
     }
+    // Walked over a sea bridge from the island it leads to: out on its half
+    // here, where they are, for everyone to see them come.
+    const over = this.overFrom(msg);
+    if (over) p.s = over;
     if (!token) {
       token = randomToken();
       this.tokens.set(token, p.id);
@@ -975,6 +996,43 @@ export class Room {
     for (const [conn, c] of this.clients) {
       if (this.players.get(c.pid)?.ai) this.sendTo(conn, { t: 'friendWho', who });
     }
+  }
+
+  // Where someone walking over a sea bridge from the island `msg.from` comes
+  // in (msg.arrive, { x, y, z, yaw }, main.js crossSea): out on the half of
+  // that bridge here, near its middle, as a player's state — or null.
+  overFrom(msg) {
+    const a = msg.arrive;
+    if (!a || typeof a !== 'object' || !isValidCode(msg.from) || ![a.x, a.y, a.z].every(Number.isFinite)) return null;
+    const w = this.world;
+    const lane = w.lanes.find((l) => l.to.code === msg.from);
+    const out = { x: a.x, z: a.z, seaBridges: true };
+    if (!lane || !w.hold?.(out) || laneUnder(w.lanes, w, out) !== lane || alongOf(lane, w, out.x, out.z) < SPAN - 6) return null;
+    return [+out.x.toFixed(2), +Math.min(w.H + 8, Math.max(0, a.y)).toFixed(2), +out.z.toFixed(2), Number.isFinite(a.yaw) ? +(a.yaw % (Math.PI * 2)).toFixed(2) : 0, 0, 0];
+  }
+
+  // Someone on the island with the code `from`, seeing this one across the
+  // sea from the far end of a sea bridge (far.js): told everything everyone
+  // hears, as the admin page's watching is, and no player, so nobody is
+  // told — so long as one of this island's own sea bridges leads there (its
+  // owner joined the two). Walking over the middle, they come in (receive).
+  peek(conn, c, msg) {
+    if (msg.protocol !== PROTOCOL) {
+      this.sendTo(conn, { t: 'error', code: 'protocol', text: 'This island needs a newer (or older) Kids World. Reload the page and try again.' });
+      return;
+    }
+    const from = typeof msg.from === 'string' ? msg.from : '';
+    if (this.shared || !isValidCode(from) || from === this.code || !this.world.lanes.some((l) => l.to.code === from)) {
+      this.sendTo(conn, { t: 'error', code: 'unjoined', text: 'No sea bridge on this island leads there.' });
+      return;
+    }
+    if ([...this.clients.values()].filter((o) => o.peek).length >= MAX_PEEKS) {
+      this.sendTo(conn, { t: 'error', code: 'busy', text: 'Lots of friends are looking at this island right now.' });
+      return;
+    }
+    c.watch = true;
+    c.peek = from;
+    this.sendWelcome(conn, c);
   }
 
   // The keeper's admin page watching the island unseen, with a ticket the

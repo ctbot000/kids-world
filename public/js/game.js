@@ -8,7 +8,8 @@ import * as B from './shared/blocks.js';
 import { ARCADE_GAMES, arcadeNear, cellNear, keyOf } from './shared/arcade.js';
 import { dishNear, dishWith, isDish } from './shared/dish.js';
 import { cleanBridgeTo, cleanIslandLook, gateArrival, gateNear, gateTo, isBridge, isGate, unpackBridges } from './shared/bridges.js';
-import { alongOf, isSeaArch, laneSpot, laneTo, laneUnder, lanesOf, setLanes, SPAN } from './shared/sea-bridges.js';
+import { alongOf, isSeaArch, laneSpot, laneTo, laneUnder, lanesOf, placeFar, readLook, RISE_MAX, setLanes, SPAN, turnBy } from './shared/sea-bridges.js';
+import { diffCells } from './far.js';
 import { goBoardNear, isGoBoard } from './shared/go.js';
 import { cleanRound } from './shared/hideseek.js';
 import { figuresOwned, gashaponNear, isGashapon } from './shared/gashapon.js';
@@ -1266,17 +1267,39 @@ export class Game extends EventTarget {
       keep.x += msg.shift[0];
       keep.z += msg.shift[1];
     }
-    this.world = World.decode(msg.meta, msg.blocks);
-    unpackMicro(this.world, msg.micro);
+    // Walked over a sea bridge onto this island (main.js crossSea): the
+    // very world seen across the sea is this one now, changed only where it
+    // changed since.
+    const over = !again && this.over?.code === msg.code ? this.over : null;
+    this.over = null;
+    const world = World.decode(msg.meta, msg.blocks);
+    unpackMicro(world, msg.micro);
+    const seen = over?.world;
+    let changed = null;
+    if (seen && seen.W === world.W && seen.H === world.H && seen.D === world.D && seen.sea === world.sea) {
+      changed = diffCells(seen, world);
+      seen.blocks.set(world.blocks);
+      seen.micro = world.micro;
+      Object.assign(seen, { name: world.name, theme: world.theme, spawn: world.spawn, seed: world.seed });
+      this.world = seen;
+    } else this.world = world;
     // Where its bridge gates lead (and so where you come out, over one),
     // and its sea bridges out past its edge (sea-bridges.js).
     this.bridges = unpackBridges(msg.bridges, { world: this.world, here: msg.code });
     setLanes(this.world, lanesOf(this.world, this.bridges));
     this.seaArmed = false;
+    this.fenceArmed = false;
     this.crossers.clear();
     this.hostCrossed = null;
-    this.renderer.setWorld(this.world);
-    this.renderer.terrain.buildAll();
+    // Walked over, the island drawn across the sea is the island now, as
+    // drawn (renderer.js crossOver); otherwise it is drawn.
+    const crossed = Boolean(over && this.world === seen && this.renderer.crossOver(this.world, over.place));
+    if (crossed) {
+      if (changed.length) this.renderer.terrain.cellsChanged(changed);
+    } else {
+      this.renderer.setWorld(this.world);
+      this.renderer.terrain.buildAll();
+    }
     // A racing island's track, to time laps round (race.js).
     this.raceTrack = raceTrack(this.world);
     this.lap = null;
@@ -1291,7 +1314,7 @@ export class Game extends EventTarget {
     for (const id of [...this.critters.keys()]) this.dropCritter(id);
     const spawn = this.world.spawn;
     // Over a bridge, on the sea bridge back to the island you came from, out
-    // in the mist on its middle and facing this island (sea-bridges.js), or
+    // near its middle and facing this island (sea-bridges.js), or
     // at the gate back to it (shared/bridges.js), facing away from it onto
     // this island, if there is one.
     const lane = !keep && !this.watching ? laneTo(this.world.lanes, this.arriveVia) : null;
@@ -1308,12 +1331,20 @@ export class Game extends EventTarget {
       const look = lane && from.look && from.look !== lane.look ? cleanIslandLook(from.look) : '';
       if (named || look) this.send({ t: 'bridge', at: [back.x, back.y, back.z], to: named ? { code: from.code, name: from.name, theme: from.theme } : back.to, ...(look ? { look } : {}), quiet: true });
     }
-    const body = arrive ? makeBody(arrive.x, arrive.y, arrive.z) : makeBody(keep?.x ?? spawn.x, keep?.y ?? spawn.y, keep?.z ?? spawn.z);
+    let body = arrive ? makeBody(arrive.x, arrive.y, arrive.z) : makeBody(keep?.x ?? spawn.x, keep?.y ?? spawn.y, keep?.z ?? spawn.z);
+    // Walked over: just where you were, as you were, going on the way you
+    // went, in this island's cells.
+    const carry = over?.carry;
+    if (carry) {
+      const at = over.place.fromHome(carry.x, carry.y, carry.z);
+      const [vx, vz] = turnBy(carry.vx, carry.vz, -over.place.k);
+      body = { ...makeBody(at.x, at.y, at.z), vx, vy: carry.vy, vz, onGround: carry.onGround, flying: carry.flying };
+    }
     unstick(this.world, body);
     // (Yours, and only yours, walks out along sea bridges past the island's
     // edge: shared/sea-bridges.js holdOn.)
     body.seaBridges = true;
-    this.me = { body, yaw: Math.PI, anim: ANIM.idle, speed: 0 };
+    this.me = { body, yaw: carry ? over.place.yawFromHome(carry.yaw) : Math.PI, anim: carry?.anim ?? ANIM.idle, speed: carry?.speed ?? 0 };
     // Watching unseen: up in the air at once, to look about from, with a
     // camera nothing gets in the way of (ghostMove).
     this.renderer.free = this.watching;
@@ -1342,7 +1373,7 @@ export class Game extends EventTarget {
     this.setDrawings(msg.drawings ?? []);
     this.setDishes(msg.dishes ?? []);
     this.renderer.terrain.setBridges(this.bridges);
-    this.renderer.setSeaBridges(this.world, this.world.lanes, msg.code);
+    this.seaBridgesChanged();
     this.emit('bridges');
     // What has been spent on a Grow Island all told (room.js spend).
     this.spent = Number.isFinite(msg.spent) ? msg.spent : 0;
@@ -1363,10 +1394,13 @@ export class Game extends EventTarget {
     // The song goes on playing over a reconnect; its pieces come after this.
     if (msg.song?.id !== this.song?.id) this.setSong(msg.song ? { id: msg.song.id, name: songName(msg.song.name), ready: false } : null);
     // An island with a view to show turns you to it as you arrive; over a
-    // bridge, you look on from its gate.
-    const view = !again && Number.isFinite(arrive?.yaw ?? spawn.yaw);
+    // bridge, you look on from its gate. Walked over a sea bridge, the
+    // camera looks on as it did (crossOver turned it, or here).
+    const view = !again && !carry && Number.isFinite(arrive?.yaw ?? spawn.yaw);
     const yaw = arrive?.yaw ?? spawn.yaw;
-    this.renderer.view.yaw = view ? yaw : Math.PI * 0.9;
+    if (carry) {
+      if (!crossed) this.renderer.view.yaw = over.place.yawFromHome(this.renderer.view.yaw);
+    } else this.renderer.view.yaw = view ? yaw : Math.PI * 0.9;
     if (view) {
       this.renderer.view.pitch = ARRIVE_PITCH;
       this.me.yaw = yaw + Math.PI;
@@ -5378,7 +5412,7 @@ export class Game extends EventTarget {
     const look = to && isSeaArch(this.world.get(x, y, z)) ? cleanIslandLook(msg.look) : '';
     if (to && isBridge(this.world.get(x, y, z))) this.bridges.push({ x, y, z, to, ...(look ? { look } : {}) });
     setLanes(this.world, lanesOf(this.world, this.bridges));
-    this.renderer.setSeaBridges(this.world, this.world.lanes, this.code);
+    this.seaBridgesChanged();
     this.renderer.terrain.setBridges(this.bridges);
     if (to && msg.pid === this.pid && !msg.quiet) {
       this.sound.play('collect');
@@ -5403,17 +5437,72 @@ export class Game extends EventTarget {
     this.send({ t: 'cross', at: [t.x, t.y, t.z] });
   }
 
-  // Out along a sea bridge past its middle, on foot (`on` your body): over
-  // to the island it leads to (main.js crossBridge), once — and once more
-  // only after a step or two back from there.
+  // Out along a sea bridge past its middle, on foot (`on` your body): on
+  // the island it leads to now, its half of the bridge under you (main.js
+  // crossSea) — once, and once more only after a step back to this side of
+  // the middle (walked over, you come out short of it: a step back the way
+  // you came is half a block more). Up at the fence across the middle of
+  // one that cannot be walked over: why (sea-fence), once each time you
+  // come up to it.
   seaCross(on) {
     const lanes = this.world.lanes;
     const lane = lanes.length && !this.watching && !this.riding && !this.aboard ? laneUnder(lanes, this.world, on) : null;
     const out = lane ? alongOf(lane, this.world, on.x, on.z) : -1;
-    if (lane && out > SPAN && this.seaArmed) {
+    if (lane && !lane.shut && out > SPAN + 0.25 && this.seaArmed) {
       this.seaArmed = false;
       this.emit('sea-cross', lane);
-    } else if (out < SPAN - 2) this.seaArmed = true;
+    } else if (out < SPAN) this.seaArmed = true;
+    if (lane?.shut && out > SPAN - 1.5 && this.fenceArmed) {
+      this.fenceArmed = false;
+      this.emit('sea-fence', lane);
+    } else if (out < SPAN - 5) this.fenceArmed = true;
+  }
+
+  // Out on a sea bridge, the sky goes over to the far island's as you go
+  // (its time of day and weather, as far.js knows them): half way by the
+  // middle, where you cross, so nothing changes as you do. `b`: where you
+  // are. Returns { time, weather }.
+  skyOver(b) {
+    const env = this.env;
+    const w = this.world;
+    const lane = w.lanes.length && this.fars && !this.watching ? laneUnder(w.lanes, w, b) : null;
+    const there = lane ? this.fars.get(lane.to.code)?.env : null;
+    if (!there) return env;
+    const m = Math.min(1, Math.max(0, alongOf(lane, w, b.x, b.z) / (2 * SPAN)));
+    // (The short way round the clock.)
+    const d = ((((there.time - env.time) % 1) + 1.5) % 1) - 0.5;
+    return { time: (((env.time + d * m) % 1) + 1) % 1, weather: m < 0.5 ? env.weather : there.weather };
+  }
+
+  // The sea bridges here, with what this page knows of the islands they
+  // lead to (this.fars, far.js, from main.js): the height each far half
+  // meets this one at (meet), and whether a fence stands across the middle
+  // (shut) and why (why: 'unjoined', no half back; 'closed', the island not
+  // open; 'busy'; 'steep', the halves too far apart in height to meet) —
+  // then drawn, the islands with them.
+  seaBridgesChanged() {
+    const w = this.world;
+    if (!w) return;
+    const fars = new Map();
+    for (const lane of w.lanes) {
+      const far = this.fars?.get(lane.to.code) ?? null;
+      let meet = null;
+      if (far?.world) {
+        const place = placeFar(lane, w, far.world, far.lanes, this.code);
+        if (place.back) meet = place.back.y + place.dy;
+        fars.set(lane.to.code, far);
+      } else {
+        // Not seen: its half as its look shows it.
+        const look = lane.look ? readLook(lane.look) : null;
+        const arch = look?.arches.find((a) => a.code === this.code);
+        if (arch) meet = arch.y + w.sea - look.sea;
+      }
+      const steep = meet !== null && Math.abs(meet - lane.y) > RISE_MAX;
+      lane.meet = meet ?? undefined;
+      lane.shut = !(meet !== null && !steep && far?.world && far.ready);
+      lane.why = !lane.shut ? '' : steep ? 'steep' : (far?.world && meet === null) || far?.why === 'unjoined' ? 'unjoined' : far?.why === 'busy' ? 'busy' : 'closed';
+    }
+    this.renderer.setSeaBridges(w, w.lanes, this.code, fars);
   }
 
   // ------------------------------------------------ the stock market
@@ -9472,6 +9561,7 @@ export class Game extends EventTarget {
     }
     const env = this.env;
     env.time = advanceTime(env.time, dt, env.mode);
+    this.fars?.tick(dt);
     if (env.twister) env.twister.age += dt;
     const foot = this.tornadoFoot();
     // Swept up by the tornado: off whatever you were on, round you go.
@@ -9587,7 +9677,8 @@ export class Game extends EventTarget {
     this.renderer.updateCamera(dt, this.seat ? { x: b.x, y: b.y - (this.me.anim === ANIM.sit ? 0.45 : 0.95), z: b.z } : this.pianoAt ? { x: b.x, y: b.y - BENCH_H, z: b.z } : b);
     this.selfVisible(this.renderer.camDist > 1.3);
     this.updateAim();
-    this.renderer.frame(dt, { time: env.time, weather: env.weather, tornado: foot, focus: { x: b.x, y: b.y, z: b.z }, ...this.seatMotion() });
+    const sky = this.skyOver(b);
+    this.renderer.frame(dt, { time: sky.time, weather: sky.weather, tornado: foot, focus: { x: b.x, y: b.y, z: b.z }, ...this.seatMotion() });
     // The roar and crackle of a fire, louder the closer you are.
     // A campfire crackles softly, only close by.
     const fire = this.renderer.fires.nearest(b.x, b.y, b.z);
@@ -9811,7 +9902,9 @@ export class Game extends EventTarget {
     }
     if (b.y > 40) this.profile.count('highest', Math.floor(b.y), { max: true });
     // Walking into a wall for a while: maybe stuck in a hole. Offer a way out.
-    const pushing = Math.hypot(move.x, move.y) > 0.5 && b.onGround && !b.flying && speed < 0.3;
+    // (Not out on a sea bridge: up against its fence, flying is no way over;
+    // seaCross said why it is there.)
+    const pushing = Math.hypot(move.x, move.y) > 0.5 && b.onGround && !b.flying && speed < 0.3 && !(w.lanes.length && laneUnder(w.lanes, w, b));
     this.stuckFor = pushing ? (this.stuckFor ?? 0) + dt : 0;
     if (this.stuckFor > 3 && performance.now() > (this.stuckHintAt ?? 0)) {
       this.stuckHintAt = performance.now() + 90000;

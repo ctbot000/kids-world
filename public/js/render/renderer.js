@@ -73,6 +73,8 @@ import { AvatarCards } from './book/cards.js';
 import { BOOK_D, BOOK_VIEW_H } from './book/themes.js';
 import { bookKey, bookLevel } from '../shared/book/stories/index.js';
 import { isVista } from './vista/themes.js';
+import { isReal } from './real.js';
+import { isCartoon } from './cartoon.js';
 
 // All of the biggest edit there can be, a huge tent on a hillside say.
 const MAX_PREVIEW = MAX_EDIT_CELLS;
@@ -843,10 +845,51 @@ export class Renderer {
 
   // The island's sea bridges out past its edge (shared/sea-bridges.js
   // lanesOf: `lanes` on `world`, the island with code `here`), drawn on out
-  // over the sea to the islands they lead to — on an island of blocks.
-  setSeaBridges(world, lanes, here = '') {
-    const blocks = world === this.world && !this.real && !this.cartoon && !this.vistaOn && !this.nod && !this.book;
-    this.seaBridges.set(world, blocks ? lanes : [], here);
+  // over the sea to the islands they lead to (fars, by code: what far.js
+  // knows of them) — on an island of blocks.
+  setSeaBridges(world, lanes, here = '', fars = new Map()) {
+    this.seaBridges.set(world, this.plainBlocks(world) ? lanes : [], here, fars);
+  }
+
+  plainBlocks(world) {
+    return world === this.world && !this.real && !this.cartoon && !this.vistaOn && !this.nod && !this.book;
+  }
+
+  // Walked over a sea bridge onto the island at its far end (game.js
+  // welcome): that island, drawn already across the sea, is the island now,
+  // and the one you came from is across the sea behind you, as it was drawn
+  // — nothing is drawn again, nor does anything move on the screen. world:
+  // the island now, the very world drawn across the sea (far.js); place:
+  // where it was (sea-bridges.js placeFar, from the island you left).
+  // Whether it could; if not, setWorld (and build it) as ever.
+  crossOver(world, place) {
+    const plain = (theme) => !isReal(theme) && !isCartoon(theme) && !isVista(theme) && !nodKey(theme) && !bookKey(theme);
+    if (!this.plainBlocks(this.world) || !plain(world.theme)) return false;
+    const far = this.seaBridges.takeFar(world);
+    if (!far) return false;
+    this.seaBridges.clear();
+    // The island you left, as drawn, to be seen across the sea behind you
+    // (sea-bridges.js keep); this one, as drawn, is the island now.
+    const old = this.terrain.handOff(this.seaBridges.group);
+    this.seaBridges.keep(old);
+    this.terrain.adopt(far);
+    far.dispose();
+    this.world = world;
+    this.effects.setUp(null);
+    this.focus.cloudY = world.H + 22;
+    this.plotMark.visible = false;
+    // The camera where it was, in this island's cells.
+    const v = this.view;
+    const at = place.fromHome(v.smooth.x, v.smooth.y, v.smooth.z);
+    v.smooth.set(at.x, at.y, at.z);
+    v.yaw = place.yawFromHome(v.yaw);
+    return true;
+  }
+
+  // Blocks of the island with code `code` across the sea (its world
+  // `world`, far.js) changed: drawn again.
+  farCells(code, world, cells) {
+    this.seaBridges.cells(code, world, cells);
   }
 
   removeAvatar(pid) {
@@ -1649,7 +1692,7 @@ export class Renderer {
     this.terrain.update(state.focus, 6);
     this.terrain.updateVisibility(this.camera.position, fogFar);
     this.terrain.animate(this.time, state.time, state.satIn, state.swinging);
-    this.seaBridges.frame(this.time, env, this.camera.position, fogFar);
+    this.seaBridges.frame(this.camera.position, fogFar);
     this.fires.update(dt, state.focus);
     this.campfireSparks(dt, state.focus);
     this.effects.update(dt);

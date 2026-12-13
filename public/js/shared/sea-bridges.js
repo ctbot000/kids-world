@@ -1,27 +1,33 @@
-// Sea bridges: a bridge you walk along, over the open sea, to another
-// island. The 🌉 Sea Bridge stamp (tools.js seaBridgeEdit) lays planks
-// from where you stand on the shore straight out to the island's edge, with
-// an arch there (blocks.js SEA_BRIDGE), which leads to another island as a
-// bridge gate does (bridges.js: picked as it is put down, kept by the
-// island). Leading somewhere, the bridge goes on past the edge, out over
-// the sea toward that island, seen far off at its end as it was when anyone
-// last came over from it (its look). Halfway there, in a bank of sea mist,
-// you cross over (main.js crossBridge): you come out in the mist on that
-// island's own sea bridge back here, if it has one, and walk the rest of
-// the way.
+// Sea bridges: a bridge over the open sea that joins two islands. The 🌊
+// Sea Bridge stamp (tools.js seaBridgeEdit) lays planks from where you
+// stand on the shore straight out to the island's edge, with an arch there
+// (blocks.js SEA_BRIDGE), which leads to another island (bridges.js: picked
+// as it is put down, kept by the island). Leading somewhere, the bridge
+// goes on past the edge, out over the sea: this island's half of it, out to
+// the middle. The island it leads to is out there, across the sea, the far
+// end of the bridge lined up with its own sea bridge back here (placeFar),
+// and its half, if it has one, meets this one in the middle (floorAt: the
+// lower half climbs to the higher, a step a plank). Two halves that meet
+// make one bridge, walked across: past the middle you are on the other
+// island, on its half, walking on (main.js crossSea). Without a half back
+// (or while the island cannot be gone to), a fence stands at the middle.
 //
 // Past the island's edge there are no blocks: a bridge's lane out there is
 // cells of its own (beyondAt), which the world hands out for cells past its
 // sides (world.js beyond), and bodies out on it are held to it (holdOn)
-// instead of by the world's invisible walls (physics.js).
+// instead of by the world's invisible walls (physics.js). What this page
+// knows of the far island goes on each lane as it learns it (far.js): meet,
+// the height its half comes in at, here; shut, a fence at the middle.
 import * as B from './blocks.js';
 import { isValidCode } from './codes.js';
 
 // How far the lane goes past the island's edge to the middle of the
-// bridge, where you cross over; and so how far apart two islands with a sea
-// bridge between them are, edge to edge, as each sees the other.
+// bridge, where the two halves meet; and so how far apart two islands with
+// a sea bridge between them are, edge to edge.
 export const SPAN = 20;
 export const GAP = SPAN * 2;
+// How far a half climbs to meet the other, at most.
+export const RISE_MAX = SPAN - 4;
 // How many sea bridges one island has, at most.
 export const SEA_BRIDGES_MAX = 8;
 // How long a look is at most (base64 text).
@@ -85,10 +91,23 @@ export function laneSpot(lane, world, along) {
   return { x, z, yaw: Math.atan2(lane.ox, lane.oz) };
 }
 
+// The floor of a lane's planks (the height walked at) `a` planks out past
+// the edge (1 the first): its arch's floor, out to where the far island's
+// half meets it higher up (lane.meet): from there a plank higher each
+// plank, to be up at its height by the middle, the last three planks of
+// the half (the far half's last ones lie there too). A half meeting a
+// lower one keeps to its own height: that one climbs.
+export function floorAt(lane, a) {
+  const rise = Math.min(RISE_MAX, Math.max(0, (Number.isInteger(lane.meet) ? lane.meet : lane.y) - lane.y));
+  return lane.y + Math.max(0, Math.min(rise, rise - (SPAN - 1 - a)));
+}
+
 // The block in cell (x, y, z) past the island's edge, on one of `lanes`:
-// planks five wide a step under the arch's floor, with wooden posts along
-// both sides every third plank and lanterns on every ninth, out to a plank
-// past the middle. Anything else past the edge is air.
+// planks five wide a step under the floor (floorAt), with wooden posts
+// along both sides every third plank and lanterns on every ninth, out to a
+// plank past the middle; and, the lane shut, a fence across its last plank,
+// two high (one would be stepped over).
+// Anything else past the edge is air.
 export function beyondAt(lanes, world, x, y, z) {
   for (const l of lanes) {
     const a = l.ox > 0 ? x - world.W + 1 : l.ox < 0 ? -x : l.oz > 0 ? z - world.D + 1 : -z;
@@ -96,9 +115,11 @@ export function beyondAt(lanes, world, x, y, z) {
     const q = (l.ox ? z : x) - l.c;
     if (q < -2 || q > 2) continue;
     const side = q === -2 || q === 2;
-    if (y === l.y - 1) return side && a % 3 === 0 ? B.WOOD : B.PLANKS;
-    if (side && a % 3 === 0 && y === l.y) return B.WOOD;
-    if (side && a % 9 === 0 && y === l.y + 1) return B.LAMP;
+    const f = floorAt(l, a);
+    if (y === f - 1) return side && a % 3 === 0 ? B.WOOD : B.PLANKS;
+    if (side && a % 3 === 0 && y === f) return B.WOOD;
+    if (side && a % 9 === 0 && y === f + 1) return B.LAMP;
+    if (l.shut && a === SPAN + 1 && (y === f || y === f + 1) && !side) return B.FENCE;
   }
   return B.AIR;
 }
@@ -355,10 +376,63 @@ export function readLook(text) {
 }
 
 // Turning (dx, dz) a quarter turn k times, the way DIRS go round.
+export const turnBy = (dx, dz, k) => turn(dx, dz, k);
 const turn = (dx, dz, k) => {
   for (let i = 0; i < ((k % 4) + 4) % 4; i++) [dx, dz] = [-dz, dx];
   return [dx, dz];
 };
+
+// Where the island at the far end of `lane` is, from `home` (the island the
+// lane is on, its world; `here`, its code): its own world `far`, turned a
+// quarter turn `k` times and moved so that its sea bridge back here (among
+// `farLanes`, its lanes: `back`) runs back along this one, its arch GAP + 1
+// on from this one's, and its sea on this one's (`dy` higher). With no sea
+// bridge back, as if it had one in the middle of its side facing this way,
+// at this one's height. Returns { k, dy, back, arch, toHome, fromHome,
+// yawToHome, yawFromHome, position, rotation }: toHome(x, y, z) a point of
+// the far island's (its cells' corners at whole numbers) where it is here,
+// as { x, y, z }, and fromHome back; a camera's (or a body's) yaw the same;
+// and position ({ x, y, z }) and rotation (about y) putting a drawing of
+// its cells where they go.
+export function placeFar(lane, home, far, farLanes = [], here = '') {
+  const back = farLanes.find((l) => l.to?.code === here) ?? null;
+  const dy = home.sea - far.sea;
+  const outIndex = dirIndex(lane.ox, lane.oz);
+  let arch;
+  if (back) arch = { x: back.x, y: back.y, z: back.z, out: dirIndex(back.ox, back.oz) };
+  else {
+    const out = (outIndex + 2) % 4;
+    const [fx, fz] = DIRS[out];
+    arch = { x: fx > 0 ? far.W - 1 : fx < 0 ? 0 : Math.floor(far.W / 2), y: lane.y - dy, z: fz > 0 ? far.D - 1 : fz < 0 ? 0 : Math.floor(far.D / 2), out };
+  }
+  const k = (((outIndex + 2 - arch.out) % 4) + 4) % 4;
+  // Its arch's middle, here: one past the far end of the bridge.
+  const ax = lane.x + lane.ox * (GAP + 1) + 0.5;
+  const az = lane.z + lane.oz * (GAP + 1) + 0.5;
+  const toHome = (x, y, z) => {
+    const [rx, rz] = turn(x - arch.x - 0.5, z - arch.z - 0.5, k);
+    return { x: ax + rx, y: y + dy, z: az + rz };
+  };
+  const fromHome = (x, y, z) => {
+    const [rx, rz] = turn(x - ax, z - az, -k);
+    return { x: arch.x + 0.5 + rx, y: y - dy, z: arch.z + 0.5 + rz };
+  };
+  const quarter = Math.PI / 2;
+  const [px, pz] = turn(arch.x + 0.5, arch.z + 0.5, k);
+  return {
+    k,
+    dy,
+    back,
+    arch,
+    toHome,
+    fromHome,
+    // (A yaw looks along (-sin yaw, -cos yaw): turned once, a quarter less.)
+    yawToHome: (yaw) => yaw - k * quarter,
+    yawFromHome: (yaw) => yaw + k * quarter,
+    position: { x: ax - px, y: dy, z: az - pz },
+    rotation: -k * quarter,
+  };
+}
 
 // Blocks to draw an island's look with (readLook) out past the end of
 // `lane`, as seen from `home` (the island the lane is on, its world): turned
@@ -368,7 +442,8 @@ const turn = (dx, dz, k) => {
 // Returns { cells, fill, x0, y0, z0, W, H, D, arrive } — cells a function
 // (x, y, z) over a box W by H by D with its corner at (x0, y0, z0) in
 // `home`'s cells, and fill(world) putting them all in a world that size at
-// once — and arrive, the floor height its far end comes in at.
+// once — and arrive, the floor height its far end comes in at, and back,
+// whether it has a sea bridge back there (its half of this one).
 export function farIsland(look, lane, home, homeCode = '') {
   const outIndex = dirIndex(lane.ox, lane.oz);
   const back = look.arches.find((a) => a.code === homeCode && a.x >= look.ox && a.x < look.ox + look.ww && a.z >= look.oz && a.z < look.oz + look.wd);
@@ -449,36 +524,49 @@ export function farIsland(look, lane, home, homeCode = '') {
       }
     }
   };
-  return { cells, fill, x0, y0, z0, W, H, D, arrive: arch.y + dy };
+  return { cells, fill, x0, y0, z0, W, H, D, arrive: arch.y + dy, back: Boolean(back) };
 }
 
-// The blocks of the bridge out past the island's edge, as drawn: along the
-// lane as it is walked (beyondAt) to its middle, then on to the far island,
-// rising or falling a step at a time to come in at `arrive` (the far end's
-// floor height, farIsland), on posts standing in the sea; `along` planks
-// past the edge in all. Returns { cells, x0, y0, z0, W, H, D } as farIsland
-// does.
-export function spanOf(lane, home, arrive = lane.y, along = GAP) {
+// The blocks of the bridge out past the island's edge, as drawn: this
+// island's half as it is walked (beyondAt), and, with `far` ({ y }: the
+// floor of the far island's own half at its arch, in this island's cells,
+// placeFar), the far island's half too, on from the middle to its arch,
+// climbing as that half does to meet this one (or not); both on posts
+// standing in the sea. Returns { cells, x0, y0, z0, W, H, D } — cells a
+// function (x, y, z) over a box W by H by D with its corner at (x0, y0,
+// z0) in this island's cells.
+export function spanOf(lane, home, far = null) {
+  const here = far ? { ...lane, meet: far.y } : lane;
+  const there = far ? { y: far.y, meet: lane.y } : null;
+  const along = far ? GAP : SPAN + 1;
+  let top = lane.y;
+  for (let a = 1; a <= along; a++) top = Math.max(top, a <= SPAN + 1 ? floorAt(here, a) : 0, there && a >= SPAN ? floorAt(there, GAP + 1 - a) : 0);
   const lo = Math.max(0, home.sea - 9);
-  const hi = Math.max(lane.y, arrive) + 3;
+  const hi = top + 3;
   const box = lane.ox
     ? { x0: lane.ox > 0 ? home.W : -along, z0: lane.c - 2, W: along, D: 5 }
     : { x0: lane.c - 2, z0: lane.oz > 0 ? home.D : -along, W: 5, D: along };
-  const floor = (a) => (a <= SPAN + 1 || along <= SPAN + 1 ? lane.y : Math.round(lane.y + ((arrive - lane.y) * (a - SPAN - 1)) / (along - SPAN - 1)));
+  // A half's block at its plank `a` (1 the first, by its arch), `q` across
+  // its middle, at height y.
+  const half = (l, a, q, y, shut) => {
+    const side = q === -2 || q === 2;
+    const f = floorAt(l, a);
+    if (y === f - 1) return side && a % 3 === 0 ? B.WOOD : B.PLANKS;
+    if (side && a % 3 === 0 && y === f) return B.WOOD;
+    if (side && a % 9 === 0 && y === f + 1) return B.LAMP;
+    if (shut && a === SPAN + 1 && (y === f || y === f + 1) && !side) return B.FENCE;
+    // Posts down into the sea under the planks, every sixth.
+    if (side && a % 6 === 0 && y < f - 1) return B.WOOD;
+    return B.AIR;
+  };
   const cells = (x, y, z) => {
     const wx = x + box.x0;
     const wz = z + box.z0;
     const wy = y + lo;
     const a = lane.ox > 0 ? wx - home.W + 1 : lane.ox < 0 ? -wx : lane.oz > 0 ? wz - home.D + 1 : -wz;
     const q = (lane.ox ? wz : wx) - lane.c;
-    const f = floor(a);
-    const side = q === -2 || q === 2;
-    if (wy === f - 1) return side && a % 3 === 0 ? B.WOOD : B.PLANKS;
-    if (side && a % 3 === 0 && wy === f) return B.WOOD;
-    if (side && a % 9 === 0 && wy === f + 1) return B.LAMP;
-    // Posts down into the sea under the planks, every sixth.
-    if (side && a % 6 === 0 && wy < f - 1) return B.WOOD;
-    return B.AIR;
+    const mine = a <= SPAN + 1 ? half(here, a, q, wy, Boolean(lane.shut)) : B.AIR;
+    return mine !== B.AIR || !there || a < SPAN ? mine : half(there, GAP + 1 - a, q, wy, false);
   };
   return { cells, x0: box.x0, y0: lo, z0: box.z0, W: box.W, H: hi - lo + 1, D: box.D };
 }

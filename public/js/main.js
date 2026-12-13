@@ -29,7 +29,8 @@ import { addProgress, mergeProfiles } from './shared/keeper.js';
 import { makePet, placePet, petPose, stepPet } from './shared/pets.js';
 import { lookWithGear } from './shared/shop.js';
 import { soulOf } from './shared/souls.js';
-import { lookOf } from './shared/sea-bridges.js';
+import { lookOf, placeFar, SPAN } from './shared/sea-bridges.js';
+import { FarIslands } from './far.js';
 import { lookHair, lookTall } from './shared/words.js';
 import { generate, SIZES } from './shared/worldgen.js';
 
@@ -429,9 +430,15 @@ function tokenKey(kind, id) {
 // come out at the gate back to it: shared/bridges.js), and bridge: that
 // crossing, { back, to }, to go back over it should this island not be
 // reached (bounceBack).
-function startSession({ link, mode, islandId = null, key, loadingText, first = (game) => game.joinMessage(), visit = '', passcode = '', pass = '', watching = false, via = null, bridge = null }) {
+// over: walked over a sea bridge from the island you were on (crossSea):
+// { code, place, carry, world, old }, this island as it was seen across the
+// sea and the old one as it was, with nothing shown in between; welcome:
+// the island's welcome already come on `link`, a link going already
+// (taken from far.js).
+function startSession({ link, mode, islandId = null, key, loadingText, first = (game) => game.joinMessage(), visit = '', passcode = '', pass = '', watching = false, via = null, bridge = null, over = null, welcome = null }) {
   endSession(false);
   const game = new Game({ link, renderer, sound, profile, quizBook, mode });
+  game.over = over;
   game.watching = Boolean(watching);
   game.watchLabel = watching || '';
   game.token = profile.token(key);
@@ -446,10 +453,17 @@ function startSession({ link, mode, islandId = null, key, loadingText, first = (
   demo.avatar = null;
   demo.pet = null;
   session = { link, game, mode, islandId, key, visit, bridge, started: false, dirty: false };
+  // Walked over a sea bridge: the island you came from is across the sea
+  // behind you, as it was (far.js seed).
+  if (over) {
+    session.fars = farIslands(over.code);
+    session.fars.seed(over.old.code, over.old);
+    game.fars = session.fars;
+  }
   // Giving up on the way over a bridge goes back over it.
   const cancel = () => (bridge && session?.link === link && !session.started ? bounceBack(bridge) : backToTitle());
   ui.hideTitle();
-  ui.loading(loadingText, cancel);
+  if (!over) ui.loading(loadingText, cancel);
   link.addEventListener('status', (e) => {
     const { state, text } = e.detail;
     if (!session || session.link !== link) return;
@@ -461,6 +475,8 @@ function startSession({ link, mode, islandId = null, key, loadingText, first = (
         bounceBack(bridge, { text: `${bridge.to.name} is not open right now. When its owner is on it, cross the bridge again!` });
         return;
       }
+      // (Walked over a sea bridge: nothing shown in between.)
+      if (over) return;
       if (state === 'failed') ui.loading(`😕 ${text}`, cancel);
       else if (state !== 'online') ui.loading(text, cancel);
       return;
@@ -504,11 +520,19 @@ function startSession({ link, mode, islandId = null, key, loadingText, first = (
       // A friend's island, remembered to put a bridge to (ui.js bridgeDialog).
       if (mode !== 'host' && !watching && !game.staysAsMade) storage.noteVisited({ code: game.code, name: game.world.name, theme: game.world.theme });
       // Over a bridge: a chime as you come out of the gate's mist, and, with
-      // no gate back here, a word on putting one down.
-      if (via) {
+      // no gate back here, a word on putting one down. (Walked over a sea
+      // bridge: where you are now.)
+      if (over) ui.toast('🌊', `On ${game.world.name} now!`);
+      else if (via) {
         sound.play('bridge');
         if (!game.arrivedAt && game.mayBuild) setTimeout(() => ui.toast('🌉', `No bridge leads back to ${via.name} from here yet. Put down a 🌉 Bridge Gate or a 🌊 Sea Bridge to it!`), 900);
       }
+      // What is known of the islands its sea bridges lead to (far.js).
+      if (!session.fars && !watching && !game.shared && isValidCode(game.code)) {
+        session.fars = farIslands(game.code);
+        game.fars = session.fars;
+      }
+      session.fars?.set(game.world.lanes.map((l) => l.to.code));
       session.onStarted?.();
       if (!profile.data.seenHelp && !watching) {
         profile.update({ seenHelp: true });
@@ -524,11 +548,15 @@ function startSession({ link, mode, islandId = null, key, loadingText, first = (
       });
     }
   });
-  // Walked out along a sea bridge to its middle (game.js seaCross): over it,
-  // once the frame it was walked in is done (crossing may end this game).
+  // Walked over the middle of a sea bridge (game.js seaCross): onto the
+  // island at its far end, once the frame it was walked in is done (crossing
+  // ends this game); or up to the fence across it, told why it is there.
   game.addEventListener('sea-cross', (e) => {
-    queueMicrotask(() => session?.game === game && crossBridge(e.detail, e.detail.to));
+    queueMicrotask(() => session?.game === game && crossSea(e.detail));
   });
+  game.addEventListener('sea-fence', (e) => session?.game === game && fenced(e.detail));
+  // Its sea bridges lead somewhere else now: those islands looked for.
+  game.addEventListener('bridges', () => session?.game === game && session.started && session.fars?.set(game.world.lanes.map((l) => l.to.code)));
   game.addEventListener('fatal', (e) => {
     if (session?.game !== game) return;
     const { code, text, wrong, wait } = e.detail;
@@ -559,12 +587,18 @@ function startSession({ link, mode, islandId = null, key, loadingText, first = (
     else ui.toast('🙈', error || 'A new game could not be started just now.', 'warn');
   });
   if (mode === 'host') link.room.onUpdate = () => session && (session.dirty = true);
-  link.start(() => first(game));
+  if (welcome) {
+    link.rejoinWith(() => first(game));
+    ui.setStatus(link.state, link.statusText);
+    game.receive(welcome);
+  } else link.start(() => first(game));
   updateListing();
   return session;
 }
 
-function endSession(save = true) {
+// linger: how long your island, peer to peer, stays open after you go (for
+// your friends on it to hear where you went).
+function endSession(save = true, { linger = 0 } = {}) {
   if (!session) return;
   const s = session;
   clearTimeout(s.goneTimer);
@@ -573,8 +607,10 @@ function endSession(save = true) {
   if (s.started && !s.lookNoted) noteLook(s.game);
   session = null;
   updateListing();
+  s.fars?.close();
   s.game.close();
-  s.link.close();
+  if (linger) setTimeout(() => s.link.close(), linger);
+  else s.link.close();
   ui.detach();
   sound.stopMusic();
 }
@@ -649,8 +685,9 @@ function makeIsland({ theme, size, name, online, settings = null, defense = fals
 }
 
 // via: over a bridge from the island with that code (you come out at the
-// gate back to it).
-function openIsland(id, save = null, { via = null, loadingText = 'Opening your island…' } = {}) {
+// gate back to it). over and first: walked over a sea bridge onto it
+// (crossSea).
+function openIsland(id, save = null, { via = null, loadingText = 'Opening your island…', over = null, first = undefined } = {}) {
   const snapshot = save ?? storage.loadIsland(id);
   if (!snapshot) {
     ui.toast('😕', 'That island could not be found.', 'warn');
@@ -663,7 +700,7 @@ function openIsland(id, save = null, { via = null, loadingText = 'Opening your i
     ui.toast('😕', `That island could not be opened: ${error.message}`, 'warn');
     return null;
   }
-  return startSession({ link, mode: 'host', islandId: id, key: tokenKey('island', id), loadingText, via });
+  return startSession({ link, mode: 'host', islandId: id, key: tokenKey('island', id), loadingText, via, over, ...(first ? { first } : {}) });
 }
 
 // passcode: the one you typed for an island that has one. pass: from an
@@ -809,6 +846,147 @@ function crossAgain(to, passcode) {
 function followOver(to, via) {
   endSession(false);
   visitIsland(to.code, '', '', { via, loadingText: `🌉 Over the bridge to ${to.name}…` });
+}
+
+// ------------------------------------------------ sea bridges
+
+// What this page knows of the islands the sea bridges of the island with
+// code `code` lead to (far.js): your own from their saves, anyone else's
+// seen live from its own page (or the server), unseen.
+function farIslands(code) {
+  const fars = new FarIslands({
+    here: code,
+    own: (c) => {
+      const it = storage.listIslands().find((i) => i.code === c);
+      const save = it ? storage.loadIsland(it.id) : null;
+      return save?.meta && save.blocks ? save : null;
+    },
+    connect: (c) => (serverMode ? new WsLink({ url: wsUrl() }) : signalError ? null : new GuestLink({ code: c, peerOptions })),
+  });
+  const mine = () => session?.fars === fars;
+  fars.addEventListener('change', () => mine() && session.game.seaBridgesChanged());
+  fars.addEventListener('cells', (e) => mine() && renderer.farCells(e.detail.far.code, e.detail.far.world, e.detail.cells));
+  fars.addEventListener('joined', (e) => mine() && overThere(e.detail.far, e.detail.msg));
+  fars.addEventListener('refused', (e) => mine() && notLetOver(e.detail.far, e.detail.msg));
+  return fars;
+}
+
+// You, as you are this moment, to take over a sea bridge.
+function carried(game) {
+  const b = game.me.body;
+  return { x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, onGround: b.onGround, flying: b.flying, yaw: game.me.yaw, anim: game.me.anim, speed: game.me.speed };
+}
+
+// The island `game` is on as you leave it over a sea bridge, to be seen
+// across the sea from the one you walk onto (far.js seed); and where you
+// came from, for that island (via: game.js welcome).
+function leaving(game, to) {
+  const look = noteLook(game, to);
+  return {
+    old: { code: game.code, world: game.world, bridges: game.bridges, env: { time: game.env.time, weather: game.env.weather, mode: game.env.mode } },
+    via: { code: game.code, name: game.world.name, theme: game.world.theme, ...(look ? { look } : {}) },
+  };
+}
+
+// Walked over the middle of the sea bridge `lane` (game.js seaCross): on
+// the island at its far end now, its half of the bridge under you — just
+// where you were, as you were, nothing shown in between (game.js welcome,
+// renderer.js crossOver). One of your own islands opens (this one, peer to
+// peer, closes as you go, a moment after, for your friends on it to hear
+// where you went and come after you); anyone else's, seen from here all
+// along (far.js), lets you in, or not, and you stay, told why (notLetOver).
+// passcode: typed for one that has one.
+function crossSea(lane, passcode = '') {
+  const s = session;
+  if (!s?.started || s.crossing || s.duel || !s.fars) return;
+  const game = s.game;
+  const far = s.fars.get(lane.to.code);
+  if (!far?.world || !far.ready || !game.world.lanes.includes(lane)) return;
+  const place = placeFar(lane, game.world, far.world, far.lanes, game.code);
+  // (Walked away from the middle meanwhile: not over it after all.)
+  const b = game.me.body;
+  const along = lane.ox > 0 ? b.x - game.world.W : lane.ox < 0 ? -b.x : lane.oz > 0 ? b.z - game.world.D : -b.z;
+  if (!place.back || along < SPAN - 1) return;
+  const linger = s.mode === 'host' && s.link.guestCount > 0 ? 700 : 0;
+  if (far.own) {
+    const own = storage.listIslands().find((i) => i.code === far.code);
+    if (!own) return;
+    game.crossing(lane);
+    s.lookNoted = true;
+    const carry = carried(game);
+    const at = place.fromHome(carry.x, carry.y, carry.z);
+    const arrive = { x: at.x, y: at.y, z: at.z, yaw: place.yawFromHome(carry.yaw) };
+    const { old, via } = leaving(game, far.code);
+    endSession(true, { linger });
+    openIsland(own.id, null, { via, over: { code: far.code, place, carry, world: far.world, old }, first: (g) => ({ ...g.joinMessage(), from: old.code, arrive }) });
+    return;
+  }
+  const at = place.fromHome(b.x, b.y, b.z);
+  const { passcode: _typed, pass: _pass, ...join } = game.joinMessage();
+  const token = profile.token(tokenKey(serverMode ? 'server' : 'visit', far.code));
+  const arrive = { x: at.x, y: at.y, z: at.z, yaw: place.yawFromHome(game.me.yaw) };
+  if (!s.fars.join(far, { ...join, token, ...isleTickets(), ...(passcode ? { passcode } : {}), arrive })) return;
+  const crossing = { far, lane, place, linger };
+  s.crossing = crossing;
+  // (No answer: you stay, and may walk over again.)
+  crossing.timer = setTimeout(() => {
+    if (session !== s || s.crossing !== crossing) return;
+    s.crossing = null;
+    ui.toast('😕', `${far.world.name} did not answer. Walk over again!`, 'warn');
+  }, 10000);
+}
+
+// Let in over there (far.js joined): onto it, its welcome `msg` come on the
+// very link it was seen by, which is the island's link now.
+function overThere(far, msg) {
+  const s = session;
+  const c = s?.crossing;
+  if (!c || c.far !== far) return;
+  clearTimeout(c.timer);
+  const game = s.game;
+  // Where you are now: you went on walking while it answered.
+  const carry = carried(game);
+  game.crossing(c.lane);
+  s.lookNoted = true;
+  const { old, via } = leaving(game, far.code);
+  const link = s.fars.take(far);
+  endSession(true, { linger: c.linger });
+  const code = far.code;
+  const first = (g) => ({ ...g.joinMessage(), ...(serverMode ? { code } : {}), ...isleTickets() });
+  startSession({ link, mode: serverMode ? 'server' : 'guest', key: tokenKey(serverMode ? 'server' : 'visit', code), loadingText: '', first, visit: code, via, over: { code, place: c.place, carry, world: far.world, old }, welcome: msg });
+}
+
+// Not let in over there (far.js refused): you stay on the bridge, told why;
+// with a passcode to type, it is asked for, to walk over with it.
+function notLetOver(far, msg) {
+  const s = session;
+  const c = s?.crossing;
+  if (!c || c.far !== far) return;
+  clearTimeout(c.timer);
+  s.crossing = null;
+  const name = far.world?.name ?? c.lane.to.name;
+  if (msg.code === 'passcode' && !msg.wait) {
+    ui.passcodeDialog({ wrong: msg.wrong === true, name }, (typed) => crossSea(c.lane, typed));
+    return;
+  }
+  sound.play('no');
+  ui.toast(msg.wait ? '⏳' : '🙈', msg.text || `${name} would not let you over just now.`, 'warn');
+}
+
+// Up at the fence across the middle of the sea bridge `lane` (game.js
+// seaCross): why it cannot be walked over.
+function fenced(lane) {
+  const here = session.game.world.name;
+  const there = lane.to.name;
+  const text =
+    lane.why === 'unjoined'
+      ? `Only half a bridge so far! ${there} needs a 🌊 Sea Bridge to ${here} too: where the two halves meet, you can walk over.`
+      : lane.why === 'busy'
+        ? `Lots of friends are looking at ${there} right now. Try again soon!`
+        : lane.why === 'steep'
+          ? `The two halves are too far apart in height to meet. Move this bridge’s arch, or ${there}’s, up or down!`
+          : `${there} is not open right now. When someone is on it, the fence opens!`;
+  ui.toast('🌊', text, 'warn');
 }
 
 // The keeper's admin page watching an island unseen (shared/watch.js): its

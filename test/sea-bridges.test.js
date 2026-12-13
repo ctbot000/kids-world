@@ -2,8 +2,9 @@
 // from the shore out to the island's edge with an arch there, which leads
 // to another island as a bridge gate does. Past the edge the bridge goes on
 // over the sea as a lane of its own (the world's cells past its sides),
-// walked to its middle, where you cross over; the island it leads to is
-// seen at its end as its look shows it.
+// walked to its middle, where it meets the other island's half back (or a
+// fence stands while it cannot be walked over); the island it leads to is
+// across the sea there, set down so that the two halves line up.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../public/js/shared/world.js';
@@ -12,7 +13,7 @@ import { isBridge, isGate, packBridge, unpackBridges } from '../public/js/shared
 import { makeBody, stepBody } from '../public/js/shared/physics.js';
 import { raycast } from '../public/js/shared/raycast.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
-import { alongOf, beyondAt, DIRS, farIsland, GAP, isSeaArch, laneOf, lanesOf, laneSpot, laneTo, laneUnder, LOOK_MAX, lookOf, readLook, SEA_BRIDGES_MAX, setLanes, SPAN, spanOf } from '../public/js/shared/sea-bridges.js';
+import { alongOf, beyondAt, DIRS, farIsland, floorAt, GAP, isSeaArch, laneOf, lanesOf, laneSpot, laneTo, laneUnder, LOOK_MAX, lookOf, placeFar, readLook, RISE_MAX, SEA_BRIDGES_MAX, setLanes, SPAN, spanOf, turnBy } from '../public/js/shared/sea-bridges.js';
 import { modelBoxes } from '../public/js/shared/furniture.js';
 import { seaBridgeEdit, applyCells, stampEdit } from '../public/js/shared/tools.js';
 import { stampByKey } from '../public/js/shared/stamps.js';
@@ -243,19 +244,131 @@ test('the island at the end of a sea bridge lines up its own sea bridge back wit
         for (let y = 0; y < f.H; y++) if (f.cells(x, y, z) === B.SAND && y + f.y0 >= home.sea) land = true;
       }
       assert.ok(land, `out ${out} side ${side}: land beyond`);
-      // The bridge between: flat out to its middle, then on to come in there.
-      const span = spanOf(lane, home, f.arrive);
+      // The bridge between: this island's half out to the middle, where
+      // the far island's half meets it, the lower of the two climbing to
+      // the other (lane.meet: game.js), on to come in at its arch.
+      const span = spanOf({ ...lane, meet: f.arrive }, home, { y: f.arrive });
       const deck = (a) => {
         const x = lane.x + lane.ox * a - span.x0;
         const z = lane.z + lane.oz * a - span.z0;
         for (let y = span.H - 1; y >= 0; y--) if (span.cells(x, y, z) === B.PLANKS) return y + span.y0 + 1;
         return null;
       };
+      const top = Math.max(lane.y, f.arrive);
       assert.equal(deck(1), lane.y);
-      assert.equal(deck(SPAN), lane.y);
+      assert.equal(deck(SPAN), top, `out ${out} side ${side}: the halves meet`);
+      assert.equal(deck(SPAN + 1), top);
       assert.equal(deck(GAP), f.arrive);
+      // Never more than a step up from one plank to the next.
+      for (let a = 1; a < GAP; a++) assert.ok(Math.abs(deck(a + 1) - deck(a)) <= 1, `out ${out} side ${side}: plank ${a}`);
     }
   }
+});
+
+test('a sea bridge’s half climbs a step a plank to meet a higher one in the middle, and a fence stands there while it cannot be walked over', () => {
+  const home = sandIsland(64, 64);
+  const { at } = lay(home, 1);
+  const lane = laneOf(home, ...at);
+  // Flat, with no half to meet (or a lower one).
+  for (let a = 1; a <= SPAN + 1; a++) {
+    assert.equal(floorAt(lane, a), lane.y);
+    assert.equal(floorAt({ ...lane, meet: lane.y - 3 }, a), lane.y);
+  }
+  // Up to a higher one, a step a plank, level for the last two planks.
+  const up = { ...lane, meet: lane.y + 3 };
+  assert.deepEqual(
+    Array.from({ length: SPAN + 1 }, (_, i) => floorAt(up, i + 1) - lane.y).slice(SPAN - 6),
+    [0, 0, 1, 2, 3, 3, 3],
+  );
+  // Only so high, however high the other.
+  assert.equal(floorAt({ ...lane, meet: lane.y + 99 }, SPAN + 1), lane.y + RISE_MAX);
+  // Walked: up the steps, out to the middle.
+  setLanes(home, [{ ...up, to: FRIEND }]);
+  const [l] = home.lanes;
+  const cell = (a) => [lane.x + lane.ox * a, lane.z + lane.oz * a];
+  for (let a = 1; a <= SPAN + 1; a++) {
+    const [x, z] = cell(a);
+    assert.equal(home.get(x, floorAt(l, a) - 1, z), B.PLANKS, `plank ${a}`);
+    assert.equal(home.get(x, floorAt(l, a), z), 0, `nothing on plank ${a}`);
+  }
+  const b = makeBody(...[lane.x + lane.ox * 2 + 0.5, lane.y, lane.z + lane.oz * 2 + 0.5]);
+  b.seaBridges = true;
+  for (let i = 0; i < 30 * 12; i++) stepBody(home, b, { mx: lane.ox, mz: lane.oz }, 1 / 30);
+  assert.ok(alongOf(l, home, b.x, b.z) > SPAN, `out to the middle (${alongOf(l, home, b.x, b.z)})`);
+  assert.equal(Math.round(b.y), lane.y + 3, 'up the steps');
+  // A fence across the middle plank while it cannot be walked over: that
+  // far, and no further.
+  l.shut = true;
+  const [fx, fz] = cell(SPAN + 1);
+  assert.equal(home.get(fx, floorAt(l, SPAN + 1), fz), B.FENCE);
+  assert.equal(spanOf(l, home).cells(fx - spanOf(l, home).x0, floorAt(l, SPAN + 1) - spanOf(l, home).y0, fz - spanOf(l, home).z0), B.FENCE);
+  const c = makeBody(...[lane.x + lane.ox * 2 + 0.5, lane.y, lane.z + lane.oz * 2 + 0.5]);
+  c.seaBridges = true;
+  for (let i = 0; i < 30 * 12; i++) stepBody(home, c, { mx: lane.ox, mz: lane.oz }, 1 / 30);
+  const along = alongOf(l, home, c.x, c.z);
+  assert.ok(along > SPAN - 2 && along < SPAN, `up to the fence (${along})`);
+});
+
+test('the island at the far end of a sea bridge is set down turned, its own sea bridge back running back along this one', () => {
+  const edges = (w) => [
+    [w.W - 1, 16, 2],
+    [16, w.D - 1, 3],
+    [0, 16, 0],
+    [16, 0, 1],
+  ];
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 4; j++) {
+      const home = new World({ W: 40, H: 30, D: 48, sea: 10 });
+      const far = new World({ W: 56, H: 30, D: 32, sea: 12 });
+      const [hx, hz, hf] = edges(home)[i];
+      home.set(hx, 14, hz, B.turnedTo(B.SEA_BRIDGE, hf));
+      const [fx, fz, ff] = edges(far)[j];
+      far.set(fx, 13, fz, B.turnedTo(B.SEA_BRIDGE, ff));
+      const lane = laneOf(home, hx, 14, hz);
+      const back = { ...laneOf(far, fx, 13, fz), to: { code: '111111' } };
+      const p = placeFar(lane, home, far, [back], '111111');
+      const why = `home side ${i}, far side ${j}`;
+      assert.equal(p.back, back, why);
+      assert.equal(p.dy, -2, why);
+      // Its arch's middle one past the end of the bridge, at its height here.
+      const a = p.toHome(fx + 0.5, 13, fz + 0.5);
+      assert.deepEqual([a.x, a.y, a.z], [hx + lane.ox * (GAP + 1) + 0.5, 11, hz + lane.oz * (GAP + 1) + 0.5], why);
+      // Its lane out comes back this way.
+      const o = p.toHome(fx + 0.5 + back.ox, 13, fz + 0.5 + back.oz);
+      assert.deepEqual([Math.round(o.x - a.x), Math.round(o.z - a.z)], [-lane.ox || 0, -lane.oz || 0], why);
+      // There and back is where it was, and it is drawn just where it is
+      // (a three.js turn about y and a move).
+      const pt = [3.3, 7, 9.7];
+      const h = p.toHome(...pt);
+      const r = p.fromHome(h.x, h.y, h.z);
+      assert.ok(Math.abs(r.x - pt[0]) + Math.abs(r.y - pt[1]) + Math.abs(r.z - pt[2]) < 1e-9, why);
+      const c = Math.cos(p.rotation);
+      const s = Math.sin(p.rotation);
+      assert.ok(Math.abs(pt[0] * c + pt[2] * s + p.position.x - h.x) + Math.abs(-pt[0] * s + pt[2] * c + p.position.z - h.z) + Math.abs(pt[1] + p.position.y - h.y) < 1e-9, why);
+      // Looking (and going) out along its lane is looking back along this one.
+      const yaw = p.yawToHome(Math.atan2(-back.ox, -back.oz));
+      assert.ok(Math.abs(-Math.sin(yaw) + lane.ox) + Math.abs(-Math.cos(yaw) + lane.oz) < 1e-9, why);
+      assert.ok(Math.abs(p.yawFromHome(yaw) - Math.atan2(-back.ox, -back.oz)) < 1e-9, why);
+      const [vx, vz] = turnBy(back.ox, back.oz, p.k);
+      assert.deepEqual([vx || 0, vz || 0], [-lane.ox || 0, -lane.oz || 0], why);
+      // The middle of this bridge is the middle of that one: from just past
+      // it here, just short of it there.
+      const past = laneSpot(lane, home, SPAN + 0.5);
+      assert.ok(Math.abs(alongOf(lane, home, past.x, past.z) - (SPAN + 0.5)) < 1e-9);
+      const mid = p.fromHome(past.x, 14, past.z);
+      assert.ok(Math.abs(alongOf(back, far, mid.x, mid.z) - (SPAN - 0.5)) < 1e-9, `${why}: ${alongOf(back, far, mid.x, mid.z)}`);
+    }
+  }
+  // With no sea bridge back, it is set down facing this one all the same,
+  // its side's middle at the end of the bridge.
+  const home = new World({ W: 40, H: 30, D: 48, sea: 10 });
+  home.set(39, 14, 16, B.turnedTo(B.SEA_BRIDGE, 2));
+  const lane = laneOf(home, 39, 14, 16);
+  const far = new World({ W: 56, H: 30, D: 32, sea: 10 });
+  const p = placeFar(lane, home, far, [], '111111');
+  assert.equal(p.back, null);
+  const a = p.fromHome(39 + GAP + 1 + 0.5, 14, 16.5);
+  assert.ok(a.x === 0.5 || a.z === 0.5 || a.x === far.W - 0.5 || a.z === far.D - 0.5, `on its edge (${a.x}, ${a.z})`);
 });
 
 function island() {
@@ -324,6 +437,75 @@ test('the island keeps where its sea bridges lead and how those islands look, an
   assert.deepEqual(b.all('bridge').at(-1), { t: 'bridge', at: [x, y, z], to: null });
   assert.equal(w.lanes.length, 0);
   assert.equal(w.get(w.W + 3, y - 1, z), B.AIR);
+});
+
+test('an island is seen from the far end of a sea bridge to it, by nobody, and walked onto from its middle', () => {
+  const { room, conn, a, b, x, y, z } = island();
+  const w = room.world;
+  const page = () => {
+    const c = { inbox: [] };
+    c.send = (text) => c.inbox.push(JSON.parse(text));
+    c.close = () => {};
+    c.all = (t) => c.inbox.filter((m) => m.t === t);
+    room.attach(c);
+    return c;
+  };
+  const peek = (from = FRIEND.code, protocol = PROTOCOL) => {
+    const c = page();
+    room.receive(c, { t: 'peek', protocol, from, code: room.code });
+    return c;
+  };
+  // Not while none of its sea bridges leads to the island looking; nor
+  // from itself, or nowhere.
+  assert.equal(peek().all('error')[0]?.code, 'unjoined');
+  room.receive(a, { t: 'bridge', at: [x, y, z], to: FRIEND });
+  for (const from of ['123456', '12345', '']) assert.equal(peek(from).all('error')[0]?.code, 'unjoined', from);
+  assert.equal(peek(FRIEND.code, PROTOCOL - 1).all('error')[0]?.code, 'protocol');
+  // From there: everything there is to hear, as nobody.
+  const q = peek();
+  assert.equal(q.all('welcome')[0].you, -1);
+  assert.equal(room.players.size, 2, 'nobody new');
+  assert.equal(b.all('joined').length, 0);
+  conn('Sleepy Owl');
+  assert.equal(q.all('joined').length, 1, 'hears who comes');
+  // Walked over: in, out on its half near the middle, where everyone sees
+  // them come.
+  const lane = w.lanes[0];
+  const at = laneSpot(lane, w, SPAN - 0.4);
+  room.receive(q, { t: 'join', protocol: PROTOCOL, name: 'Brave Owl', look: { animal: 'owl' }, arrive: { x: at.x, y: lane.y, z: at.z, yaw: 1.5 } });
+  const welcome = q.all('welcome').at(-1);
+  assert.ok(welcome.you > 0);
+  const seen = b.all('joined').at(-1).player;
+  assert.equal(seen.id, welcome.you);
+  assert.deepEqual(seen.s.slice(0, 4), [+at.x.toFixed(2), lane.y, +at.z.toFixed(2), 1.5]);
+  assert.equal(room.players.size, 4);
+  // Not from just anywhere: from the shore (or out of the island looking
+  // without a bridge to here), in as anyone comes in.
+  const r = peek();
+  room.receive(r, { t: 'join', protocol: PROTOCOL, name: 'Jolly Seal', look: { animal: 'seal' }, arrive: { x: 8.5, y: y, z: 8.5, yaw: 0 } });
+  assert.notDeepEqual(b.all('joined').at(-1).player.s.slice(0, 3), [8.5, y, 8.5]);
+  const lost = page();
+  room.receive(lost, { t: 'join', protocol: PROTOCOL, name: 'Lost Duck', look: { animal: 'duck' }, from: '777777', arrive: { x: at.x, y: lane.y, z: at.z, yaw: 0 } });
+  assert.notDeepEqual(b.all('joined').at(-1).player.s.slice(0, 3), [+at.x.toFixed(2), lane.y, +at.z.toFixed(2)], 'only from the island at its far end');
+  // (As one of your own islands is walked onto: opened, and joined from
+  // the island you left.)
+  const own = page();
+  room.receive(own, { t: 'join', protocol: PROTOCOL, name: 'Happy Owl', look: { animal: 'owl' }, from: FRIEND.code, arrive: { x: at.x, y: lane.y, z: at.z, yaw: 0 } });
+  assert.deepEqual(b.all('joined').at(-1).player.s.slice(0, 3), [+at.x.toFixed(2), lane.y, +at.z.toFixed(2)]);
+  // Not let in (a passcode): still seeing it, and in once it is typed.
+  room.passcode = '1234';
+  const s = peek();
+  room.receive(s, { t: 'join', protocol: PROTOCOL, name: 'Shy Mouse', look: { animal: 'mouse' }, arrive: { x: at.x, y: lane.y, z: at.z, yaw: 0 } });
+  assert.equal(s.all('error').at(-1).code, 'passcode');
+  const told = s.all('bridge').length;
+  room.receive(a, { t: 'bridge', at: [x, y, z], to: { ...FRIEND, name: 'Candy Cove' } });
+  assert.equal(s.all('bridge').length, told + 1, 'still seeing it');
+  room.receive(s, { t: 'join', protocol: PROTOCOL, name: 'Shy Mouse', look: { animal: 'mouse' }, passcode: '1234', arrive: { x: at.x, y: lane.y, z: at.z, yaw: 0 } });
+  assert.ok(s.all('welcome').at(-1).you > 0);
+  // So many may look at once.
+  const many = Array.from({ length: 40 }, () => peek());
+  assert.ok(many.some((c) => c.all('error')[0]?.code === 'busy'));
+  assert.ok(many.filter((c) => c.all('welcome').length).length < 30);
 });
 
 test('an island has so many sea bridges at most', () => {
