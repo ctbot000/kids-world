@@ -319,7 +319,7 @@ test('turning monsters off sends every one away and gives everyone all their HP'
   assert.deepEqual(a.last('mon').m, [], 'everyone hears they are gone');
 });
 
-test('someone riding a big animal is never bumped', () => {
+test('someone in a vehicle (riding: true) is never bumped', () => {
   const sim = new MonsterSim(5);
   const w = meadow(64);
   sim.spawnAt = Infinity;

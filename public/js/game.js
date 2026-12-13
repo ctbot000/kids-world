@@ -2143,10 +2143,16 @@ export class Game extends EventTarget {
     const d = Math.hypot(dx, dz);
     const dir = d > 0.01 ? [dx / d, dz / d] : [-Math.sin(this.me.yaw), -Math.cos(this.me.yaw)];
     const push = msg.big ? 13 : 9;
-    b.vx = dir[0] * push;
-    b.vz = dir[1] * push;
-    b.vy = Math.max(b.vy, msg.big ? 7 : 6);
-    b.onGround = false;
+    // On an animal's back, it is the animal that is knocked (riding.js moves
+    // you with it); in the water, only sideways.
+    const ride = this.riding;
+    const k = ride?.body ?? b;
+    k.vx = dir[0] * push;
+    k.vz = dir[1] * push;
+    if (!ride?.r.sea) {
+      k.vy = Math.max(k.vy, msg.big ? 7 : 6);
+      k.onGround = false;
+    }
     this.flashUntil = performance.now() + 1600;
     if (msg.dizzy) {
       // Out of HP, with friends about: sit tight for one to come.

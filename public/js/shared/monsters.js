@@ -124,8 +124,8 @@
 //
 // Nobody gets hurt: HP comes back by itself, the start of the island
 // (and every camp freed) and every tent are safe places no monster goes
-// into, and they cannot swim, reach someone riding an animal or catch
-// anyone who runs.
+// into, and they cannot swim, reach someone in a vehicle (an animal's
+// rider they can: room.js stepMonsters) or catch anyone who runs.
 //
 // The host moves them (Room.tick); everyone sees them a few times a second,
 // as they see the animals. They are never saved: turning monsters off, or
@@ -906,8 +906,8 @@ export class MonsterSim {
         continue;
       }
       const rng = m.camp ? this.campRng : this.rng;
-      // Whom it is after: the nearest it can get at (not someone riding,
-      // flying high, dizzy or in a tent), until they get away. One of a camp
+      // Whom it is after: the nearest it can get at (not someone in a
+      // vehicle, flying high, dizzy or in a tent), until they get away. One of a camp
       // is after whoever comes into it, as far as a little way out.
       // (Something only one camp's monsters go for — a beacon of Toon Isle's,
       // isle-battles.js — the rest leave alone, and so does a flyer of its.)

@@ -1995,7 +1995,9 @@ export class Room {
     for (const p of this.players.values()) {
       if (p.online && p.dizzyUntil && now >= p.dizzyUntil) this.sendHome(p, now);
     }
-    const riding = this.critters.aboard();
+    // (Who rides an animal is no safer from monsters than on foot: only a
+    // vehicle or a fun park's ride keeps them out of reach.)
+    const riding = this.safelyAboard();
     const people = [];
     for (const [id, w] of where) {
       const p = this.players.get(id);
@@ -2004,6 +2006,13 @@ export class Room {
       const dragon = this.dragonUnder(id);
       if (dragon) {
         people.push({ id, x: dragon.x, y: dragon.y, z: dragon.z, flying: w.flying, riding: false, mount: CRITTER_INFO.dragon.ride.radius, safeUntil: 0, dizzy: false });
+        continue;
+      }
+      // On any other animal, as the animal under them, as wide as it is: a
+      // bump takes their own HP, as on foot.
+      const animal = this.animalUnder(id);
+      if (animal) {
+        people.push({ id, x: animal.x, y: animal.y, z: animal.z, flying: false, riding: false, mount: CRITTER_INFO[animal.type].ride.radius, safeUntil: p.safeUntil ?? 0, dizzy: (p.dizzyUntil ?? 0) > now, power: weaponOf(p.look?.weapon)?.power ?? 1 });
         continue;
       }
       // (power: the hearts a bop of theirs takes, by the toy weapon in their
@@ -2460,6 +2469,25 @@ export class Room {
   }
 
   // The tame dragon someone is riding, and can still ride, or null.
+  // The animal someone rides (or rides along on), not a vehicle, a fun
+  // park's ride or a dragon (dragonUnder), or null.
+  animalUnder(pid) {
+    for (const c of this.critters.list) {
+      if (c.rider !== pid && !c.passengers?.includes(pid)) continue;
+      const info = CRITTER_INFO[c.type];
+      return info?.ride && !info.vehicle && c.type !== 'dragon' ? c : null;
+    }
+    return null;
+  }
+
+  // Everyone aboard something that keeps monsters off them: a vehicle or a
+  // fun park's ride, or a dragon (which takes the bumps itself: hurt).
+  safelyAboard() {
+    const out = this.critters.aboard();
+    for (const pid of [...out]) if (this.animalUnder(pid)) out.delete(pid);
+    return out;
+  }
+
   dragonUnder(pid) {
     for (const c of this.critters.list) {
       if (c.rider === pid) return c.type === 'dragon' && canRide(c) && !(rideOf(c).restUntil > this.now()) ? c : null;
