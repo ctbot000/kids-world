@@ -11,7 +11,7 @@ import { addToGallery, cleanGallery, removeFromGallery } from './shared/drawing.
 import { drawToy, GASHA_PRICE, MONSTER_FIGURES, MONSTER_PRICE, TOY_MAX, TOYS, toysFound } from './shared/gashapon.js';
 import { mergeProfiles } from './shared/keeper.js';
 import { progressOf } from './shared/levels.js';
-import { CLOTHES, canPay, cleanCoins, cleanGear, cleanTames, cleanKeys, cleanPotions, COINS_MAX, KEYS_MAX, fixPrice, ISLAND_PRICE, isBroken, ladderOf, lookWithGear, nextLevel, ownedWeapons, ownsWeapon, POTION, sale, SEED_PACK, seedPrice, usesLeft, WEAPONS, weaponOf, wornWeapon } from './shared/shop.js';
+import { CLOTHES, canPay, cleanCoins, cleanGear, cleanTames, cleanKeys, cleanPotions, COINS_MAX, KEYS_MAX, fixPrice, ISLAND_PRICE, isAimed, isBroken, ladderOf, lookWithGear, nextLevel, ownedAimed, ownedWeapons, ownsWeapon, POTION, sale, SEED_PACK, seedPrice, usesLeft, WEAPONS, weaponOf, wornWeapon } from './shared/shop.js';
 import { buying, companiesHeld, marketsHeld, oldSharesPaid, selling, splitting } from './shared/stocks.js';
 import { canForge, drawPart, forge, fuse, MELT_COINS, meltPart, partsFound, pickedSoul, SOUL_KEY, soulsIn, soulWeapon, split, takePart, tradeParts, winSoul } from './shared/souls.js';
 import { cleanGive } from './shared/trades.js';
@@ -69,6 +69,9 @@ export class Profile extends EventTarget {
     super();
     this.key = key;
     this.data = clean(load(key, null));
+    // A weapon you aim yourself out for a flyer, and what was in your hand
+    // before (aimedOut), or null.
+    this.outForSky = null;
     this.store();
   }
 
@@ -505,6 +508,44 @@ export class Profile extends EventTarget {
     delete this.data.gear.off.weapon;
     this.shopped();
     return w;
+  }
+
+  // The weapon you aim yourself that aimedOut takes out: the dearest of yours
+  // not broken; null with none, or with one in your hand already.
+  get aimedSpare() {
+    const g = this.data.gear;
+    if (isAimed(wornWeapon(g))) return null;
+    return ownedAimed(g).filter((x) => !isBroken(g, x)).at(-1) ?? null;
+  }
+
+  // A weapon you aim yourself into your hand (aimedSpare), for a flyer up out
+  // of reach of what is in it (game.js drawAimed). What was in your hand is
+  // kept (outForSky, on this page only, never saved) for handBack to put
+  // back. Returns the weapon, or null with none to take out.
+  aimedOut() {
+    const g = this.data.gear;
+    const w = this.aimedSpare;
+    if (!w) return null;
+    const before = { pick: g.pick.weapon, soul: g.souls.pick, off: Boolean(g.off.weapon) };
+    this.pickWeapon(w.key);
+    this.outForSky = { key: w.key, before };
+    return w;
+  }
+
+  // What was in your hand before aimedOut, back in it as it was: the toy
+  // weapon you carried (or the dearest you have), your soul weapon, or
+  // nothing at all. Returns what is in your hand now, or null.
+  handBack() {
+    const g = this.data.gear;
+    const was = this.outForSky?.before;
+    this.outForSky = null;
+    if (!was) return wornWeapon(g);
+    g.pick.weapon = ownsWeapon(g, was.pick) ? was.pick : '';
+    g.souls.pick = g.souls.held.includes(was.soul) ? was.soul : '';
+    if (was.off) g.off.weapon = true;
+    else delete g.off.weapon;
+    this.shopped();
+    return wornWeapon(g);
   }
 
   // The next of your weapons round: for N, flipping through them as it is

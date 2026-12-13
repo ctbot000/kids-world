@@ -3664,6 +3664,123 @@ test('a 🦇 Sky Bat flies too high to bop: the 🎯 Pebble Slingshot from the s
   await host.browserContext().close();
 });
 
+test('a bop at a 🦇 Sky Bat up out of reach, with nothing else to bop, takes out your 🎯 Pebble Slingshot, and what you had goes back once the bat is gone', { skip }, async () => {
+  const page = await openPlayer(base + '?p2p=1', { name: 'Keen Lynx' });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await clickButton(page, 'Make an island');
+  await clickButton(page, 'Flat Land', '#modal');
+  await clickButton(page, 'New name', '#modal');
+  await clickSwitch(page, '#modal .switch'); // Friends can visit: off
+  await clickSwitch(page, '#modal .switch[aria-label="Monsters"]');
+  await clickButton(page, 'Make it', '#modal');
+  await inGame(page);
+  const toasted = (words) => until(page, (w) => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes(w)), words);
+  const inHand = () => page.evaluate(() => window.kidsWorld.game.profile.shownLook.weapon ?? '');
+  // A clearing with you in it, facing along +z, well away from the safe
+  // start, no monsters or critters but those put there, the Star Hammer in
+  // hand of a Foam Sword, a Star Hammer and a Pebble Slingshot; and what the
+  // page sends written down.
+  const spot = await page.evaluate(() => {
+    const kw = window.kidsWorld;
+    const g = kw.game;
+    const room = kw.session.link.room;
+    const w = room.world;
+    room.monsters.clear();
+    room.monsters.spawnAt = Infinity;
+    for (const c of [...room.critters.list]) room.critters.remove(c.id);
+    const x = Math.floor(w.spawn.x) + 16;
+    const y = Math.floor(w.spawn.y);
+    const z = Math.floor(w.spawn.z);
+    for (let cx = x - 8; cx <= x + 8; cx++) {
+      for (let cz = z - 16; cz <= z + 6; cz++) {
+        for (let cy = y; cy < y + 14; cy++) if (w.get(cx, cy, cz) !== 0) room.natureCell([cx, cy, cz], 0);
+      }
+    }
+    Object.assign(g.me.body, { x: x + 0.5, y, z: z + 0.5, vx: 0, vy: 0, vz: 0 });
+    g.me.yaw = 0;
+    g.sendMove(true);
+    Object.assign(g.profile.data.gear, { weapons: ['sword', 'hammer', 'slingshot'], pick: { weapon: 'hammer' } });
+    g.profile.shopped();
+    const send = g.send.bind(g);
+    g.sentKinds = [];
+    g.send = (msg) => {
+      g.sentKinds.push(msg.t);
+      return send(msg);
+    };
+    return { x: x + 0.5, y, z: z + 0.5 };
+  });
+  await until(page, () => window.kidsWorld.game.critters.size === 0);
+  assert.equal(await inHand(), 'hammer');
+  // A Sky Bat high up, held still, and a blob right behind you: X swings at
+  // nothing in front of you but keeps the hammer in hand, with the blob in
+  // reach of it; turned round, X bops the blob, as ever.
+  const [bat, blob] = await page.evaluate(({ x, y, z }) => {
+    const room = window.kidsWorld.session.link.room;
+    const bat = room.monsters.add(room.world, x + 3, y + 5.5, z - 6, { kind: 'skybat' });
+    const blob = room.monsters.add(room.world, x, y, z - 1.3);
+    bat.held = blob.held = true;
+    return [bat.id, blob.id];
+  }, spot);
+  await until(page, (ids) => ids.every((id) => window.kidsWorld.game.monsters.has(id)), [bat, blob]);
+  // Told of as it comes, and how the slingshot comes out.
+  const press = await page.evaluate(() => (window.kidsWorld.game.touch ? 'Press 👊' : 'Press X'));
+  await toasted(`A Sky Bat! It flies too high to bop.`);
+  await toasted(`${press} and out comes your 🎯 Pebble Slingshot!`);
+  await until(page, (at) => Math.abs(window.kidsWorld.game.monsters.get(at.blob).model.group.position.z - at.z) < 0.05, { blob, z: spot.z - 1.3 });
+  await until(page, () => window.kidsWorld.game.attackReady());
+  await page.keyboard.press('KeyX');
+  await toasted('The Sky Bat is too high up to bop! Shoot it down with your 🎯 Pebble Slingshot!');
+  assert.equal(await inHand(), 'hammer', 'still the hammer: the blob is in reach of it');
+  assert.equal(await page.evaluate((id) => window.kidsWorld.session.link.room.monsters.get(id)?.hearts, blob), 3, 'and not bopped behind you');
+  await page.evaluate(() => (window.kidsWorld.game.me.yaw = Math.PI));
+  await until(page, () => window.kidsWorld.game.attackReady());
+  await page.keyboard.press('KeyX');
+  await until(page, (id) => !window.kidsWorld.session.link.room.monsters.get(id), blob);
+  assert.equal(await inHand(), 'hammer', 'still the hammer: there was a blob to bop');
+  // Nothing else to bop now: X takes out the slingshot, with no swing.
+  await until(page, (id) => !window.kidsWorld.game.monsters.has(id), blob);
+  await until(page, () => window.kidsWorld.game.attackReady());
+  await page.evaluate(() => (window.kidsWorld.game.sentKinds.length = 0));
+  await page.keyboard.press('KeyX');
+  await toasted('Pebble Slingshot in hand for the Sky Bat!');
+  assert.equal(await inHand(), 'slingshot');
+  const sent = await page.evaluate(() => window.kidsWorld.game.sentKinds);
+  assert.ok(sent.includes('look') && !sent.includes('swing'), sent.join());
+  await until(page, () => !document.getElementById('crosshair').hidden);
+  // The bat popped: a moment later, the hammer back in hand.
+  await page.evaluate((id) => window.kidsWorld.session.link.room.monsters.remove(id), bat);
+  await until(page, (id) => !window.kidsWorld.game.monsters.has(id), bat);
+  await toasted('Star Hammer back in hand!');
+  assert.equal(await inHand(), 'hammer');
+  await until(page, () => document.getElementById('crosshair').hidden);
+  // Another bat, further off than the bop button shows for a monster on the
+  // ground: tapped there, it takes out the slingshot again; and N, flipping
+  // on to the sword, keeps the sword in hand after the bat has gone.
+  const far = await page.evaluate(({ x, y, z }) => {
+    const room = window.kidsWorld.session.link.room;
+    const m = room.monsters.add(room.world, x, y + 5.5, z - 14.5, { kind: 'skybat' });
+    m.held = true;
+    return m.id;
+  }, spot);
+  await until(page, (id) => window.kidsWorld.game.monsters.has(id), far);
+  await page.evaluate(() => document.body.classList.add('touch'));
+  await until(page, () => !document.getElementById('btn-attack').hidden && document.getElementById('btn-attack').textContent === '🔨');
+  await until(page, () => window.kidsWorld.game.attackReady());
+  await page.click('#btn-attack');
+  await until(page, () => document.getElementById('btn-attack').textContent === '🎯');
+  assert.equal(await inHand(), 'slingshot');
+  await page.keyboard.press('KeyN');
+  await until(page, () => window.kidsWorld.game.profile.outForSky === null);
+  assert.equal(await inHand(), 'sword');
+  await page.evaluate((id) => window.kidsWorld.session.link.room.monsters.remove(id), far);
+  await until(page, (id) => !window.kidsWorld.game.monsters.has(id), far);
+  await delay(2500);
+  assert.equal(await inHand(), 'sword', 'the one picked since stays');
+  assert.deepEqual(errors, []);
+  await page.browserContext().close();
+});
+
 test('the 🎈 Balloon Blob, 🪼 Sky Jelly and 🛸 Saucer Blob in a real page: each drawn and told of, their water balloons, zaps and beams striking where the rings were, and the balloons shot off one by one till it comes down dizzy', { skip }, async () => {
   const page = await openPlayer(base + '?p2p=1', { name: 'Bold Badger' });
   const errors = [];

@@ -221,6 +221,8 @@ export const METEOR_FALL_MS = 750;
 // (And the soul weapons nobody can buy: souls.js.)
 // Whether a weapon fires where you aim it (aim.js), rather than bopping.
 export const isAimed = (w) => Boolean(w?.aim);
+// The weapons you aim yourself that you have, in the shop's order.
+export const ownedAimed = (gear) => ownedWeapons(gear).filter(isAimed);
 export const weaponOf = (key) => WEAPONS.find((w) => w.key === key) ?? soulWeapon(key);
 
 // Your look as the island sees it: with the weapon, clothes, shoes (or
