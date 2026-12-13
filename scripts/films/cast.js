@@ -74,6 +74,13 @@ export const CAST = {
 
   // Episode 8: Gloomwing and the great beasts of the Lost Kingdom.
   gloomwing: { name: 'Gloomwing', icon: '🐉', color: '#a88cff', voice: 'am_onyx', pitch: 0.82, speed: 0.9, fx: 'echo' },
+
+  // Episode 9: Lord Humdrum and the bandleaders of Melody Isle.
+  bongo: { name: 'Big Bongo', icon: '🦍', color: '#ffb35c', voice: 'am_santa', pitch: 0.86, speed: 1.04 },
+  hoot: { name: 'Professor Hoot', icon: '🦉', color: '#d8b27a', voice: 'bm_george', pitch: 1.02, speed: 0.9 },
+  oompah: { name: 'Sergeant Oompah', icon: '🦭', color: '#8fb8ff', voice: 'am_michael', pitch: 0.84, speed: 1.02 },
+  static: { name: 'DJ Static', icon: '🤖', color: '#4cf2ff', voice: 'am_echo', pitch: 1.04, speed: 1.02, fx: 'robot' },
+  humdrum: { name: 'Lord Humdrum', icon: '🎼', color: '#a99bc4', voice: 'bm_lewis', pitch: 0.82, speed: 0.86, fx: 'echo' },
   shadowpaw: { name: 'Shadowpaw', icon: '🐆', color: '#c9a2ff', voice: 'af_nicole', pitch: 0.9, speed: 0.92 },
   coralclaw: { name: 'Coralclaw', icon: '🦀', color: '#ff8f7a', voice: 'bf_isabella', pitch: 0.92, speed: 1 },
   embermane: { name: 'Embermane', icon: '🦁', color: '#ffae4a', voice: 'am_fenrir', pitch: 0.82, speed: 0.92 },

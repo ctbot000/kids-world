@@ -133,6 +133,8 @@ export function talkLevel(g, who) {
 // isle (or a Big Bad), Jinx, a fright of the Land of Nod or the Storybook's
 // boss. Null when it is not about.
 function locate(g, who) {
+  // (Up on its riser, at the back of a stage of Melody Isle: render/gig/view.js.)
+  if (g.gig) return g.adventure?.story?.boss === who ? (g.gig.view?.bossTop() ?? null) : null;
   if (g.book) {
     const t = g.book.boss?.kind === who ? g.book.tags().find((o) => o.key === 'bookboss') : null;
     return t ? { x: t.x, y: t.y, z: t.z, mid: { x: t.x, y: t.y - 2, z: t.z } } : null;
@@ -176,13 +178,13 @@ function seen(g, p) {
   const w = r.canvas.clientWidth;
   const h = r.canvas.clientHeight;
   if (!s.visible || s.x < w * 0.06 || s.x > w * 0.94 || s.y < h * 0.04 || s.y > h * 0.96) return false;
-  if (g.book) return true;
+  if (g.book || g.gig) return true;
   if (g.inFog?.(p.x, p.z)) return false;
   return dist(g, p) <= SEE;
 }
 
 function near(g, p) {
-  if (g.book) return true;
+  if (g.book || g.gig) return true;
   return dist(g, p) <= NEAR;
 }
 

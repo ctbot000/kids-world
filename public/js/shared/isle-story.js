@@ -94,6 +94,22 @@
 // Harbor, Once-upon Castle, Twinkle Sky (where things fall slowly) and
 // Inkwell Keep, where the Count himself is.
 //
+// Episode 8, "The Lost Kingdom", is drawn as the real thing (render/vista/):
+// Gloomwing the dragon has stolen the five Heartstones of Eldermere.
+//
+// Episode 9, "Melody Isle", is played in time to music (gig/). Gloomwing,
+// a little sneezing dragon these days, gave everyone a Concert Ticket to
+// Melody Isle, where all the world's music comes from — but Lord Humdrum,
+// who thinks music is a dreadful racket, has rolled its music up into five
+// Golden Notes, and the island has gone quite quiet. Each chapter is a
+// stage with a band on it and four songs to play along with, everybody at
+// once: the notes slide down four lanes, and each has to be played just as
+// it gets to the line (gig/judge.js). Get a song right — your music meter
+// past its line by the end — and the next is up; the last is a duel with the
+// chapter's boss, who plays a bit and has to be played back to. Five
+// chapters: Bongo Beach, the Whistling Woods, Oompah Square, Disco Moon and
+// Humdrum Hall, where Lord Humdrum himself plays the great organ.
+//
 // The last episode's last stage, won, starts a new journey from stage 1. The
 // first arrival on an episode plays its opening. A chapter told on a later
 // journey is its own map turned over (isle-maps.js mirror).
@@ -128,6 +144,8 @@ export const RAINBOW = [
 // icon: as that, not as stars); again: what is told before a chapter on a
 // journey after the first; ticket: what lets someone into it, for every
 // episode but the first; real: told on an island drawn as the real thing.
+// A film not made yet (made: false) is never played, and the story goes
+// straight on.
 export const EPISODES = [
   {
     n: 1,
@@ -253,6 +271,23 @@ export const EPISODES = [
     again: (journey) =>
       `Journey ${journey}! Gloomwing came winging back out of the storm clouds over Gloomspire, darker and grumpier than ever, snatched the Heartstones all over again and gave them back to his beasts — and the Lost Kingdom has turned itself about, so the way goes round the other side.`,
   },
+  {
+    n: 9,
+    key: 'melody',
+    icon: '🎶',
+    title: 'Melody Isle',
+    villain: 'Lord Humdrum',
+    // Played in time to music (gig/): a band on a stage, and its songs to
+    // play along with, in place of camps: each chapter's are in its `songs`.
+    gig: true,
+    beaten: { verb: 'win over', ing: 'winning over' },
+    token: { one: 'Golden Note', many: 'Golden Notes', icon: '🎵' },
+    // (Its own colours: it has no soul weapon to take them from yet.)
+    ticket: { icon: '🎟️', name: 'Concert Ticket', color: '#ff7ac8', glow: '#ffe45e' },
+    films: { intro: 'intro9', ending: 'ending9', endingMs: 0, made: false },
+    again: (journey) =>
+      `Journey ${journey}! Lord Humdrum got up one morning with a terrible tune stuck in his head, and he was so cross about it that he rolled up every note on Melody Isle all over again — and this time his helpers have been practising.`,
+  },
 ];
 
 // Each chapter: its key (which map, isle-maps.js), icon and name, the kind
@@ -284,6 +319,11 @@ export const EPISODES = [
 // seventh episode (book/tale.js), each { name, icon, hint (what to do there) },
 // its bookmark at its end (book/stories), and the last of all the boss's
 // ({ boss: true, ... }); boss: which boss that is (book/bosses.js).
+// songs: in place of camps, a lair and a boss, the songs of a chapter of the
+// ninth episode (gig/gig.js), each { name, icon, song (gig/songs.js), hint
+// (what to do) }, played one after another, and the last of all the boss's
+// ({ boss: true, ... }: it plays a bit, and everyone plays it back); boss:
+// which boss that is (gig/songs.js boss, gig/bosses.js).
 // battles: in place of camps, a lair and a boss, the battles of a chapter of
 // the fifth episode (isle-battles.js), each { kind, name, hint (what to do),
 // done (what is told once it is won), beast and who (for a hunt: which
@@ -1331,6 +1371,107 @@ export const CHAPTERS = [
     ],
     won: 'Gloomwing does not go pop — he goes POOF, in a great cloud of grey, and out of it tumbles a little dragon no bigger than a pony, blinking in the sun. It was the gloom all along: it had puffed him up and made him grumpy, and now it is gone he cannot stop sneezing. All five Heartstones rise up out of your pack and fly to the five great halls, and the Lost Kingdom of Eldermere wakes up at last — its fountains splashing, its flags flying, its bells ringing from end to end.',
   },
+  // ------------------------------------------------ Episode 9: Melody Isle
+  {
+    key: 'bongo',
+    episode: 9,
+    level: 18,
+    icon: '🏖️',
+    name: 'Bongo Beach',
+    theme: 'gigbongo',
+    day: 'day',
+    weather: ['clear'],
+    boss: 'bongo',
+    songs: [
+      { name: 'Twinkle, Twinkle, Little Star', icon: '⭐', song: 'twinkle', hint: 'Notes slide down four lanes: press D, F, J or K (or ←, ↓, ↑, →, or tap the pads) just as each one gets to the line. Fill your music meter past its ⭐ by the end of the song!' },
+      { name: 'London Bridge', icon: '🌉', song: 'bridge', hint: 'Every note comes on a beat. Tap your foot along with the drums, and the notes land right on it.' },
+      { name: 'Old MacDonald', icon: '🐮', song: 'macdonald', hint: 'A long one, with a farmyard of notes in the middle. Missed one? Never mind: every note you do play fills the meter a little more.' },
+      { boss: true, name: 'Big Bongo', icon: '🦍', song: 'bongo', hint: 'Big Bongo drums a bit, and then it is your turn: play it right back to him! Every note played back knocks some of his hearts off — but every one you miss costs you HP. Later on he drums so hard the whole beach shakes.' },
+    ],
+    intro:
+      'As the Lost Kingdom woke, Gloomwing — a little dragon no bigger than a pony now, who still cannot stop sneezing — dug something out of his old hoard and gave everyone one each: a golden Concert Ticket, to Melody Isle, the island all the world’s music comes from. But when you land, there is not a sound. Not a bird singing, not a wave splashing. Lord Humdrum, who thinks music is a dreadful racket, has rolled every note on the island up into five Golden Notes and given them to his helpers to keep, so that it will be quiet for ever and ever. The only way to get the music back is to play it back! Up on each stage a band is waiting for you: notes slide down to you in four lanes, and every one has to be played just as it gets to the line. First of all, Bongo Beach, where a steel band is tuning up under the palm trees — and Big Bongo, the loudest drummer in the world, has the first Golden Note.',
+    won: 'Big Bongo puts down his sticks, sits back in the sand and laughs a great big laugh: nobody ever drummed him back before. He hands over the first Golden Note — and as it pops open, the sea starts splashing, the gulls start calling and the whole steel band plays at once. Up in the trees, something is whistling…',
+  },
+  {
+    key: 'whistle',
+    episode: 9,
+    level: 19,
+    icon: '🌳',
+    name: 'The Whistling Woods',
+    theme: 'gigwhistle',
+    day: 'day',
+    weather: ['clear'],
+    boss: 'hoot',
+    songs: [
+      { name: 'Frère Jacques', icon: '🔔', song: 'jacques', hint: 'Long notes now: hold the key down till the end of the tail has gone right through the line. The band sings this one as a round!' },
+      { name: 'Ode to Joy', icon: '🎻', song: 'joy', hint: 'A tune everybody knows. Little quick notes come in pairs here: keep your fingers on the keys, ready.' },
+      { name: 'Yankee Doodle', icon: '🪶', song: 'doodle', hint: 'A bouncy one! The notes come thick and fast in the second half: keep the beat.' },
+      { boss: true, name: 'Professor Hoot', icon: '🦉', song: 'hoot', hint: 'Professor Hoot hoots a bit of his tune, and you play it back. Half way through he puts the lights out, and the notes only show close to the line: remember what he played you!' },
+    ],
+    intro:
+      'In the Whistling Woods the trees used to whistle when the wind blew through them, and every creature in them had a song. Now they are as quiet as a library — and that is just how Professor Hoot likes it. The owl conducts the woodland band with a twig, and he only lets them play the way the old books say: slowly, quietly, and never at night. He has the second Golden Note. Play along with the band till the woods whistle again — and hold the long notes down to the very end!',
+    won: 'Professor Hoot snaps his twig in two, and says that was the most shocking, most splendid thing he ever heard. The second Golden Note pops open, and every tree in the woods whistles at once. Far off, in a town square, a big drum goes BOOM…',
+  },
+  {
+    key: 'oompah',
+    episode: 9,
+    level: 20,
+    icon: '🎺',
+    name: 'Oompah Square',
+    theme: 'gigoompah',
+    day: 'day',
+    weather: ['clear'],
+    boss: 'oompah',
+    songs: [
+      { name: 'When the Saints Go Marching In', icon: '😇', song: 'saints', hint: 'Two notes at once now! Press both keys together.' },
+      { name: 'The Oompah Parade', icon: '🥁', song: 'parade', hint: 'Left, right, left, right! Quick little notes between the big ones.' },
+      { name: 'The Can-Can', icon: '💃', song: 'cancan', hint: 'The quickest yet: kick up your heels and keep up!' },
+      { boss: true, name: 'Sergeant Oompah', icon: '🦭', song: 'oompah', hint: 'Sergeant Oompah blasts a bit on his tuba: blast it right back! Half way through he makes the band march double quick, and the notes come down twice as fast.' },
+    ],
+    intro:
+      'Oompah Square has the finest bandstand on Melody Isle, and on band days the whole town marches round and round it. But Sergeant Oompah, a walrus with a tuba as big as a bathtub, has taken the third Golden Note and made the band stand still, in rows, without a sound, for inspection. Get them marching again! Two notes may come at once here: press both keys together.',
+    won: 'Sergeant Oompah gives one enormous OOM-PAH on his tuba that blows his own hat off, and salutes you. The third Golden Note pops open, and the whole town marches round the square behind the band. Up in the night sky, the moon has started to sparkle…',
+  },
+  {
+    key: 'disco',
+    episode: 9,
+    level: 21,
+    icon: '🪩',
+    name: 'Disco Moon',
+    theme: 'gigdisco',
+    day: 'night',
+    weather: ['clear'],
+    boss: 'static',
+    songs: [
+      { name: 'Turkish March', icon: '🎹', song: 'turkish', hint: 'Quick runs of notes: let your fingers roll across the keys.' },
+      { name: 'Für Elise', icon: '💌', song: 'elise', hint: 'Three beats in every bar now: ONE two three, ONE two three.' },
+      { name: 'Moonwalk Boogie', icon: '🕺', song: 'boogie', hint: 'Get down! Two notes at once on the first beat of every bar.' },
+      { boss: true, name: 'DJ Static', icon: '🤖', song: 'static', hint: 'DJ Static scratches a bit of a record: play it back. Half way through he flips the lanes the other way round, so watch where each note really comes down!' },
+    ],
+    intro:
+      'The moon over Melody Isle is one big mirror ball, and Disco Moon is the best dance floor in the sky — or it was, until DJ Static, a robot who only likes the crackle between records, plugged himself into it. Now its lights only flicker, and its records only fizz. He has the fourth Golden Note. Notes come quicker up here, and a lot of them at once: roll your fingers across the keys, and dance!',
+    won: 'DJ Static’s lights go every colour at once, his speakers go BOOM, and he does a little robot dance, with his arms going up and down. The fourth Golden Note pops open and the mirror ball spins again, scattering sparkles over the whole island. Down below, in the gloomiest hall in the world, an organ starts to play…',
+  },
+  {
+    key: 'humdrum',
+    episode: 9,
+    level: 22,
+    icon: '🏛️',
+    name: 'Humdrum Hall',
+    theme: 'gighumdrum',
+    day: 'night',
+    weather: ['clear'],
+    boss: 'humdrum',
+    songs: [
+      { name: 'In the Hall of the Mountain King', icon: '⛰️', song: 'mountain', hint: 'It starts slow, creeping along — then it gets faster, and faster, and FASTER!' },
+      { name: 'Toccata in D Minor', icon: '🦇', song: 'toccata', hint: 'The organ at its grandest: long notes to hold, and very quick ones in between.' },
+      { name: 'The Humdrum Waltz', icon: '🎩', song: 'waltz', hint: 'A very quick waltz: ONE two three, ONE two three.' },
+      { boss: true, name: 'Lord Humdrum', icon: '🎼', song: 'humdrum', hint: 'Lord Humdrum plays his symphony on the great organ: play every bit of it back to him! He knows all his helpers’ tricks — the shaking, the dark, double quick and the lanes flipped round — and uses every one, one after another.' },
+    ],
+    intro:
+      'Humdrum Hall is the grandest, greyest, gloomiest concert hall ever built, and nobody has played a note in it for a hundred years. Lord Humdrum sits at its great organ, with the last Golden Note on the music stand in front of him. He has never once played a tune on it. He says it is because music is a racket; but perhaps it is because he never had anybody to play with. Play everything his organ throws at you — faster and faster, grander and grander — and then the Humdrum Symphony, his very own, back to him!',
+    won: 'Lord Humdrum stops playing. The hall is quiet for a moment — then he starts to play again, and it is not humdrum at all: it is the best tune anybody ever heard, and he is smiling all over his face. He only ever wanted somebody to play with. The fifth Golden Note pops open, every note of Melody Isle flies home, and the whole island sings: the birds, the trees, the waves, the bandstands and the moon, and everybody on it, all together.',
+  },
 ];
 
 // The stages there are to conquer: a stage for each chapter, the episodes one
@@ -1418,6 +1559,7 @@ export function campName(stage, id, kind = 'camp') {
   if (ch.battles) return battleOf(stage, id)?.name ?? null;
   if (ch.nightmares) return ch.nightmares[id - 1]?.name ?? null;
   if (ch.pages) return ch.pages[id - 1]?.name ?? null;
+  if (ch.songs) return ch.songs[id - 1]?.name ?? null;
   if (kind === 'castle') return ch.lair;
   return ch.camps[id - 1] ?? null;
 }

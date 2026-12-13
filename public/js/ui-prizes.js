@@ -35,7 +35,7 @@ export function ticketCard(n) {
 export function ticketShow(ui, n, then) {
   const ep = episodeOf(n);
   const w = soulOf(ep.key);
-  const look = { n, name: ep.ticket.name, icon: ep.ticket.icon, title: ep.title, epIcon: ep.icon, color: w?.color ?? '#ffd84d', glow: w?.glow ?? '#8fd8ff', prism: ep.key === 'rainbow' };
+  const look = { n, name: ep.ticket.name, icon: ep.ticket.icon, title: ep.title, epIcon: ep.icon, color: ep.ticket.color ?? w?.color ?? '#ffd84d', glow: ep.ticket.glow ?? w?.glow ?? '#8fd8ff', prism: ep.key === 'rainbow' };
   screen(ui, `${ep.ticket.name}: admit one to Episode ${n}, ${ep.title}`, {
     kind: 'prize',
     spot: true,
@@ -73,7 +73,7 @@ export function goldKeyShow(ui, { have, next = null, nextGold = false }) {
         kicker: '💯 Right! You earned a golden key!',
         icon: '👑',
         title: 'Golden Key',
-        sub: `You have 👑 ${have} golden ${have === 1 ? 'key' : 'keys'} now. Find the golden chest ${g?.nod ? 'in the dream' : g?.book ? 'in the story' : 'on the isle'} and open it!`,
+        sub: `You have 👑 ${have} golden ${have === 1 ? 'key' : 'keys'} now. Find the golden chest ${g?.nod ? 'in the dream' : g?.book ? 'in the story' : g?.gig ? 'on another stage of the isle' : 'on the isle'} and open it!`,
         more: (g && soulChestLine(ui, g)) || null,
         buttons: [...(next ? [[`${nextGold ? '👑' : '🔑'} Next key quiz`, next, 'yellow']] : []), ['🎉 Hooray!', null, next ? 'blue' : 'yellow']],
       });
@@ -130,6 +130,8 @@ export function resultsShow(ui, res, then) {
   const nod = Boolean(g?.nod);
   // (And a story of the Storybook: shared/book/tale.js.)
   const book = Boolean(g?.book);
+  // (And a stage of Melody Isle: shared/gig/gig.js.)
+  const gig = Boolean(g?.gig);
   const story = g?.adventure?.story;
   const you = res.mine;
   const best = Boolean(you && you.place === 1 && res.rows.length > 1);
@@ -145,7 +147,7 @@ export function resultsShow(ui, res, then) {
         'span',
         { class: 'who' },
         h('b', { lang: langOf(r.name) || undefined }, r.name, r.id === g?.pid ? h('span', { class: 'muted' }, ' (you)') : r.here ? null : h('span', { class: 'muted' }, ' (left)')),
-        h('span', { class: 'deeds' }, deed('👾', r.pops, nod ? 'Points for frights popped' : 'Monsters popped'), deed('👑', r.boss, nod ? 'Points for hearts off the boss' : 'Bops on the boss'), deed('🚩', r.flag ? `${r.flag}s` : 0, 'Seconds raising flags'), deed('🤝', r.helps, 'Friends helped up'), book ? deed('✨', r.play, 'Points for bookmarks got to, stars picked up and the boss popped') : nod ? deed('✨', r.play, 'Points for nightmares over, winks found and things bopped right back') : battles ? deed('⚔️', r.play, 'Points for battles won') : deed('🧩', r.play, 'Points at Jinx’s challenges'), r.score ? null : h('span', { class: 'muted' }, 'Came to cheer!')),
+        h('span', { class: 'deeds' }, deed('👾', r.pops, nod ? 'Points for frights popped' : 'Monsters popped'), deed('👑', r.boss, nod || gig ? 'Points for hearts off the boss' : 'Bops on the boss'), deed('🚩', r.flag ? `${r.flag}s` : 0, 'Seconds raising flags'), deed('🤝', r.helps, 'Friends helped up'), gig ? deed('🎵', r.play, 'Points for notes played in time') : book ? deed('✨', r.play, 'Points for bookmarks got to, stars picked up and the boss popped') : nod ? deed('✨', r.play, 'Points for nightmares over, winks found and things bopped right back') : battles ? deed('⚔️', r.play, 'Points for battles won') : deed('🧩', r.play, 'Points at Jinx’s challenges'), r.score ? null : h('span', { class: 'muted' }, 'Came to cheer!')),
       ),
       h('span', { class: 'score' }, `⭐ ${r.score.toLocaleString()}`),
       h('span', { class: 'prize' }, r.here ? [`🪙 ${r.coins}`, r.gems ? ` 💎 ${r.gems}` : ''] : ''),

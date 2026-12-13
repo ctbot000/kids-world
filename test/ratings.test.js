@@ -123,7 +123,7 @@ test('the keeper keeps a logged-in player’s latest stars for each episode they
   await toldThrough(tablet, 'Sunny Otter', 1);
   assert.equal((await tablet.say({ t: 'rate', rating: { episode: 2, stars: 5 } })).code, 'early', 'nor another one');
   // Nothing that is no rating.
-  for (const rating of [{ episode: 1, stars: 6 }, { episode: 1, stars: 0 }, { episode: 9, stars: 3 }, 'five']) {
+  for (const rating of [{ episode: 1, stars: 6 }, { episode: 1, stars: 0 }, { episode: 10, stars: 3 }, 'five']) {
     const bad = await tablet.say({ t: 'rate', rating });
     assert.equal(bad.code, 'bad', JSON.stringify(rating));
   }

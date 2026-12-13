@@ -72,6 +72,14 @@ export const BOSS_LINES = {
   embermane: { name: 'Embermane', icon: '🦁', color: '#ffae4a', before: 'Roar! Feel the fire of my mane!', after: 'Roar… I mean, purr. Take it.' },
   frostantler: { name: 'Frostantler', icon: '🦌', color: '#bfe8ff', before: 'Turn back! The peaks are mine!', after: 'The ice is melting… thank you.' },
   gloomwing: { name: 'Gloomwing', icon: '🐉', color: '#a88cff', before: 'Sunshine? Not while I have wings!', again: 'Ha! Now the gloom grows thicker!', after: 'Aah… aah… ACHOO!' },
+
+  // Episode 9: Lord Humdrum and the bandleaders keeping Melody Isle's Golden
+  // Notes (their again: the encore, the song played over from the top).
+  bongo: { name: 'Big Bongo', icon: '🦍', color: '#ffb35c', before: 'Boom-ba-boom! Can you drum it back to me?', after: 'Ha ha ha! Nobody ever drummed me back before!' },
+  hoot: { name: 'Professor Hoot', icon: '🦉', color: '#d8b27a', before: 'Hoo! Quietly, children. And strictly in time!', after: 'Hoo… how shocking. How splendid!' },
+  oompah: { name: 'Sergeant Oompah', icon: '🦭', color: '#8fb8ff', before: 'Ten-hut! Oom-pah, oom-pah! Keep in step!', after: 'At ease! You march better than my band!' },
+  static: { name: 'DJ Static', icon: '🤖', color: '#4cf2ff', before: 'Bzzt! Drop the beat… if you can catch it!', after: 'Bzzt… best… party… ever.' },
+  humdrum: { name: 'Lord Humdrum', icon: '🎼', color: '#a99bc4', before: 'Music? A dreadful racket! Hush, all of you!', again: 'Encore? Very well. From the top, and no mercy!', after: 'Oh… oh my. May I… play too?' },
 };
 
 // The moments a boss says something.

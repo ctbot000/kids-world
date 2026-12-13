@@ -1081,7 +1081,7 @@ export class UI {
           const adv = it.adventure
             ? it.adventure.won
               ? '🏆 Freed'
-              : `⚔️ ${stageName(it.adventure.stage, true)} · ${chapterOf(it.adventure.stage).name} · ${it.adventure.freed} of ${it.adventure.camps} ${chapterOf(it.adventure.stage).quests ? 'locks open' : chapterOf(it.adventure.stage).battles ? 'battles won' : chapterOf(it.adventure.stage).nightmares ? 'nightmares over' : chapterOf(it.adventure.stage).pages ? 'pages done' : 'camps free'}`
+              : `⚔️ ${stageName(it.adventure.stage, true)} · ${chapterOf(it.adventure.stage).name} · ${it.adventure.freed} of ${it.adventure.camps} ${chapterOf(it.adventure.stage).quests ? 'locks open' : chapterOf(it.adventure.stage).battles ? 'battles won' : chapterOf(it.adventure.stage).nightmares ? 'nightmares over' : chapterOf(it.adventure.stage).pages ? 'pages done' : chapterOf(it.adventure.stage).songs ? 'songs played' : 'camps free'}`
             : it.defense
               ? it.defense.won
                 ? '🏆 Safe'
@@ -1771,8 +1771,18 @@ export class UI {
           // do; Toon Isle's battles (the fifth), each with what to do once it is
           // found; Jinx's challenges (the fourth), each with what to do; or the
           // camps one after another along the way, and the lair.
-          // (A story of the Storybook's pages, the seventh episode's.)
-          this.game.book
+          // (A story of the Storybook's pages, the seventh episode's; a stage of
+          // Melody Isle's songs, the ninth's.)
+          this.game.gig
+            ? h(
+                'ul',
+                { class: 'story-way quests' },
+                ...story.songs.map((n, i) => {
+                  const done = adv.won || this.game.gig?.done.has(i + 1);
+                  return h('li', { class: done ? 'free' : '' }, h('b', {}, `${n.icon} ${n.name}${done ? ' ✓' : ''}`), h('span', { class: 'muted' }, ` ${n.hint}`));
+                }),
+              )
+            : this.game.book
             ? h(
                 'ul',
                 { class: 'story-way quests' },
@@ -1807,12 +1817,15 @@ export class UI {
                 { class: 'story-way' },
                 ...camps.map((c) => h('li', { class: c.freed ? 'free' : '' }, c.kind === 'castle' ? `${this.game.bossInfo().icon} ` : c.freed ? '🚩 ' : '🏴 ', c.kind === 'castle' ? `${this.game.bossInfo().name} in the ${story.lair}` : this.game.campLabel(c), c.freed ? ' ✓' : '')),
               ),
-          h(
-            'div',
-            { class: 'row story-films' },
-            h('button', { class: 'chip', type: 'button', onclick: () => this.filmDialog(ep.films.intro) }, '🎬 Watch the intro'),
-            filmsSeen().includes(ep.films.ending) ? h('button', { class: 'chip', type: 'button', onclick: () => this.filmDialog(ep.films.ending) }, '🏁 Watch the ending') : '',
-          ),
+          // (No films of an episode not filmed yet.)
+          ep.films.made === false
+            ? ''
+            : h(
+                'div',
+                { class: 'row story-films' },
+                h('button', { class: 'chip', type: 'button', onclick: () => this.filmDialog(ep.films.intro) }, '🎬 Watch the intro'),
+                filmsSeen().includes(ep.films.ending) ? h('button', { class: 'chip', type: 'button', onclick: () => this.filmDialog(ep.films.ending) }, '🏁 Watch the ending') : '',
+              ),
           h('button', { class: `big ${adv.won ? 'green' : 'blue'}`, type: 'button', onclick: () => this.closeModal() }, adv.won ? '👍 OK' : '⚔️ Let’s go!'),
         );
       },
@@ -1840,6 +1853,29 @@ export class UI {
         ...story.pages.map((n, i) => h('div', { class: `camp${status(n, i) === 'done ✓' ? ' free' : ''}` }, `${n.icon} ${n.name}`, h('span', { class: 'muted' }, status(n, i)))),
       ),
       adv.won ? '' : h('p', { class: 'muted' }, `A storybook is flat: ${g.touch ? 'the thumbstick runs' : '← and → run'}, ${g.touch ? '⤴️' : 'Space'} jumps (hold it to go higher), and ${g.touch ? '⬇️' : '↓'} drops you through a plank. Land on a foe to pop it, or bop it with ${g.touch ? '👊' : 'X'} — but never land on anything prickly! Every bookmark you get to keeps everyone’s place.`),
+      h('div', { class: 'row', style: 'justify-content:center;gap:8px' }, h('button', { class: 'chip', type: 'button', onclick: () => this.storyDialog() }, '📖 The story'), h('button', { class: 'chip', type: 'button', onclick: () => this.newIsleGameDialog() }, '🆕 New game')),
+    ];
+  }
+
+  // On a chapter of the ninth episode (shared/gig/gig.js), the island card's
+  // part about it: its songs in place of camps, each got right or not, and
+  // how to play.
+  gigCard(g, adv) {
+    const story = adv.story;
+    const notes = story.shards - (adv.won ? 0 : 1);
+    const { gig } = g;
+    const status = (n, i) => (adv.won || gig.done.has(i + 1) ? 'played ✓' : gig.cur === i + 1 ? (gig.state === 'play' ? 'playing now!' : 'up next') : n.boss ? 'at the very end' : 'to come');
+    return [
+      h('h3', {}, adv.won ? `🏆 ${story.name}: the music is back!` : `${story.icon} Chapter ${story.n}: ${story.name}`),
+      h(
+        'div',
+        { class: 'adventure-list' },
+        h('div', { class: 'camp' }, story.episode.icon, ` Episode ${story.episode.n}`, h('span', { class: 'muted' }, story.episode.title)),
+        h('div', { class: 'camp' }, '🌟', ' Stage', h('span', { class: 'muted' }, `${story.n} of ${story.of}`)),
+        h('div', { class: 'camp' }, story.episode.token.icon, ` ${story.episode.token.many}`, h('span', { class: 'muted' }, `${notes} of ${story.of}`)),
+        ...story.songs.map((n, i) => h('div', { class: `camp${status(n, i) === 'played ✓' ? ' free' : ''}` }, `${n.icon} ${n.name}`, h('span', { class: 'muted' }, status(n, i)))),
+      ),
+      adv.won ? '' : h('p', { class: 'muted' }, `Notes slide down four lanes to the line: ${g.touch ? 'tap the pad under each one' : 'press D, F, J or K (or ←, ↓, ↑, →)'} just as it gets there, and hold it down for a long one. Fill your music meter past its ⭐ by the end of the song to get it right — everybody here plays at once, and it only takes one of you!`),
       h('div', { class: 'row', style: 'justify-content:center;gap:8px' }, h('button', { class: 'chip', type: 'button', onclick: () => this.storyDialog() }, '📖 The story'), h('button', { class: 'chip', type: 'button', onclick: () => this.newIsleGameDialog() }, '🆕 New game')),
     ];
   }
@@ -2057,9 +2093,9 @@ export class UI {
     if (adv?.duel) soulDuelIntro(this);
     if (!adv?.story || adv.duel) return;
     const seen = filmsSeen();
-    const { intro } = adv.story.episode.films;
+    const { intro, made } = adv.story.episode.films;
     const start = adv.story.n === 1 && adv.run ? `${intro}@${adv.run}.${adv.journey}` : '';
-    if ((!seen.includes(intro) || (start && !seen.includes(start))) && !this.modalOpen && !g.watching && !document.hidden) {
+    if (made !== false && (!seen.includes(intro) || (start && !seen.includes(start))) && !this.modalOpen && !g.watching && !document.hidden) {
       const watched = () => {
         seeFilm(intro);
         if (start) seeFilm(start);
@@ -2080,7 +2116,13 @@ export class UI {
       return;
     }
     if (this.filming) return;
-    const { ending } = g.adventure.story.episode.films;
+    const { ending, made } = g.adventure.story.episode.films;
+    // (No film made of it yet: on with the story at once.)
+    if (made === false) {
+      seeFilm(ending);
+      this.afterEnding();
+      return;
+    }
     this.filmDialog(ending, () => this.game === g && this.afterEnding(), () => seeFilm(ending));
   }
 
@@ -2978,7 +3020,7 @@ export class UI {
           card('📚', 'Studying', ['Put down a Study Desk from the toy box\'s 🛋️ Home tab and sit at it (press ', h('kbd', {}, 'Q'), ' beside it, or tap Sit): your workbooks open — adding, taking away, times tables, sharing and spelling. New facts are shown to you first, then you type the answers. Miss one and you see the answer and a way to work it out, and it comes back soon. Get a fact right in four studies and you know it by heart; the bar under each workbook fills up a little with every study. Press ', h('kbd', {}, 'Q'), ' (or tap Study) to open them again, and walk to get up.']),
           card('🔑', 'Key quizzes', ['On 🌟 Adventure Isle, each camp you help free gives you one quiz, at the level you pick: one question, one try, and the right answer is a 🔑 key to a treasure chest. Win a whole stage for one quiz for a 👑 golden key, which opens the golden chest. A quiz comes up by itself; if you shut it, the 🔑 button over the hotbar brings it back.']),
           card('⚒️', 'Soul weapons', ['Eight weapons no shop sells, one for each episode of 🌟 Adventure Isle. Each lies in pieces in the 👑 golden chests of its episode: the first you open on each island has a part for you — any of them, so maybe one you have already (melt one to spare for 🪙 coins). Very rarely a 🧰 wooden chest has one too! With every part, put it together at the ⚒️ Soul Forge, in the isle’s 🎒 backpack or 🛒 shop. Then its soul wakes: beat it on your own, rolling (', h('kbd', {}, 'Shift'), ' or 💨) just as a blow lands and bopping back what it throws or what flashes, and the weapon is yours. It never wears out, but every swing takes ⚡ stamina (the blue bar by your HP): five in a row, and then catch your breath a moment while it comes back. And two of yours combine into one that is mightier still!']),
-          card('🌟', 'The shared isle', ['The 🌟 Adventure Isle button goes straight to one island everybody conquers together — anyone can come, and the more of you there are, the sooner its bosses go pop. Its story has seven episodes, each with a film at its start and its end. In the first, 📖 The Star of Adventure Isle, King Grumble broke the lighthouse’s Star into twelve Star Shards and gave them to his captains to keep, and every stage is a chapter with a map of its own — Shipwreck Shore, the Whispering Woods, Frostpeak Pass, Candy Canyon, Sunscorch Dunes, Misty Marsh, the Crystal Caverns, Haunted Hollow, Ember Mountain, Cogwheel City, the Stormcloud Spires and his castle on Gloom Rock. Free the camps one after another along the way: each one freed opens the gate on to the next (there is no way round a gate: swim round one, and back you go), and at the end waits the chapter’s boss — one of King Grumble’s eleven captains, or at the very last the King himself — each with moves of its own: run out of the red rings, step aside when it charges, jump when it stomps! Pop it for a Star Shard — then 🏆 everyone’s results show what each of you did for the stage, and pay each of you coins and diamonds by how much you helped — and the next chapter is up, harder — after the fireworks everyone there goes on to it by themselves (or tap Go now). The higher stages fight back: flags slide down while monsters hold them, monsters ambush you half way up a flag, and things come down on the way between the camps. Pop King Grumble on its last stage and everyone there gets the 🎫 Rainbow Ticket, to keep — the only way into the second episode, 🌈 The Rainbow of Adventure Isle, which begins there and then: his big sister Queen Grizzle caught the rainbow in her great grey umbrella and hid its seven colours in the Rainbow Lands — the Tulip Fields, Maple Ridge, the Honeycomb Hills, Tangle Jungle, Bubble Lagoon, Moonbeam Moor and Violet Vale — each with a boss of its own, and every one you pop brings a colour back. Pop Queen Grizzle at its end and everyone there gets the 🧭 Wild Isle Compass, the only way into the third episode, 🏞️ The Wild Isle: an island far out to sea that is not made of bricks at all — real rocks, real trees, real waves and real animals — where Old Murk, the Fog Wolf, has stolen its five Sunstones and given them to the biggest creatures there: Driftwood Bay, Deepwood Forest, Thunder Falls, Snowcap Ridge, and Murk Fen, where he waits in his tower. Pop Old Murk and everyone there gets the 🪶 Magpie Feather, the only way into the fourth episode, 🔔 The Golden Bells, which is another kind of adventure altogether: no camps, no gates, and no monsters but the flyers keeping watch over his challenges. Jinx the Magpie has carried off the isle’s five Golden Bells and locked each in a cage on one of his Puzzle Isles — Bellbuoy Bay, Henhouse Hills, Topsy Gardens, Kite Cliffs and his own Magpie’s Nest — with a lock for each of his challenges there, to beat in any order you like: find the shinies he dropped (they glint!), climb to a golden key at the top of something tall, catch a cheeky monkey (it runs out of puff), lead lost chicks or sheep home, light every bonfire at once, sing back the Singing Stones’ tune, and at the very last, dazzle Jinx with his own beacons and catch him. Catch Jinx and everyone there gets the 🗺️ Toon Isle Map, the only way into the fifth episode, ☁️ Toon Isle: the biggest islands of all, drawn as a cartoon and hidden under Baron Bluster’s Cloud Blanket until somebody gets there — then the clouds roll back for everyone. His Storm Gang fights in battles, not camps: ambushes that shut you in a ring of thorns, wave after wave; beacons to keep alight while they storm them; Storm Nests to burst; Big Bads to hunt across the island (follow them when they run off to rest); and gangs roaming the paths. Win every battle to light each island’s Sky Lantern — Lollipop Bay, Toadstool Woods, Rumble Canyon, Snowball Peaks, and Thunder Top, where you zap the Baron down off his cloud with his own lightning rods. Pop Baron Bluster and everyone there gets the 🛏️ Cloud Pillow, the only way into the sixth episode, 🌙 The Land of Nod, which has no island in it at all, and not one block: every dream is a sky of little worlds of any shape, and each has a down of its own, so you can walk right round every one of them; step on a spring and it flings you to the next. The Night Mare has trampled five dreams into nightmares — Pillow Moons, Pumpkin Skies, the Music Box, Tick-Tock Skies and the Dark Side — and here it is not how strong your weapon is that counts: her frights guard themselves, and each has a way in. Roll (Shift, or 💨) just as a blow lands, bop back what is thrown or what flashes, jump and bop to slam down, trick them into things — then bop while they are dizzy, and once your five ★ are full, let a ✨ Brave Burst out (', h('kbd', {}, 'V'), ')! Every nightmare over lights a lamp round the dream’s night-light; light them all, and its golden spring flings you up to the boss. Calm the Night Mare and everyone there gets the 📕 Bedtime Storybook, the only way into the seventh episode, 📖 The Storybook: open it and you fall in, on to the page, where everything is flat — only left and right, and up and down — drawn as paper cut-outs, you too. Run, jump (hold it to go higher) and drop through planks; land on Count Inkblot’s foes to pop them (never on a prickly one: bop those), ride what floats and flies, bounce on springs, pick up ⭐ stars and light every 🔖 bookmark to keep everyone’s place, and at the end of each story land on its boss while it is weak — Hopscotch Meadow, Paper Boat Harbor, Once-upon Castle, Twinkle Sky and Inkwell Keep, where the Count himself waits. Only popping Count Inkblot on the very last stage starts the story over, on a new journey — but you can start a new game any time, from stage 1 or, with your ticket, straight from a later episode (🆕 New game in the island’s card, or from 🌟 Adventure Isle on the title), and the other games keep going, each at its own stage. It is an adventure on foot: its toy box stays shut, and you cannot fly on your own there. And it is a world of its own: the ⭐ XP and level you earn, the coins, treasures and gear you have there are the isle’s, apart from yours everywhere else — kept at the island keeper as yours is, and ranked on boards of their own.']),
+          card('🌟', 'The shared isle', ['The 🌟 Adventure Isle button goes straight to one island everybody conquers together — anyone can come, and the more of you there are, the sooner its bosses go pop. Its story has nine episodes, most with a film at their start and their end. In the first, 📖 The Star of Adventure Isle, King Grumble broke the lighthouse’s Star into twelve Star Shards and gave them to his captains to keep, and every stage is a chapter with a map of its own — Shipwreck Shore, the Whispering Woods, Frostpeak Pass, Candy Canyon, Sunscorch Dunes, Misty Marsh, the Crystal Caverns, Haunted Hollow, Ember Mountain, Cogwheel City, the Stormcloud Spires and his castle on Gloom Rock. Free the camps one after another along the way: each one freed opens the gate on to the next (there is no way round a gate: swim round one, and back you go), and at the end waits the chapter’s boss — one of King Grumble’s eleven captains, or at the very last the King himself — each with moves of its own: run out of the red rings, step aside when it charges, jump when it stomps! Pop it for a Star Shard — then 🏆 everyone’s results show what each of you did for the stage, and pay each of you coins and diamonds by how much you helped — and the next chapter is up, harder — after the fireworks everyone there goes on to it by themselves (or tap Go now). The higher stages fight back: flags slide down while monsters hold them, monsters ambush you half way up a flag, and things come down on the way between the camps. Pop King Grumble on its last stage and everyone there gets the 🎫 Rainbow Ticket, to keep — the only way into the second episode, 🌈 The Rainbow of Adventure Isle, which begins there and then: his big sister Queen Grizzle caught the rainbow in her great grey umbrella and hid its seven colours in the Rainbow Lands — the Tulip Fields, Maple Ridge, the Honeycomb Hills, Tangle Jungle, Bubble Lagoon, Moonbeam Moor and Violet Vale — each with a boss of its own, and every one you pop brings a colour back. Pop Queen Grizzle at its end and everyone there gets the 🧭 Wild Isle Compass, the only way into the third episode, 🏞️ The Wild Isle: an island far out to sea that is not made of bricks at all — real rocks, real trees, real waves and real animals — where Old Murk, the Fog Wolf, has stolen its five Sunstones and given them to the biggest creatures there: Driftwood Bay, Deepwood Forest, Thunder Falls, Snowcap Ridge, and Murk Fen, where he waits in his tower. Pop Old Murk and everyone there gets the 🪶 Magpie Feather, the only way into the fourth episode, 🔔 The Golden Bells, which is another kind of adventure altogether: no camps, no gates, and no monsters but the flyers keeping watch over his challenges. Jinx the Magpie has carried off the isle’s five Golden Bells and locked each in a cage on one of his Puzzle Isles — Bellbuoy Bay, Henhouse Hills, Topsy Gardens, Kite Cliffs and his own Magpie’s Nest — with a lock for each of his challenges there, to beat in any order you like: find the shinies he dropped (they glint!), climb to a golden key at the top of something tall, catch a cheeky monkey (it runs out of puff), lead lost chicks or sheep home, light every bonfire at once, sing back the Singing Stones’ tune, and at the very last, dazzle Jinx with his own beacons and catch him. Catch Jinx and everyone there gets the 🗺️ Toon Isle Map, the only way into the fifth episode, ☁️ Toon Isle: the biggest islands of all, drawn as a cartoon and hidden under Baron Bluster’s Cloud Blanket until somebody gets there — then the clouds roll back for everyone. His Storm Gang fights in battles, not camps: ambushes that shut you in a ring of thorns, wave after wave; beacons to keep alight while they storm them; Storm Nests to burst; Big Bads to hunt across the island (follow them when they run off to rest); and gangs roaming the paths. Win every battle to light each island’s Sky Lantern — Lollipop Bay, Toadstool Woods, Rumble Canyon, Snowball Peaks, and Thunder Top, where you zap the Baron down off his cloud with his own lightning rods. Pop Baron Bluster and everyone there gets the 🛏️ Cloud Pillow, the only way into the sixth episode, 🌙 The Land of Nod, which has no island in it at all, and not one block: every dream is a sky of little worlds of any shape, and each has a down of its own, so you can walk right round every one of them; step on a spring and it flings you to the next. The Night Mare has trampled five dreams into nightmares — Pillow Moons, Pumpkin Skies, the Music Box, Tick-Tock Skies and the Dark Side — and here it is not how strong your weapon is that counts: her frights guard themselves, and each has a way in. Roll (Shift, or 💨) just as a blow lands, bop back what is thrown or what flashes, jump and bop to slam down, trick them into things — then bop while they are dizzy, and once your five ★ are full, let a ✨ Brave Burst out (', h('kbd', {}, 'V'), ')! Every nightmare over lights a lamp round the dream’s night-light; light them all, and its golden spring flings you up to the boss. Calm the Night Mare and everyone there gets the 📕 Bedtime Storybook, the only way into the seventh episode, 📖 The Storybook: open it and you fall in, on to the page, where everything is flat — only left and right, and up and down — drawn as paper cut-outs, you too. Run, jump (hold it to go higher) and drop through planks; land on Count Inkblot’s foes to pop them (never on a prickly one: bop those), ride what floats and flies, bounce on springs, pick up ⭐ stars and light every 🔖 bookmark to keep everyone’s place, and at the end of each story land on its boss while it is weak — Hopscotch Meadow, Paper Boat Harbor, Once-upon Castle, Twinkle Sky and Inkwell Keep, where the Count himself waits. Pop Count Inkblot and everyone there gets the 🔭 Explorer’s Spyglass, the only way into the eighth episode, 🏛️ The Lost Kingdom, where nothing is a toy — real stone, real water, real light: Gloomwing the dragon stole the five Heartstones that kept the kingdom of Eldermere bright and gave each to a great beast to guard, in the Verdant Ruins, Glimmer Lagoon, Ashfall Canyon, the Frostspire Peaks and the Gloomspire Citadel. Pop Gloomwing and everyone there gets the 🎟️ Concert Ticket, the only way into the ninth episode, 🎶 Melody Isle, where Lord Humdrum has rolled up all the music into five Golden Notes, and you play it back: on every stage a band plays four songs, and notes slide down four lanes to a line — press D, F, J or K (or the arrows, or tap the pads) just as each one gets there, and hold a long one down to its end. Everybody plays at once, and a song is got right once anybody’s music meter ends up past its ⭐; the last song is the boss’s, who plays a bit for you to play back — every note played back knocks off its hearts, but every one missed knocks off your HP — at Bongo Beach, the Whistling Woods, Oompah Square, Disco Moon and Humdrum Hall. Only winning over Lord Humdrum on the very last stage starts the story over, on a new journey — but you can start a new game any time, from stage 1 or, with your ticket, straight from a later episode (🆕 New game in the island’s card, or from 🌟 Adventure Isle on the title), and the other games keep going, each at its own stage. It is an adventure on foot: its toy box stays shut, and you cannot fly on your own there. And it is a world of its own: the ⭐ XP and level you earn, the coins, treasures and gear you have there are the isle’s, apart from yours everywhere else — kept at the island keeper as yours is, and ranked on boards of their own.']),
           card('⛺', 'Tents', ['Stamp a huge Circus Tent or Camping Tent, or build one with tent cloth. Be in a tent at night for a camp out. No monster ever comes in!']),
           card('🍎', 'Treasures', ['Tap fruit, seashells, pearls and star pieces to put them in your basket. Plant fruit to grow a tree! And tap a giant clam in the sandy shallows: sometimes there is a pearl in there for you, sometimes nothing but bubbles.']),
           card('🌾', 'Farming', ['Plant vegetables from your basket on farmland or grass — the 🛒 shop has some to start you off. Water them with the watering can from the toy box’s 🌾 Farm tab (the rain waters them too, and so does water close by) and they grow twice as fast. Tap a ripe one to pick it: each gives you two, to sell, to plant again or to give to an animal!']),
@@ -4873,6 +4915,7 @@ export class UI {
         if (adv?.duel) root.append(...duelCard(this, g));
         else if (g.nod) root.append(...this.dreamCard(g, adv));
         else if (g.book) root.append(...this.bookCard(g, adv));
+        else if (g.gig) root.append(...this.gigCard(g, adv));
         else if (adv?.battles) root.append(...this.battleCard(g, adv));
         else if (adv?.quests) root.append(...this.questCard(g, adv));
         else if (adv) {
@@ -5293,7 +5336,7 @@ export class UI {
   renderMap() {
     // (No map of the Land of Nod: it has no top to look down on it from; nor
     // of a page of the Storybook, which is all there is to see.)
-    const off = !this.profile.settings.map || Boolean(this.game?.nod) || Boolean(this.game?.book);
+    const off = !this.profile.settings.map || Boolean(this.game?.nod) || Boolean(this.game?.book) || Boolean(this.game?.gig);
     $('minimap').hidden = off;
     this.minimap.hidden = off;
     this.minimap.relayout();
@@ -5347,12 +5390,14 @@ export class UI {
     const nod = adv && g.nod ? g.nod : null;
     // (In a story of the Storybook, its pages done, and the stars you have.)
     const book = adv && g.book ? g.book : null;
+    // (On a stage of Melody Isle, its songs got right.)
+    const gig = adv && g.gig ? g.gig : null;
     // (On a chapter told in challenges, the fourth episode's, the locks open
     // on the bell's cage so far.)
-    const quests = adv && !nod && !book && adv.quests?.size ? [...adv.quests.values()] : null;
-    const camps = book ? Array.from({ length: book.pagesAll }, (_, i) => ({ freed: i < book.pagesDone })) : nod ? [...nod.nightmares.values()].map((n) => ({ freed: n.done })) : quests ? quests.map((q) => ({ freed: q.done })) : adv ? (adv.battles ? [...adv.battles.values()].map((b) => ({ freed: b.done })) : [...adv.camps.values()].filter((c) => c.kind === 'camp')) : [];
+    const quests = adv && !nod && !book && !gig && adv.quests?.size ? [...adv.quests.values()] : null;
+    const camps = gig ? Array.from({ length: gig.songsAll }, (_, i) => ({ freed: i < gig.songsDone })) : book ? Array.from({ length: book.pagesAll }, (_, i) => ({ freed: i < book.pagesDone })) : nod ? [...nod.nightmares.values()].map((n) => ({ freed: n.done })) : quests ? quests.map((q) => ({ freed: q.done })) : adv ? (adv.battles ? [...adv.battles.values()].map((b) => ({ freed: b.done })) : [...adv.camps.values()].filter((c) => c.kind === 'camp')) : [];
     const freed = camps.filter((c) => c.freed).length;
-    el.setAttribute('aria-label', `${hp} of ${maxHp} HP${dragon ? `, dragon ${dragon.hp} of ${dragon.max}` : ''}${adv ? `, ${freed} of ${camps.length} ${nod ? 'nightmares over' : book ? 'pages done' : quests ? 'locks open' : adv.battles ? 'battles won' : 'camps free'}` : ''}`);
+    el.setAttribute('aria-label', `${hp} of ${maxHp} HP${dragon ? `, dragon ${dragon.hp} of ${dragon.max}` : ''}${adv ? `, ${freed} of ${camps.length} ${nod ? 'nightmares over' : book ? 'pages done' : gig ? 'songs played' : quests ? 'locks open' : adv.battles ? 'battles won' : 'camps free'}` : ''}`);
     el.replaceChildren(
       h('span', { class: 'hp-label' }, '❤️ HP'),
       h('span', { class: `hp-bar${share <= 0.25 ? ' low' : share <= 0.5 ? ' half' : ''}` }, h('span', { style: `width: ${(share * 100).toFixed(1)}%` })),
@@ -5361,7 +5406,7 @@ export class UI {
       dragonBar,
       // A soul weapon in hand: the stamina its swings take (renderStamina).
       g.staminaSoul ? h('span', { class: 'stamina', title: 'Stamina: every swing of a soul weapon takes some, and it comes back as you rest' }, h('span', { class: 'hp-label' }, '⚡'), h('span', { class: 'hp-bar stamina-bar' }, h('span'))) : '',
-      adv && !adv.duel ? h('span', { class: 'camps' }, `${nod ? '🌟' : book ? '🔖' : quests ? '🔓' : adv.battles ? '🏮' : '🚩'} ${freed}/${camps.length}`) : '',
+      adv && !adv.duel ? h('span', { class: 'camps' }, `${nod ? '🌟' : book ? '🔖' : gig ? '🎵' : quests ? '🔓' : adv.battles ? '🏮' : '🚩'} ${freed}/${camps.length}`) : '',
       book ? h('span', { class: 'camps', title: 'Stars picked up' }, `⭐ ${book.got.size}/${book.starsAll}`) : '',
       nod && !adv.duel ? h('span', { class: 'camps', title: 'Winks found' }, `😉 ${nod.winks.size}/${nod.world.winks.length}`) : '',
       nod ? h('span', { class: `courage${nod.fight.courage >= COURAGE ? ' full' : ''}`, 'aria-label': `Courage ${Math.floor(nod.fight.courage)} of ${COURAGE}` }, ...Array.from({ length: COURAGE }, (_, i) => h('i', { class: nod.fight.courage >= i + 1 ? 'on' : nod.fight.courage > i ? 'half' : '' }, '★'))) : '',
@@ -8849,6 +8894,7 @@ export class UI {
     const g = this.game;
     if (g?.nod) return { how: 'Be there as a nightmare is over', did: 'A nightmare is over, and you were there!', again: 'See off another nightmare' };
     if (g?.book) return { how: 'Be there as a bookmark lights up', did: 'A page of the story is done, and you were there!', again: 'Get to the next bookmark' };
+    if (g?.gig) return { how: 'Help play a song right', did: 'You helped play a song right!', again: 'Play the next song' };
     if (g?.adventure?.battles) return { how: 'Help win a battle', did: 'You helped win a battle!', again: 'Win another battle' };
     if (g?.adventure?.quests) return { how: 'Help beat a challenge', did: 'You helped beat a challenge!', again: 'Beat another challenge' };
     return { how: 'Help free a camp', did: 'You helped free a camp!', again: 'Free another camp' };

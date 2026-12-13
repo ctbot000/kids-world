@@ -233,7 +233,7 @@ test('an island of bricks has a fake golden chest wherever monsters are about, b
   for (const [i, ch] of CHAPTERS.entries()) {
     const adv = new AdventureSim({ stage: i + 1 });
     const episode = ch.episode ?? 1;
-    assert.equal(adv.fakesHere, ![3, 4, 6, 7].includes(episode), `stage ${i + 1}, episode ${episode}`);
+    assert.equal(adv.fakesHere, ![3, 4, 6, 7, 9].includes(episode), `stage ${i + 1}, episode ${episode}`);
     assert.equal(new AdventureSim({ stage: i + 1, won: true }).fakesHere, false, 'nor once it is free');
   }
 });

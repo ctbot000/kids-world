@@ -60,6 +60,7 @@ export class Input {
   }
 
   releaseAll() {
+    for (const code of this.keys) this.emit('keyup', code, null);
     this.keys.clear();
     this.jumpHeld = false;
     this.downHeld = false;
@@ -99,7 +100,8 @@ export class Input {
       }
       this.keys.add(code);
     } else {
-      this.keys.delete(code);
+      // (Let go: told too, for what is played by holding a key down.)
+      if (this.keys.delete(code)) this.emit('keyup', code, e);
     }
   }
 

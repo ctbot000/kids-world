@@ -31,6 +31,7 @@ import { mirrorBattles, TOON_MAPS } from './isle-toon.js';
 import { KINGDOM_MAPS } from './isle-kingdom.js';
 import { nodTheme, nodWorld } from './nod/worlds/index.js';
 import { bookLevel, bookTheme } from './book/stories/index.js';
+import { gigTheme } from './gig/index.js';
 
 export const ISLE_SIDE = 128;
 const SEA = 20;
@@ -3454,10 +3455,20 @@ function storybook(ch, seed) {
   return { world, critters: [], fruit: B.FRUIT_ITEMS[0], mines: [], camps: [], defense: null, gates: [], chestSpots: [], quests: null, hub: null, battles: null, roads: null, debug: { routes: [], spots: [] } };
 }
 
+// A chapter of the ninth episode is a stage with a band on it (gig/), drawn
+// by its own view (render/gig/): its world is only a box of air, everyone
+// standing in the middle of it, where the stage is.
+function concert(ch, seed) {
+  const world = new World({ W: 32, H: 16, D: 32, sea: 1, theme: gigTheme(ch.key), seed: seed >>> 0 || 1 });
+  world.spawn = { x: 16, y: 2, z: 16 };
+  return { world, critters: [], fruit: B.FRUIT_ITEMS[0], mines: [], camps: [], defense: null, gates: [], chestSpots: [], quests: null, hub: null, battles: null, roads: null, debug: { routes: [], spots: [] } };
+}
+
 export function buildIsle({ stage = 1, seed = 1, journey = 1 } = {}) {
   const ch = chapterOf(stage);
   if (ch.nightmares) return dream(ch, seed);
   if (ch.pages) return storybook(ch, seed);
+  if (ch.songs) return concert(ch, seed);
   const make = CHAPTER_MAPS[ch.key] ?? shore;
   const m = new Maker(ch, seed >>> 0 || 1);
   const made = make(m) ?? {};

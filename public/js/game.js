@@ -46,6 +46,8 @@ import { NodGame } from './nod/nod-game.js';
 import { BookGame } from './book/book-game.js';
 import { bossSpec as bookBossSpec } from './shared/book/bosses.js';
 import { isBookKey } from './shared/book/stories/index.js';
+import { GigGame } from './gig/gig-game.js';
+import { isGigKey } from './shared/gig/index.js';
 import { LootView } from './loot-view.js';
 import { JEWELS } from './shared/loot.js';
 import { CRIT_TIMES } from './shared/crits.js';
@@ -603,6 +605,9 @@ export class Game extends EventTarget {
     // A story of the Storybook (book/book-game.js), on a chapter of the isle's
     // seventh episode: as flat as a page.
     this.book = null;
+    // A stage of Melody Isle, the isle's ninth episode: a concert, its notes
+    // played in time (gig/gig-game.js).
+    this.gig = null;
     // A tower defense island's road, pads, towers and waves
     // (shared/defense.js), as the island tells of them (null on any other).
     this.defense = null;
@@ -995,6 +1000,7 @@ export class Game extends EventTarget {
       case 'bump':
         if (this.nod && msg.nod !== undefined) this.nod.fight.bumped(msg);
         else if (this.book && msg.pid === this.pid) this.book.bumped(msg);
+        else if (this.gig && msg.gig) this.gig.bumped(msg);
         else this.bumped(msg);
         break;
       // A story of the Storybook, on the isle's seventh episode (book/): what
@@ -1007,6 +1013,19 @@ export class Game extends EventTarget {
         break;
       case 'bookmark':
         this.bookmarkLit(msg);
+        break;
+      // A stage of Melody Isle, on the isle's ninth episode (gig/): what
+      // happens on it, its clock and how everyone is doing, and a song got
+      // right.
+      case 'gx':
+        this.gig?.news(msg);
+        break;
+      case 'gt':
+        this.gig?.ticked(msg);
+        break;
+      // (A song of Melody Isle got right: not 'song', an island's own MP3.)
+      case 'sung':
+        this.songDone(msg);
         break;
       // The Land of Nod, on the isle's sixth episode (nod/): where its frights
       // are, a blow of one of them being wound up, what else there is to see of
@@ -2170,6 +2189,10 @@ export class Game extends EventTarget {
   // Back to a safe place (at, as [x, y, z]; or the start of the island), and
   // on your feet (with all your HP, unless the text says why else you go).
   goHome(at, text, icon = '💖') {
+    if (this.gig) {
+      this.gig.home();
+      return;
+    }
     if (this.book) {
       if (Array.isArray(at) && at.length === 3 && at.every(Number.isFinite)) this.book.home({ x: at[0], y: at[1] });
       return;
@@ -3036,6 +3059,7 @@ export class Game extends EventTarget {
     if (!this.world || !this.me || this.aboard) return null;
     if (this.nod) return this.nod.fight.attack();
     if (this.book) return this.book.attack();
+    if (this.gig) return null;
     // On a dragon's back, a swing is a breath of fire instead (see breath).
     if (this.riding) return this.breath();
     if (this.dizzy) return null;
@@ -3302,7 +3326,7 @@ export class Game extends EventTarget {
   // Whether an aimed weapon (shop.js aim) is in your hand now, ready to fire:
   // on foot, on an island (not in a dream or a storybook).
   aiming() {
-    return Boolean(this.me) && !this.riding && !this.aboard && !this.nod && !this.book && !this.watching && isAimed(wornWeapon(this.profile.data.gear));
+    return Boolean(this.me) && !this.riding && !this.aboard && !this.nod && !this.book && !this.gig && !this.watching && isAimed(wornWeapon(this.profile.data.gear));
   }
 
   // An aimed weapon (shop.js aim) fired: drawn back as the swing starts, and
@@ -3877,6 +3901,8 @@ export class Game extends EventTarget {
     this.nod = null;
     this.book?.dispose();
     this.book = null;
+    this.gig?.dispose();
+    this.gig = null;
     // A chapter of the sixth episode: a dream of the Land of Nod, which has no
     // island at all (nod/nod-game.js).
     if (this.shared && a?.duel && duelStory(a.duel) && a.nod && isNodKey(a.nod.key) && this.renderer.nod) {
@@ -3902,6 +3928,16 @@ export class Game extends EventTarget {
       const run = Number.isInteger(a.run) && a.run >= 1 ? a.run : 0;
       this.adventure = { camps: new Map(), won: a.won === true, stage, journey, run, king: null, shield: false, story: chapterOf(stage), book: true };
       this.book = new BookGame(this, a.book);
+      this.adventureNews(a);
+    }
+    // A chapter of the ninth episode: a stage of Melody Isle, a concert
+    // whose songs are played in time (gig/gig-game.js).
+    else if (this.shared && a?.gig && isGigKey(a.gig.key) && this.renderer.gig) {
+      const stage = Number.isInteger(a.stage) ? Math.min(9999, Math.max(1, a.stage)) : 1;
+      const journey = Number.isInteger(a.journey) && a.journey >= 1 ? a.journey : 1;
+      const run = Number.isInteger(a.run) && a.run >= 1 ? a.run : 0;
+      this.adventure = { camps: new Map(), won: a.won === true, stage, journey, run, king: null, shield: false, story: chapterOf(stage), gig: true };
+      this.gig = new GigGame(this, a.gig);
       this.adventureNews(a);
     }
     // A chapter of the fifth episode: no camps, but its battles, its Sky
@@ -3965,6 +4001,11 @@ export class Game extends EventTarget {
     if (this.nod) return { kind: this.nod.world.boss.kind, ...NOD_BOSSES[this.nod.world.boss.kind] };
     // (Or at the end of a story of the Storybook: book/bosses.js.)
     if (this.book) return { kind: this.book.level.boss.kind, ...bookBossSpec(this.book.level.boss.kind) };
+    // (Or whose song is the last, on a stage of Melody Isle.)
+    if (this.gig) {
+      const boss = this.adventure?.story?.songs?.find((s) => s.boss);
+      return { kind: this.adventure?.story?.boss ?? 'king', icon: boss?.icon ?? '🎼', name: boss?.name ?? 'The boss' };
+    }
     const kind = this.adventure?.story.boss ?? 'king';
     return { kind, ...planOf(kind) };
   }
@@ -3999,6 +4040,11 @@ export class Game extends EventTarget {
     if (adv.book) {
       adv.shield = false;
       this.book?.rows(msg.bk);
+    }
+    // (On a stage of Melody Isle, its songs got right.)
+    if (adv.gig) {
+      adv.shield = false;
+      this.gig?.rows(msg.gg);
     }
     // (On a chapter told in battles, how each is going, and no bubble.)
     if (adv.battles) {
@@ -4036,6 +4082,19 @@ export class Game extends EventTarget {
   // after, as for a camp freed.
   bookmarkLit(msg) {
     const mine = this.book?.bookmark(msg);
+    if (mine && !msg.won) {
+      this.profile.count('freed');
+      this.offerKeyQuiz(false, KEY_OFFER_MS);
+    }
+    this.emit('adventure');
+  }
+
+  // A song of a stage of Melody Isle got right (shared/gig/gig.js), with
+  // everyone who played it; yours, a quiz for a chest key a little while
+  // after, as for a camp freed. (Or, won, the boss's: islandWon says.)
+  songDone(msg) {
+    this.gig?.song(msg);
+    const mine = Array.isArray(msg.by) && msg.by.includes(this.pid);
     if (mine && !msg.won) {
       this.profile.count('freed');
       this.offerKeyQuiz(false, KEY_OFFER_MS);
@@ -8022,7 +8081,7 @@ export class Game extends EventTarget {
       return;
     }
     // (In a story of the Storybook, down is held, to drop through a plank.)
-    if (this.book) return;
+    if (this.book || this.gig) return;
     if (this.seat) {
       this.standUp();
       return;
@@ -9290,6 +9349,8 @@ export class Game extends EventTarget {
       if (!this.touch && !secondary) this.book.attack();
       return;
     }
+    // (On a stage of Melody Isle, the notes are played with keys and pads.)
+    if (this.gig) return;
     // Sitting dizzy, you wait for a friend.
     if (this.dizzy) {
       this.sound.play('no');
@@ -9652,6 +9713,10 @@ export class Game extends EventTarget {
     }
     if (this.book) {
       this.book.update(dt, input);
+      return;
+    }
+    if (this.gig) {
+      this.gig.update(dt, input);
       return;
     }
     const env = this.env;

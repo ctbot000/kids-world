@@ -1466,9 +1466,12 @@ input
   .on('pickBlock', (ndc) => {
     if (session?.game && !ui.modalOpen && !session.game.watching) session.game.pickBlock(ndc);
   })
+  .on('keyup', (code, e) => session?.game?.gig?.keyUp(code, e))
   .on('key', (code, e) => {
     const g = session?.game;
     if (!g || ui.modalOpen) return false;
+    // On a stage of Melody Isle, the lanes' keys play notes (gig/gig-game.js).
+    if (g.gig && !g.watching && g.gig.keyDown(code, e)) return true;
     // Watching unseen: only the camera, photos and music (flying about, up
     // and down, needs no key of its own: see Game.ghostMove).
     if (g.watching && !['KeyL', 'KeyP', 'KeyM'].includes(code)) return false;

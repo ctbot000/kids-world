@@ -72,6 +72,8 @@ import { BookView } from './book/view.js';
 import { AvatarCards } from './book/cards.js';
 import { BOOK_D, BOOK_VIEW_H } from './book/themes.js';
 import { bookKey, bookLevel } from '../shared/book/stories/index.js';
+import { GigView, GIG_THEMES } from './gig/view.js';
+import { gigKey } from '../shared/gig/index.js';
 import { isVista } from './vista/themes.js';
 import { isReal } from './real.js';
 import { isCartoon } from './cartoon.js';
@@ -375,6 +377,7 @@ export class Renderer {
     const wasCartoon = Boolean(this.cartoon);
     const wasNod = Boolean(this.nod);
     const wasBook = Boolean(this.book);
+    const wasGig = Boolean(this.gig);
     const wasVista = this.vistaOn;
     // An island of the Lost Kingdom (vista/): drawn by its own renderer; the
     // blocks' terrain only has its furniture (a treasure chest) to draw.
@@ -397,8 +400,12 @@ export class Renderer {
       this.cards?.dispose();
       this.cards = null;
     }
-    this.sky.group.visible = !this.nod && !this.book && !this.vistaOn;
-    this.terrain.group.visible = !this.nod && !this.book;
+    // A stage of Melody Isle (gig/view.js): a concert of its own, no island.
+    this.gig?.dispose();
+    const gig = gigKey(world.theme);
+    this.gig = gig ? new GigView(this.scene, gig, { quality: this.level ?? 'low' }) : null;
+    this.sky.group.visible = !this.nod && !this.book && !this.gig && !this.vistaOn;
+    this.terrain.group.visible = !this.nod && !this.book && !this.gig;
     if (this.vistaOn) this.openVista(world);
     else this.closeVista();
     this.effects.setUp(null);
@@ -418,7 +425,7 @@ export class Renderer {
     this.gl.toneMapping = this.real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     this.gl.toneMappingExposure = 1;
     this.realFog = this.real ? new THREE.FogExp2(0xbfd8ee, 0.004) : null;
-    if ((wasReal !== Boolean(this.real) || wasCartoon !== Boolean(this.cartoon) || wasNod !== Boolean(this.nod) || wasBook !== Boolean(this.book) || wasVista !== this.vistaOn) && this.level) {
+    if ((wasReal !== Boolean(this.real) || wasCartoon !== Boolean(this.cartoon) || wasNod !== Boolean(this.nod) || wasBook !== Boolean(this.book) || wasGig !== Boolean(this.gig) || wasVista !== this.vistaOn) && this.level) {
       this.buildFinish();
       this.resize();
     }
@@ -532,7 +539,7 @@ export class Renderer {
     // (A cartoon is never soft: everything in it is in focus; and its
     // shading where things meet is painted on, cartoon-plants.js.)
     // (Nor is a page of a storybook, which has no shadows either: it is paper.)
-    const q = this.book ? { ...this.finish, ao: 0, dof: false, shadows: 0 } : this.cartoon || this.nod ? { ...this.finish, ao: 0, dof: false } : this.finish;
+    const q = this.book ? { ...this.finish, ao: 0, dof: false, shadows: 0 } : this.cartoon || this.nod || this.gig ? { ...this.finish, ao: 0, dof: false } : this.finish;
     const gl = this.gl;
     this.disposePost();
     setFurLayers(q.fur);
@@ -591,8 +598,9 @@ export class Renderer {
     // On Toon Isle, a soft glow round whatever shines (lamps, sparkles, the
     // sun on the sea), and after the screen's colours, a storybook's.
     // (And in the Land of Nod, where lamps and stars and waves of light do.)
-    if (this.cartoon || this.nod) {
-      this.bloomPass = this.nod ? new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.65, 1.25) : new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.5, 1.8);
+    if (this.cartoon || this.nod || this.gig) {
+      // (On a stage of Melody Isle, only its lights: gig/view.js glow.)
+      this.bloomPass = this.gig ? new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.5, 2.0) : this.nod ? new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.65, 1.25) : new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.5, 1.8);
       post.passes.push(this.bloomPass);
     }
     // Into the screen's colours; edges not multisampled are smoothed after
@@ -852,7 +860,7 @@ export class Renderer {
   }
 
   plainBlocks(world) {
-    return world === this.world && !this.real && !this.cartoon && !this.vistaOn && !this.nod && !this.book;
+    return world === this.world && !this.real && !this.cartoon && !this.vistaOn && !this.nod && !this.book && !this.gig;
   }
 
   // Walked over a sea bridge onto the island at its far end (game.js
@@ -863,7 +871,7 @@ export class Renderer {
   // where it was (sea-bridges.js placeFar, from the island you left).
   // Whether it could; if not, setWorld (and build it) as ever.
   crossOver(world, place) {
-    const plain = (theme) => !isReal(theme) && !isCartoon(theme) && !isVista(theme) && !nodKey(theme) && !bookKey(theme);
+    const plain = (theme) => !isReal(theme) && !isCartoon(theme) && !isVista(theme) && !nodKey(theme) && !bookKey(theme) && !gigKey(theme);
     if (!this.plainBlocks(this.world) || !plain(world.theme)) return false;
     const far = this.seaBridges.takeFar(world);
     if (!far) return false;
@@ -1526,6 +1534,61 @@ export class Renderer {
     }
   }
 
+  // ------------------------------------------------ a stage of Melody Isle
+
+  // Each frame of a stage of Melody Isle (gig/view.js): state { gig (how it is
+  // going: gig-game.js viewState) }. The view puts the camera where the
+  // audience is.
+  gigFrame(dt, state) {
+    this.time += dt;
+    const { gig } = this;
+    const cam = this.camera;
+    if (cam.far < 300) {
+      cam.far = 400;
+      cam.updateProjectionMatrix();
+    }
+    const night = GIG_THEMES[gig.key]?.night;
+    const env = this.env;
+    env.day = night ? 0.3 : 1;
+    env.daylight = night ? 0.45 : 1;
+    this.scene.fog = null;
+    this.sun.color.set(night ? '#c9b8ff' : '#fff3dc');
+    this.sun.intensity = night ? 1.5 : 2.1;
+    tmpV.set(-0.3, 0.8, 0.5).normalize();
+    env.sunDir = tmpV.clone();
+    this.aimSun({ x: 16, y: 2, z: 16 }, tmpV);
+    this.hemi.position.set(0, 1, 0);
+    this.hemi.color.set(night ? '#6a5aa8' : '#cfe8ff');
+    this.hemi.groundColor.set(night ? '#2a1a3a' : '#e8d2a8');
+    this.hemi.intensity = night ? 1.1 : 1.25;
+    toyLight.studio.value = night ? 0.7 : 1.0;
+    toyLight.rim.value = night ? 0.6 : 0.3;
+    toyLight.rimColor.value.set(night ? '#c9a2ff' : '#fff6e0');
+    this.effects.setUp(null);
+    if (this.focusPass) this.focusPass.enabled = false;
+    if (!state.freeCamera) gig.frame(dt, state.gig ?? {}, cam);
+    else gig.frame(dt, state.gig ?? {}, new THREE.PerspectiveCamera());
+    this.camDist = 12;
+    this.finishCamera(dt);
+    if (this.finish.shadows) {
+      this.sweepIn -= dt;
+      if (this.sweepIn <= 0) {
+        this.sweepIn = 0.5;
+        this.castShadows();
+      }
+    }
+    this.effects.update(dt);
+    this.shockwaves = this.shockwaves.filter((s) => s.update(dt));
+    const going = this.bossFx;
+    this.bossFx = [];
+    this.bossFx = going.filter((f) => f.update(dt)).concat(this.bossFx);
+    if (this.drawing) this.draw();
+    else {
+      this.scene.updateMatrixWorld();
+      this.camera.updateMatrixWorld();
+    }
+  }
+
   // ------------------------------------------------ each frame
 
   // Each frame of a dream of the Land of Nod (nod/view.js): state { focus (where
@@ -1581,6 +1644,10 @@ export class Renderer {
     }
     if (this.book) {
       this.bookFrame(dt, state);
+      return;
+    }
+    if (this.gig) {
+      this.gigFrame(dt, state);
       return;
     }
     this.time += dt;
@@ -1787,6 +1854,7 @@ export class Renderer {
     this.vista?.dispose();
     this.nod?.dispose();
     this.book?.dispose();
+    this.gig?.dispose();
     this.cards?.dispose();
     this.studio.dispose();
     this.terrain.dispose();

@@ -153,6 +153,10 @@ const SWINGS_KEPT = 4;
 // they look at it.
 const SOUL_NEWS_MS = 1500;
 const PART_SAFE_MS = 10000;
+// On a stage of Melody Isle (gig/), how much of a bump each note missed in
+// the boss's song is, and how long someone out of HP sits out.
+const GIG_MISS_BUMP = 0.25;
+const GIG_DIZZY_MS = 4000;
 const PART_OPENED_MS = 12000;
 // Whether a blow of a weapon that writes THE END (souls.js end: Fable's) left a
 // monster so few hearts that it is popped there and then: no more than the blow
@@ -861,6 +865,9 @@ export class Room {
       case 'book':
         this.bookOp(conn, p, msg);
         break;
+      case 'gig':
+        this.gigOp(conn, p, msg);
+        break;
       case 'leave':
         this.clients.delete(conn);
         this.leave(pid);
@@ -1187,6 +1194,13 @@ export class Room {
     // (The Land of Nod goes every way from its middle: nod/shape.js Space.)
     const sky = this.adventure?.dream?.space;
     // (A story of the Storybook is as flat as its page: book/level.js.)
+    // (On a stage of Melody Isle everyone stands on the stage: gig/.)
+    if (this.adventure?.gig) {
+      const state = [+Math.min(w.W, Math.max(0, s[0])).toFixed(2), +Math.min(w.H, Math.max(0, s[1])).toFixed(2), +Math.min(w.D, Math.max(0, s[2])).toFixed(2), +(s[3] % (Math.PI * 2)).toFixed(2), Math.max(0, Math.min(17, s[4] | 0)), s[5] & 0xff];
+      p.s = state;
+      this.broadcast({ t: 'm', p: p.id, s: state }, conn);
+      return;
+    }
     const tale = this.adventure?.tale;
     if (tale) {
       const L = tale.level;
@@ -1860,18 +1874,20 @@ export class Room {
     if (this.defense?.marching && this.online === 0) this.popAll(this.defense.stop(this.monsters));
     const dream = this.adventure?.dream;
     const tale = this.adventure?.tale;
+    const gig = this.adventure?.gig;
     if (dream) this.stepDream(dream, dt, now, where);
+    else if (gig) this.stepGig(gig, now, where);
     else if (tale) this.stepTale(tale, now, where);
     else if (this.settings.monsters || this.adventure?.active || this.defense?.marching) this.stepMonsters(dt, now, where);
     this.stepDragons(now, where);
     this.stepLoot(now);
     // The Monster Gashapon only ever turns up on the shared isle, Adventure Isle.
-    if (this.adventure && this.shared && !dream && !tale) for (const news of this.adventure.stepGasha(this.world, now, [...where].map(([id, w]) => ({ id, ...w })))) this.gashaNews(news);
+    if (this.adventure && this.shared && !dream && !tale && !gig) for (const news of this.adventure.stepGasha(this.world, now, [...where].map(([id, w]) => ({ id, ...w })))) this.gashaNews(news);
     // Jinx on his bell's cage, on a chapter told in challenges: watching
     // everyone, and off he flies once it is won.
     if (this.adventure?.perched) this.adventure.stepPerch(this.world, now, [...where].map(([id, w]) => ({ id, ...w })));
     // So do its treasure chests: put down, and gone a while after they open.
-    if (this.adventure && this.shared && !dream && !tale) {
+    if (this.adventure && this.shared && !dream && !tale && !gig) {
       const cells = this.adventure.stepChests(this.world, now, this.monsters).flat();
       if (cells.length) {
         this.broadcast({ t: 'edit', by: 0, seq: 0, kind: 'nature', cells });
@@ -2586,7 +2602,7 @@ export class Room {
   // Back to the nearest safe place (the start, or a camp freed), safe, with
   // all their HP again. Returns where, as [x, y, z].
   goHome(p, now) {
-    const at = this.adventure?.dream ? this.adventure.dream.homeFor(p.id) : this.adventure?.tale ? this.adventure.tale.homeFor() : this.adventure ? this.adventure.homeFor(this.world, p.s[0], p.s[2]) : this.world.spawn;
+    const at = this.adventure?.dream ? this.adventure.dream.homeFor(p.id) : this.adventure?.tale ? this.adventure.tale.homeFor() : this.adventure?.gig ? this.world.spawn : this.adventure ? this.adventure.homeFor(this.world, p.s[0], p.s[2]) : this.world.spawn;
     p.hp = p.maxHp;
     p.dizzyUntil = 0;
     p.healAt = now;
@@ -3549,6 +3565,81 @@ export class Room {
         if (now < (p.safeUntil ?? 0)) break;
         const n = (1 + Math.max(0, tale.difficulty - 16) * 0.06) * (hasPower(p.look, 'armor') ? 0.5 : 1);
         this.knock(p, now, Math.round(hpAfterBump(p.hp, n)), { t: 'bump', pid: p.id, book: msg.op });
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  // A stage of Melody Isle moved on (gig/gig.js): a song called, over, got
+  // right or played again, the boss's song won — and its clock, with how
+  // each player is doing, twice a second, for every page to keep in step
+  // with. Out of HP in the boss's song, a player sits out a moment, then is
+  // back with all of it.
+  stepGig(gig, now, where) {
+    for (const p of this.players.values()) {
+      if (p.online && p.dizzyUntil && now >= p.dizzyUntil) this.sendHome(p, now);
+    }
+    const out = gig.step(now, [...where.keys()].map((id) => ({ id })));
+    for (const fx of out.fx) this.broadcast({ t: 'gx', ...fx });
+    if (out.over) for (const r of out.over.board) this.adventure.credit(r.id, 'play', Math.round(r.meter * 10));
+    if (out.cleared) {
+      this.broadcast({ t: 'sung', id: out.cleared.id, by: out.cleared.played });
+      this.changed();
+    }
+    if (out.won) this.gigWon(gig);
+    if (this.online > 0 && now - (this.gigSentAt ?? 0) >= 500) {
+      this.gigSentAt = now;
+      this.broadcast({ t: 'gt', c: Math.round(gig.clock), l: gig.live(), ...(gig.kingPack() ? { h: gig.hearts } : {}) });
+    }
+  }
+
+  // The boss of a stage of Melody Isle won over: the stage is won.
+  gigWon(gig) {
+    const adv = this.adventure;
+    const board = gig.board();
+    for (const r of board) adv.credit(r.id, 'boss', Math.round(r.dealt * 2));
+    this.broadcast({ t: 'sung', id: gig.bossId, by: this.onlinePlayers().map((q) => q.id), won: true });
+    adv.win(this.monsters);
+    const at = this.world.spawn;
+    this.broadcast({ t: 'won', by: this.onlinePlayers().map((q) => q.id), x: at.x, y: at.y, z: at.z, board: this.stageBoard() });
+    this.allWell();
+    this.changed();
+  }
+
+  // What someone does on a stage of Melody Isle, as their page says: ▶ to
+  // start the song waiting (go), or how their notes went (hit: gig.js hits).
+  // Each note missed in the boss's song is a knock off their HP; out of it,
+  // they sit out a moment (and the boss gets a heart back).
+  gigOp(conn, p, msg) {
+    const gig = this.adventure?.gig;
+    if (!gig || this.adventure.won) return;
+    const now = this.now();
+    switch (msg.op) {
+      case 'go': {
+        const out = gig.go(now);
+        for (const fx of out?.fx ?? []) this.broadcast({ t: 'gx', ...fx, by: p.id });
+        break;
+      }
+      case 'hit': {
+        if ((p.dizzyUntil ?? 0) > now) break;
+        const got = gig.hits(p.id, msg, now);
+        if (!got) break;
+        if (got.down) {
+          this.adventure.credit(p.id, 'boss', 5);
+          this.broadcast({ t: 'gx', k: 'down', pid: p.id });
+          break;
+        }
+        if (!gig.isBoss || !got.misses || gig.state !== 'play') break;
+        const n = got.misses * GIG_MISS_BUMP * (1 + Math.max(0, this.adventure.level - 18) * 0.1) * (hasPower(p.look, 'armor') ? 0.5 : 1);
+        p.hp = Math.round(hpAfterBump(p.hp, n));
+        p.bumpAt = now;
+        p.healAt = now;
+        const out = p.hp === 0;
+        if (out) p.dizzyUntil = now + GIG_DIZZY_MS;
+        this.broadcast({ t: 'bump', pid: p.id, gig: 1, ...this.hpOf(p), home: false, ...(out ? { dizzy: true } : {}) });
+        if (out && gig.heal(1)) this.broadcast({ t: 'gx', k: 'heal', pid: p.id, hearts: gig.hearts });
         break;
       }
       default:

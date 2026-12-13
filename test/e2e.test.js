@@ -9476,7 +9476,7 @@ test('a new game of the isle starts from stage 1, from the title or the isle, wh
   try {
     await clickButton(page, '⚔️ Adventure');
     await clickButton(page, 'Adventure Isle');
-    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 9);
+    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 10);
     const rows = await page.$$eval('#modal .isle-game', (els) => els.map((el) => el.textContent));
     assert.match(rows[0], /Stage 3 of 12: Frostpeak Pass/);
     assert.match(rows[1], /Start a new game/);
@@ -9492,6 +9492,8 @@ test('a new game of the isle starts from stage 1, from the title or the isle, wh
     assert.match(rows[7], /Start Episode 7Needs the 📕 Bedtime Storybook: calm the Night Mare at the end of Episode 6🔒/);
     // (Nor the eighth's Explorer’s Spyglass.)
     assert.match(rows[8], /Start Episode 8Needs the 🔭 Explorer’s Spyglass: pop Count Inkblot at the end of Episode 7🔒/);
+    // (Nor the ninth's Concert Ticket.)
+    assert.match(rows[9], /Start Episode 9Needs the 🎟️ Concert Ticket: pop Gloomwing at the end of Episode 8🔒/);
     await clickButton(page, 'Start a new game', '#modal');
     await until(page, (code) => window.kidsWorld.session?.started && window.kidsWorld.game?.code !== code && window.kidsWorld.game?.adventure?.stage === 1, first.code);
     await inGame(page);
@@ -9516,7 +9518,7 @@ test('a new game of the isle starts from stage 1, from the title or the isle, wh
     await clickButton(page, 'Leave island', '#modal');
     await until(page, () => !document.getElementById('title').hidden);
     await clickButton(page, 'Adventure Isle');
-    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 11);
+    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 12);
     assert.deepEqual(pageErrors, []);
   } finally {
     await page.browserContext().close();
@@ -9546,7 +9548,7 @@ test('the isle’s second episode starts from the title in a game of its own, wi
     assert.equal(await page.$eval('#modal .ticket-note', (el) => el.textContent), '🎫 You hold the Rainbow Ticket: Episode 2 is open to you.');
     // (Not the third episode's yet, nor any later one's: each takes the one
     // before it, told to its end.)
-    assert.deepEqual(await page.$$eval('#modal .isle-game.locked', (els) => els.map((el) => el.dataset.episode)), ['3', '4', '5', '6', '7', '8']);
+    assert.deepEqual(await page.$$eval('#modal .isle-game.locked', (els) => els.map((el) => el.dataset.episode)), ['3', '4', '5', '6', '7', '8', '9']);
     await page.click('#modal .isle-game.new[data-episode="2"]');
     await until(page, (first) => window.kidsWorld.session?.started && window.kidsWorld.game?.adventure?.stage === first, firstStage(2));
     await inGame(page);
@@ -10124,6 +10126,85 @@ test('the isle’s seventh episode is a storybook: run and jump along its page, 
   }
 });
 
+// Melody Isle, the ninth episode (shared/gig, gig/, render/gig): a stage with
+// its band, songs called with ▶, notes sliding down four lanes judged as they
+// are pressed, and the grades told to the island, which adds them up.
+test('the isle’s ninth episode, Melody Isle, is a rhythm game: notes down four lanes, pressed in time, told to the island', { skip }, async () => {
+  const games = createGameServer({ log: () => {}, publicAdventure: true });
+  await new Promise((done) => games.listen(0, '127.0.0.1', done));
+  const isle = games.publicAdventure;
+  const { code } = isle.newRun('Happy Panda', Date.now(), 9);
+  const run = isle.runs.find((r) => r.entry?.code === code);
+  const room = run.entry.room;
+  const { gig } = room.adventure;
+  const ch = CHAPTERS[firstStage(9) - 1];
+  // (Someone who has seen the eighth episode's ending: they hold the Concert Ticket.)
+  const films = ['intro', 'ending', 'intro2', 'ending2', 'intro3', 'ending3', 'intro4', 'ending4', 'intro5', 'ending5', 'intro6', 'ending6', 'intro7', 'ending7', 'intro8', 'ending8', 'intro9', `intro9@${run.id}.1`];
+  const page = await openPlayer(`http://127.0.0.1:${games.address().port}/`, { name: 'Brave Fox', seenFilms: films });
+  try {
+    await clickButton(page, '⚔️ Adventure');
+    await clickButton(page, 'Adventure Isle');
+    await until(page, (c) => document.querySelector(`#modal .isle-game[data-code="${c}"]`), code);
+    await page.click(`#modal .isle-game[data-code="${code}"]`);
+    await inGame(page);
+    // A stage, drawn as one, with its boss at the back; the songs got right in the HP row.
+    await until(page, () => window.kidsWorld.game.gig && window.kidsWorld.renderer.gig?.boss && document.body.classList.contains('gig'));
+    await until(page, () => /🎵 0\/4/.test(document.getElementById('hearts').textContent));
+    // Pads to tap on a touch screen, and only there.
+    const pads = await page.evaluate(() => ({ n: document.querySelectorAll('.gig-pad').length, shown: getComputedStyle(document.querySelector('.gig-pads')).display !== 'none', touch: document.body.classList.contains('touch') }));
+    assert.equal(pads.n, 4);
+    assert.equal(pads.shown, pads.touch, JSON.stringify(pads));
+    // The island card: its songs, the boss's last, and how to play them.
+    await page.click('#island-badge');
+    await until(page, () => document.querySelectorAll('#modal .adventure-list .camp').length === 7);
+    const card = await page.$eval('#modal', (el) => el.textContent);
+    for (const text of [`Chapter 1: ${ch.name}`, 'Golden Notes0 of 5', `${ch.songs[0].name}up next`, ch.songs[3].name, 'four lanes']) assert.ok(card.includes(text), `${text} in ${card}`);
+    await page.evaluate(() => window.kidsWorld.ui.closeModal());
+
+    // ▶: the first song called, for everyone, and counted in.
+    await until(page, () => window.kidsWorld.game.gig.state === 'wait' && document.querySelector('.gig-go')?.offsetParent);
+    await page.click('.gig-go');
+    await eventually(() => gig.state === 'play' && gig.cur === 1);
+    // The first notes, each pressed just as it gets to the line: PERFECT,
+    // there and then. (The page's own clock is held back to each note in
+    // turn, so a page slowed by a busy machine never lets one go by first.)
+    const N = 6;
+    const played = await page.evaluate(async (n) => {
+      const g = window.kidsWorld.game.gig;
+      const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+      while (!g.play) await sleep(10);
+      const p = g.play;
+      const items = p.chart.items.filter((it) => !it.tail).slice(0, n);
+      const tick = p.tally.tick.bind(p.tally);
+      let upTo = items[0].t;
+      p.tally.tick = (t) => tick(Math.min(t, upTo));
+      const drawn = [];
+      const at = (t) => t + p.start - g.offset;
+      for (const it of items) {
+        upTo = it.t;
+        while (g.songT() < it.t - 100) await sleep(5);
+        const s = g.drawState();
+        drawn.push(s.chart === p.chart && s.noteState(it.note) !== null);
+        const code = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'][p.chart.notes[it.note].lane];
+        g.keyDown(code, { timeStamp: at(it.t) });
+        g.keyUp(code, { timeStamp: at(it.t + 40) });
+      }
+      p.tally.tick = tick;
+      return { perfect: p.tally.counts[0], combo: p.tally.combo, drawn, last: items.at(-1).t };
+    }, N);
+    assert.deepEqual([played.perfect, played.combo], [N, N], JSON.stringify(played));
+    assert.ok(played.drawn.every(Boolean), `each note on its way down the lanes: ${played.drawn}`);
+    // Told to the island: its own count of them, and the meter for everyone.
+    const pid = [...room.players.values()].find((p) => p.online).id;
+    await eventually(() => gig.scores.get(pid)?.counts[0] === N);
+    await until(page, (id) => window.kidsWorld.game.gig.live.some((r) => r[0] === id && r[1] > 0), pid);
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await page.browserContext().close();
+    await games.shutdown();
+  }
+});
+
 // The second episode is only for those who hold its ticket (shared/isle-
 // story.js): without one, its games and a new game of it are there to see on
 // the title, shut, and say how to get one; its island says the same to a page
@@ -10143,9 +10224,9 @@ test('the isle’s second episode is shut to whoever holds no ticket to it, and 
     assert.equal(await page.evaluate(() => window.kidsWorld.isle.data.stats.toldstar), 0);
     await clickButton(page, '⚔️ Adventure');
     await clickButton(page, 'Adventure Isle');
-    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 10);
+    await until(page, () => document.querySelectorAll('#modal .isle-game').length === 11);
     const rows = await page.$$eval('#modal .isle-game', (els) => els.map((el) => [el.classList.contains('locked'), el.textContent]));
-    assert.deepEqual(rows.map((r) => r[0]), [false, true, false, true, true, true, true, true, true, true], 'the first episode open, every later one shut');
+    assert.deepEqual(rows.map((r) => r[0]), [false, true, false, true, true, true, true, true, true, true, true], 'the first episode open, every later one shut');
     assert.match(rows[1][1], /Episode 2 · Stage 1 of 7: Tulip FieldsNeeds the 🎫 Rainbow Ticket🔒/);
     assert.match(rows[3][1], /Start Episode 2Needs the 🎫 Rainbow Ticket: pop King Grumble at the end of Episode 1🔒/);
     assert.equal(await page.$('#modal .ticket-note'), null);
@@ -10171,7 +10252,7 @@ test('the isle’s second episode is shut to whoever holds no ticket to it, and 
     // the second is shut too, and there is no ticket in the isle's backpack.
     await noToasts();
     await clickButton(page, 'Adventure Isle');
-    await until(page, () => !document.getElementById('modal').hidden && document.querySelectorAll('#modal .isle-game').length === 10);
+    await until(page, () => !document.getElementById('modal').hidden && document.querySelectorAll('#modal .isle-game').length === 11);
     await page.click(`#modal .isle-game[data-code="${isle.room.code}"]`);
     await inGame(page);
     await page.evaluate(() => window.kidsWorld.ui.backpackDialog());

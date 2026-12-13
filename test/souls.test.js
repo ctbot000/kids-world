@@ -39,10 +39,12 @@ const dice = (seed) => {
 // ---------------------------------------------------------------- the weapons
 
 test('eight of them, one for each episode, none of them in any shop, each of parts all its own', () => {
-  assert.deepEqual(S.SOULS.map((w) => w.episode), EPISODES.map((e) => e.n));
+  // (Not Melody Isle: its concerts have no treasure chests to find parts in.)
+  assert.deepEqual(S.SOULS.map((w) => w.episode), EPISODES.filter((e) => !e.gig).map((e) => e.n));
   assert.equal(S.soulOfEpisode(7).name, 'Fable', 'the Storybook’s too');
   assert.equal(S.soulOfEpisode(8).name, 'Dawnbringer', 'and the Lost Kingdom’s');
   assert.equal(S.soulOfEpisode(9), null);
+  assert.equal(S.soulOfEpisode(10), null);
   assert.equal(new Set(S.SOULS.map((w) => w.name)).size, 8);
   const names = S.SOULS.flatMap((w) => w.parts.map((p) => p.name));
   assert.equal(new Set(names).size, names.length, 'no two parts alike, of any of them');

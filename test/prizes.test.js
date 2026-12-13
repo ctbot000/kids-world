@@ -33,9 +33,10 @@ test('the golden key and the trophy are made of the finishes there are, about as
 test('every episode after the first has a ticket, in its own colours', () => {
   for (const ep of EPISODES.slice(1)) {
     assert.ok(ep.ticket?.icon && ep.ticket.name, `episode ${ep.n}`);
+    // (Its soul weapon's, or its own, for an episode with none yet.)
     const w = soulOf(ep.key);
-    assert.match(w?.color ?? '', /^#[0-9a-f]{6}$/i, `episode ${ep.n}'s colour`);
-    assert.match(w?.glow ?? '', /^#[0-9a-f]{6}$/i, `episode ${ep.n}'s glow`);
+    assert.match(ep.ticket.color ?? w?.color ?? '', /^#[0-9a-f]{6}$/i, `episode ${ep.n}'s colour`);
+    assert.match(ep.ticket.glow ?? w?.glow ?? '', /^#[0-9a-f]{6}$/i, `episode ${ep.n}'s glow`);
   }
 });
 

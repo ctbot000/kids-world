@@ -33,13 +33,14 @@ test('the story has a chapter for every Star Shard and every colour of the rainb
   assert.equal(stagesOf(6), 5, 'the sixth: one for each of the five Sweet Dreams');
   assert.equal(stagesOf(7), 5, 'the seventh: one for each of the five Happy Endings');
   assert.equal(stagesOf(8), 5, 'the eighth: one for each of the Lost Kingdom’s five Heartstones');
+  assert.equal(stagesOf(9), 5, 'the ninth: one for each of Melody Isle’s five Golden Notes');
   assert.equal(STAGES, CHAPTERS.length, 'a stage for each chapter, and no more');
   assert.equal(STAGES, EPISODES.reduce((n, ep) => n + stagesOf(ep.n), 0), 'every chapter in an episode');
   assert.equal(new Set(CHAPTERS.map((c) => c.key)).size, STAGES, 'each chapter its own map');
   // (The fourth episode's chapters are told in challenges instead, the
   // fifth's in battles, the sixth's in nightmares, the seventh's in the pages
-  // of its stories: below.)
-  const camped = CHAPTERS.filter((c) => !c.quests && !c.battles && !c.nightmares && !c.pages);
+  // of its stories, the ninth's in songs: below.)
+  const camped = CHAPTERS.filter((c) => !c.quests && !c.battles && !c.nightmares && !c.pages && !c.songs);
   for (const ch of camped) {
     assert.ok(['sunny', 'snowy', 'candy', 'volcano', 'dunes', 'crystal', 'hollow', 'works', 'spires', 'tulip', 'maple', 'honey', 'jungle', 'lagoon', 'moor', 'vale', 'wildcoast', 'wildwood', 'wildfalls', 'wildpeak', 'wildfen', 'lostverdant', 'lostlagoon', 'lostcanyon', 'lostpeaks', 'lostcitadel'].includes(ch.theme), ch.key);
     assert.ok(ch.icon && ch.name && ch.lair && ch.intro && ch.won && ch.hazard, ch.key);
@@ -65,23 +66,23 @@ test('the story has a chapter for every Star Shard and every colour of the rainb
   assert.equal(murk.boss, 'murk');
   assert.match(murk.won, /all five Sunstones fly up together/);
   // Each episode: a tale of its own, with its films and what its chapters win back.
-  assert.deepEqual(EPISODES.map((ep) => ep.n), [1, 2, 3, 4, 5, 6, 7, 8]);
-  assert.equal(new Set(EPISODES.flatMap((ep) => [ep.key, ep.title, ep.films.intro, ep.films.ending])).size, 32);
+  assert.deepEqual(EPISODES.map((ep) => ep.n), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(new Set(EPISODES.flatMap((ep) => [ep.key, ep.title, ep.films.intro, ep.films.ending])).size, 36);
   // Only the third and the eighth are drawn as the real thing, their own
   // animals in their camps (the eighth by its own renderer, render/vista/:
   // vista); only the fifth as a cartoon, on islands twice as far across,
   // told in battles (isle-battles.js).
-  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.real)), [false, false, true, false, false, false, false, true]);
-  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.vista)), [false, false, false, false, false, false, false, true]);
-  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.cartoon)), [false, false, false, false, true, false, false, false]);
-  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.battles)), [false, false, false, false, true, false, false, false]);
+  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.real)), [false, false, true, false, false, false, false, true, false]);
+  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.vista)), [false, false, false, false, false, false, false, true, false]);
+  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.cartoon)), [false, false, false, false, true, false, false, false, false]);
+  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.battles)), [false, false, false, false, true, false, false, false, false]);
   assert.equal(EPISODES[4].side, 2 * ISLE_SIDE);
   // Only the fourth is told in challenges (isle-quests.js), with no camps,
   // no lair, no boss and nothing coming down on the way: three or four of
   // Jinx's challenges on each island, never the same kind twice on one,
   // each with its name, what to do and what is told once it is done, the
   // last of all catching Jinx himself, once the rest are done.
-  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.quests)), [false, false, false, true, false, false, false, false]);
+  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.quests)), [false, false, false, true, false, false, false, false, false]);
   const bells = CHAPTERS.filter((c) => c.episode === 4);
   assert.deepEqual(bells.map((c) => c.key), ['bellbuoy', 'henhouse', 'topsy', 'kite', 'nest']);
   for (const ch of bells) {
@@ -126,7 +127,7 @@ test('the story has a chapter for every Star Shard and every colour of the rainb
   // The sixth: no island at all, but dreams (nod/worlds), three nightmares in
   // each and then its boss, each with what to do and what is told once it is
   // over; each chapter wins back a Sweet Dream, and says so.
-  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.nod)), [false, false, false, false, false, true, false, false]);
+  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.nod)), [false, false, false, false, false, true, false, false, false]);
   const nod = CHAPTERS.filter((c) => c.episode === 6);
   assert.deepEqual(nod.map((c) => c.key), ['pillow', 'garden', 'music', 'clock', 'mare']);
   for (const ch of nod) {
@@ -142,15 +143,27 @@ test('the story has a chapter for every Star Shard and every colour of the rainb
   // The seventh: as flat as a page, its chapters the stories of the Storybook,
   // each told in its pages and with a boss of its own at the end
   // (test/book.test.js has the rest); each wins back a Happy Ending.
-  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.book)), [false, false, false, false, false, false, true, false]);
+  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.book)), [false, false, false, false, false, false, true, false, false]);
   const book = CHAPTERS.filter((c) => c.episode === 7);
   assert.deepEqual(book.map((c) => c.key), ['meadow', 'harbor', 'turret', 'starry', 'inkwell']);
   for (const ch of book) assert.ok(ch.pages.length === 5 && ch.theme === `book${ch.key}` && ch.boss && ch.intro && ch.won, ch.key);
   assert.ok(EPISODES[6].villain === 'Count Inkblot' && EPISODES[6].token.icon === '💖');
+  // The ninth: concerts, no island to walk about, each chapter four songs to
+  // play in time, the last its boss's (test/gig.test.js has the rest); each
+  // wins back a Golden Note. Its films are not made yet: none is played.
+  assert.deepEqual(EPISODES.map((ep) => Boolean(ep.gig)), [false, false, false, false, false, false, false, false, true]);
+  const gig = CHAPTERS.filter((c) => c.episode === 9);
+  assert.deepEqual(gig.map((c) => c.key), ['bongo', 'whistle', 'oompah', 'disco', 'humdrum']);
+  for (const ch of gig) {
+    assert.ok(ch.songs.length === 4 && ch.theme === `gig${ch.key}` && ch.boss && ch.intro && ch.won, ch.key);
+    assert.deepEqual(ch.songs.map((n) => Boolean(n.boss)), [false, false, false, true], `${ch.key}: the boss's song last`);
+    for (const n of ch.songs) assert.ok(n.name && n.icon && n.song && n.hint, `${ch.key}: ${n.name}`);
+  }
+  assert.ok(EPISODES[8].villain === 'Lord Humdrum' && EPISODES[8].token.icon === '🎵' && EPISODES[8].films.made === false);
   for (const ch of CHAPTERS.filter((c) => c.episode === 3)) assert.ok(ch.theme.startsWith('wild') && ch.guards.every((k) => ['snapper', 'fox', 'boar', 'wolf'].includes(k)), ch.key);
   assert.ok(EPISODES[3].villain === 'Jinx the Magpie' && EPISODES[3].token.icon === '🔔');
   for (const ep of EPISODES) {
-    assert.ok(ep.icon && ep.villain && ep.token.one && ep.token.many && ep.films.endingMs > 10000, ep.key);
+    assert.ok(ep.icon && ep.villain && ep.token.one && ep.token.many && (ep.films.made === false || ep.films.endingMs > 10000), ep.key);
     assert.match(ep.again(3), /^Journey 3! /);
     assert.ok(ep.again(2).includes(ep.villain));
   }
@@ -173,7 +186,9 @@ test('each stage is a chapter of an episode, its last the end of that tale, told
   assert.deepEqual([chapterOf(nest).key, chapterOf(nest).final, chapterOf(nest).last], ['nest', true, false], 'the end of the fourth, not of the story');
   const fen = firstStage(4) - 1;
   assert.deepEqual([chapterOf(fen).key, chapterOf(fen).final, chapterOf(fen).last], ['fen', true, false], 'the end of the third, not of the story');
-  assert.equal(chapterOf(STAGES + 5).key, 'citadel', 'past the last, the last');
+  assert.equal(chapterOf(STAGES + 5).key, 'humdrum', 'past the last, the last');
+  const citadel = firstStage(9) - 1;
+  assert.deepEqual([chapterOf(citadel).key, chapterOf(citadel).final, chapterOf(citadel).last], ['citadel', true, false], 'the end of the eighth, not of the story');
   const inkwell = firstStage(8) - 1;
   assert.deepEqual([chapterOf(inkwell).key, chapterOf(inkwell).final, chapterOf(inkwell).last], ['inkwell', true, false], 'the end of the seventh, not of the story');
   const mare = firstStage(7) - 1;
@@ -207,11 +222,14 @@ test('each stage is a chapter of an episode, its last the end of that tale, told
   const stories = CHAPTERS.slice(mare, inkwell).map((_, i) => chapterOf(mare + 1 + i).level);
   assert.ok(stories.every((l, i) => i === 0 || l > stories[i - 1]), 'and the seventh');
   assert.ok(stories[0] > nod[0] && stories.at(-1) > nod.at(-1), 'harder than the sixth');
-  const kingdom = CHAPTERS.slice(inkwell).map((_, i) => chapterOf(inkwell + 1 + i).level);
+  const kingdom = CHAPTERS.slice(inkwell, citadel).map((_, i) => chapterOf(inkwell + 1 + i).level);
   assert.ok(kingdom.every((l, i) => i === 0 || l > kingdom[i - 1]), 'and the eighth');
   assert.ok(kingdom[0] > stories[0] && kingdom.at(-1) > stories.at(-1), 'harder than the seventh');
+  const melody = CHAPTERS.slice(citadel).map((_, i) => chapterOf(citadel + 1 + i).level);
+  assert.ok(melody.length === 5 && melody.every((l, i) => i === 0 || l > melody[i - 1]), 'and the ninth');
+  assert.ok(melody[0] > kingdom[0] && melody.at(-1) > kingdom.at(-1), 'harder than the eighth');
   assert.deepEqual([stageName(3), stageName(3, true), stageName(SHARDS + 3), stageName(SHARDS + 3, true)], ['Stage 3 of 12', 'Stage 3', 'Episode 2 · Stage 3 of 7', 'Episode 2 · Stage 3']);
-  assert.deepEqual([tokensBack(chapterOf(3)), tokensBack(chapterOf(SHARDS)), tokensBack(tulip), tokensBack(chapterOf(vale)), tokensBack(chapterOf(vale + 2)), tokensBack(chapterOf(fen)), tokensBack(chapterOf(fen + 2)), tokensBack(chapterOf(nest)), tokensBack(chapterOf(nest + 2)), tokensBack(chapterOf(thunder)), tokensBack(chapterOf(thunder + 3)), tokensBack(chapterOf(mare)), tokensBack(chapterOf(mare + 2)), tokensBack(chapterOf(inkwell)), tokensBack(chapterOf(inkwell + 2)), tokensBack(chapterOf(STAGES))], ['3 of 12 Star Shards back!', 'All 12 Star Shards!', '1 of 7 colours of the rainbow back!', 'All 7 colours of the rainbow!', '2 of 5 Sunstones back!', 'All 5 Sunstones!', '2 of 5 Golden Bells back!', 'All 5 Golden Bells!', '2 of 5 Sky Lanterns back!', 'All 5 Sky Lanterns!', '3 of 5 Sweet Dreams back!', 'All 5 Sweet Dreams!', '2 of 5 Happy Endings back!', 'All 5 Happy Endings!', '2 of 5 Heartstones back!', 'All 5 Heartstones!']);
+  assert.deepEqual([tokensBack(chapterOf(3)), tokensBack(chapterOf(SHARDS)), tokensBack(tulip), tokensBack(chapterOf(vale)), tokensBack(chapterOf(vale + 2)), tokensBack(chapterOf(fen)), tokensBack(chapterOf(fen + 2)), tokensBack(chapterOf(nest)), tokensBack(chapterOf(nest + 2)), tokensBack(chapterOf(thunder)), tokensBack(chapterOf(thunder + 3)), tokensBack(chapterOf(mare)), tokensBack(chapterOf(mare + 2)), tokensBack(chapterOf(inkwell)), tokensBack(chapterOf(inkwell + 2)), tokensBack(chapterOf(citadel)), tokensBack(chapterOf(citadel + 2)), tokensBack(chapterOf(STAGES))], ['3 of 12 Star Shards back!', 'All 12 Star Shards!', '1 of 7 colours of the rainbow back!', 'All 7 colours of the rainbow!', '2 of 5 Sunstones back!', 'All 5 Sunstones!', '2 of 5 Golden Bells back!', 'All 5 Golden Bells!', '2 of 5 Sky Lanterns back!', 'All 5 Sky Lanterns!', '3 of 5 Sweet Dreams back!', 'All 5 Sweet Dreams!', '2 of 5 Happy Endings back!', 'All 5 Happy Endings!', '2 of 5 Heartstones back!', 'All 5 Heartstones!', '2 of 5 Golden Notes back!', 'All 5 Golden Notes!']);
   assert.match(introOf(nest + 1, 2), /^Journey 2! Baron Bluster huffed and puffed/);
   assert.deepEqual([campName(nest + 1, 1), campName(thunder, 5), campName(thunder, 9)], ['The Shipwreck', 'Baron Bluster!', null]);
   assert.match(introOf(thunder + 1, 2), /^Journey 2! One night the Night Mare’s night-light went out/);
@@ -221,8 +239,10 @@ test('each stage is a chapter of an episode, its last the end of that tale, told
   assert.deepEqual([campName(mare + 1, 2), campName(inkwell, 5), campName(inkwell, 9)], ['Puddle Lane', 'Count Inkblot', null]);
   assert.deepEqual([stageName(mare + 3), stageName(inkwell, true)], ['Episode 7 · Stage 3 of 5', 'Episode 7 · Stage 5']);
   assert.match(introOf(inkwell + 1, 2), /^Journey 2! Gloomwing came winging back/);
-  assert.deepEqual([campName(inkwell + 1, 2), campName(STAGES, 3), campName(STAGES, 4, 'castle'), campName(STAGES, 9)], ['Vine Bridge', 'The Long Stair', 'Gloomspire', null]);
-  assert.deepEqual([stageName(inkwell + 2), stageName(STAGES, true)], ['Episode 8 · Stage 2 of 5', 'Episode 8 · Stage 5']);
+  assert.deepEqual([campName(inkwell + 1, 2), campName(citadel, 3), campName(citadel, 4, 'castle'), campName(citadel, 9)], ['Vine Bridge', 'The Long Stair', 'Gloomspire', null]);
+  // (A stage of Melody Isle's are its songs.)
+  assert.deepEqual([campName(citadel + 1, 1), campName(STAGES, 3), campName(STAGES, 4), campName(STAGES, 9)], ['Twinkle, Twinkle, Little Star', 'The Humdrum Waltz', 'Lord Humdrum', null]);
+  assert.deepEqual([stageName(inkwell + 2), stageName(citadel, true), stageName(citadel + 3), stageName(STAGES, true)], ['Episode 8 · Stage 2 of 5', 'Episode 8 · Stage 5', 'Episode 9 · Stage 3 of 5', 'Episode 9 · Stage 5']);
   assert.deepEqual([stageName(vale + 2), stageName(vale + 2, true), stageName(fen + 4)], ['Episode 3 · Stage 2 of 5', 'Episode 3 · Stage 2', 'Episode 4 · Stage 4 of 5']);
   assert.match(introOf(fen + 1, 3), /^Journey 3! Jinx the Magpie never could keep away/);
   assert.deepEqual([campName(fen + 1, 2), campName(fen + 5, 4), campName(fen + 5, 9)], ['The Crow’s Nest', 'Catch Jinx!', null]);
@@ -285,7 +305,7 @@ for (const [i, ch] of CHAPTERS.entries()) {
   const stage = i + 1;
   // (The fourth episode's maps have no camps: test/isle-quests.test.js; nor
   // the fifth's: test/isle-battles.test.js; and the sixth has no maps: test/nod.test.js.)
-  if (ch.quests || ch.battles || ch.nightmares || ch.pages) continue;
+  if (ch.quests || ch.battles || ch.nightmares || ch.pages || ch.songs) continue;
   test(`chapter ${stage}, ${ch.name}: its own map, crossed one camp at a time`, () => {
     for (const seed of [12345, 987654321]) {
       const made = buildIsle({ stage, seed });
@@ -333,15 +353,17 @@ test('an episode after the first needs its ticket, which the episode before it g
   assert.deepEqual(ticketOf(6), { icon: '🛏️', name: 'Cloud Pillow' });
   assert.deepEqual(ticketOf(7), { icon: '📕', name: 'Bedtime Storybook' });
   assert.deepEqual(ticketOf(8), { icon: '🔭', name: 'Explorer’s Spyglass' });
+  assert.deepEqual(ticketOf(9), { icon: '🎟️', name: 'Concert Ticket', color: '#ff7ac8', glow: '#ffe45e' });
   for (const ep of EPISODES.slice(1)) assert.ok(ep.ticket?.icon && ep.ticket.name, `episode ${ep.n}`);
   // What is counted: the times you were there as each episode was told to
   // its end, kept with everything else the isle's own world of you counts.
-  assert.deepEqual(EPISODES.map((ep) => toldKey(ep.n)), ['toldstar', 'toldrainbow', 'toldwild', 'toldbells', 'toldtoon', 'toldnod', 'toldbook', 'toldkingdom']);
+  assert.deepEqual(EPISODES.map((ep) => toldKey(ep.n)), ['toldstar', 'toldrainbow', 'toldwild', 'toldbells', 'toldtoon', 'toldnod', 'toldbook', 'toldkingdom', 'toldmelody']);
   for (const ep of EPISODES) assert.ok(STAT_KEYS.includes(toldKey(ep.n)), toldKey(ep.n));
   // The ticket to an episode: the one before it told to its end, once or often.
   assert.deepEqual(ticketsHeld({}), []);
   assert.deepEqual(ticketsHeld(null), []);
-  assert.deepEqual(ticketsHeld({ kings: 40, popking: 3, toldkingdom: 2 }), [], 'not for stages won, nor for the last episode');
+  assert.deepEqual(ticketsHeld({ kings: 40, popking: 3, toldmelody: 2 }), [], 'not for stages won, nor for the last episode');
+  assert.deepEqual(ticketsHeld({ toldkingdom: 1 }), [9]);
   assert.deepEqual(ticketsHeld({ toldbook: 1 }), [8]);
   assert.deepEqual(ticketsHeld({ toldnod: 1 }), [7]);
   assert.deepEqual(ticketsHeld({ toldbells: 1 }), [5]);
@@ -353,6 +375,7 @@ test('an episode after the first needs its ticket, which the episode before it g
   assert.equal(ticketNeeded(4), 'Episode 4 needs the 🪶 Magpie Feather. Pop Old Murk at the end of Episode 3 to get yours!');
   assert.equal(ticketNeeded(6), 'Episode 6 needs the 🛏️ Cloud Pillow. Pop Baron Bluster at the end of Episode 5 to get yours!');
   assert.equal(ticketNeeded(7), 'Episode 7 needs the 📕 Bedtime Storybook. Calm the Night Mare at the end of Episode 6 to get yours!');
+  assert.equal(ticketNeeded(9), 'Episode 9 needs the 🎟️ Concert Ticket. Pop Gloomwing at the end of Episode 8 to get yours!');
   // Whether tickets let into an episode.
   assert.equal(ticketFits(1, []), true);
   assert.equal(ticketFits(1, undefined), true);
