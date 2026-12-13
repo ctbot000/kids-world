@@ -359,11 +359,6 @@ const HOOP_ORBIT = 0.26;
 // once the button is up, in case the swing cannot go just yet.
 const KING_CHARGE_MS = CHARGE_SECS * 1000;
 const KING_HOLD_MS = 400;
-// A flyer up out of reach of a bop this near (near) makes a bop with nothing
-// else in reach take out a weapon you aim yourself (Game.drawAimed), or say
-// what reaches it; once none has been a little further than that (keep) for
-// back ms, what was in your hand before comes back into it (Game.skyBack).
-const SKY = { near: 16, keep: 20, back: 1500 };
 // The flyers up out of reach, by name (shared/monsters.js SKY_KINDS).
 const SKY_NAMES = { skybat: ['🦇', 'Sky Bat'], balloon: ['🎈', 'Balloon Blob'], jelly: ['🪼', 'Sky Jelly'], saucer: ['🛸', 'Saucer Blob'], raven: ['🐦‍⬛', 'Raven'], falcon: ['🦅', 'Falcon'], wisp: ['✨', 'Will-o’-the-Wisp'] };
 // What each tougher monster is, told the first time one comes out near you.
@@ -2004,9 +1999,9 @@ export class Game extends EventTarget {
       const told = TOUGH_TOLD[m.kind];
       if (told && !hidden && !this.toldKinds?.has(m.kind) && this.near(m.x, m.y, m.z, 30)) {
         (this.toldKinds ??= new Set()).add(m.kind);
-        // (A flyer, with a weapon of yours that reaches it: how it comes out, drawAimed.)
+        // (A flyer, with a weapon of yours that reaches it: how it comes out, swapAimed.)
         const spare = SKY_NAMES[m.kind] && this.profile.aimedSpare;
-        this.emit('toast', spare ? { ...told, text: `${told.text} ${this.touch ? 'Press 👊' : 'Press X'} and out comes your ${spare.icon} ${spare.name}!` } : told);
+        this.emit('toast', spare ? { ...told, text: `${told.text} ${this.aimedHow(spare)}` } : told);
       }
       // Rattlebones falling apart.
       if (m.state === 'heap' && entry.lastState !== 'heap' && this.near(m.x, m.y, m.z, 40)) {
@@ -3052,9 +3047,7 @@ export class Game extends EventTarget {
   // sweeps round in front of you and bops every monster it passes through,
   // as far as an arm reaches, further with a toy weapon (see shop.js), and
   // nothing through a wall; the bubble blaster's bubble goes at the nearest
-  // one in front of you instead. With nothing in reach but a flyer up out of
-  // it, a weapon you aim yourself comes out instead (drawAimed). Returns the
-  // nearest one's id, or null.
+  // one in front of you instead. Returns the nearest one's id, or null.
   attack() {
     if (!this.world || !this.me || this.aboard) return null;
     if (this.nod) return this.nod.fight.attack();
@@ -3071,8 +3064,11 @@ export class Game extends EventTarget {
     }
     const now = performance.now();
     const weapon = wornWeapon(this.profile.data.gear);
+    if (!this.soulSpend(weapon)) return null;
     // An aimed weapon fires where the cross-hairs are, at nothing in particular.
     if (isAimed(weapon)) return this.fireAimed(weapon, now);
+    // Not again before this swing is over.
+    this.attackAt = now + swingOf(weapon?.key).secs * 1000;
     const b = this.me.body;
     const reach = ARM_REACH + (weapon?.reach ?? 0);
     // In front: the way you face, or, looking through your own eyes, the way
@@ -3097,10 +3093,6 @@ export class Game extends EventTarget {
     const arc = spin || soul ? -1 : aimed ? FRONT : SWEEP;
     const hits = [];
     let best = null;
-    // (And how many are in reach whichever way you face, behind a wall or
-    // not: with none, a flyer up out of reach takes out a weapon you aim
-    // yourself, below.)
-    let inReach = 0;
     for (const [id, entry] of this.monsters) {
       // Mr. Mole's mound of dirt is not him: nothing to bop there.
       if (moleUnder(entry.kind, entry.snaps.at(-1)?.state)) continue;
@@ -3108,7 +3100,6 @@ export class Game extends EventTarget {
       const size = bodyOf(entry.kind);
       const gap = bopGap(b, { x: m.x, y: m.y, z: m.z, radius: size.radius, height: size.height }, reach);
       if (gap === null) continue;
-      inReach++;
       // In front of you (or right up against you, anywhere round you).
       const dx = m.x - b.x;
       const dz = m.z - b.z;
@@ -3131,7 +3122,6 @@ export class Game extends EventTarget {
       const size = { radius: r.radius, height: r.height };
       const gap = bopGap(b, { x: m.x, y: m.y, z: m.z, ...size }, reach);
       if (gap === null) continue;
-      inReach++;
       const dx = m.x - b.x;
       const dz = m.z - b.z;
       const d = Math.hypot(dx, dz) || 1;
@@ -3140,16 +3130,6 @@ export class Game extends EventTarget {
       dragons.push(hit);
       if (!best || gap < best.gap) best = hit;
     }
-    // Nothing in reach to bop, not even a door or balloons, but a flyer up
-    // out of it: no swing at nothing, but a weapon you aim yourself into your
-    // hand, if you have one.
-    if (!inReach) {
-      const sky = this.skyNear();
-      if (sky && !this.doorAhead(b, fx, fz, reach) && !this.balloonsAhead(b, fx, fz, reach) && this.drawAimed(sky)) return null;
-    }
-    if (!this.soulSpend(weapon)) return null;
-    // Not again before this swing is over.
-    this.attackAt = now + swingOf(weapon?.key).secs * 1000;
     // The blaster turns to aim at its one; a sweep goes the way you face,
     // turning only for one right up against you behind. What flies off a soul
     // weapon goes at the nearest in front of you.
@@ -3243,13 +3223,13 @@ export class Game extends EventTarget {
     if (this.bopBalloons(b, fx, fz, reach)) return null;
     // A flyer overhead (a Sky Bat, a Balloon Blob…), out of reach of this:
     // say what reaches it — yours (once fixed, if it is broken), or the shop's.
-    const sky = this.skyNear();
+    const sky = [...this.monsters.values()].find((e) => highUp(e.kind, e.hearts) && this.near(e.model.group.position.x, e.model.group.position.y, e.model.group.position.z, 16));
     if (sky && now > (this.toldBat ?? 0)) {
       this.toldBat = now + 20000;
       const [icon, name] = SKY_NAMES[sky.kind];
       const ready = this.profile.aimedSpare;
       const broken = ownedAimed(this.profile.data.gear).at(-1);
-      const how = ready ? `Shoot it down with your ${ready.icon} ${ready.name}!` : broken ? `Fix your ${broken.icon} ${broken.name} in the 🛒 shop to shoot it down.` : 'Shoot it down with a 🎯 Pebble Slingshot or a 🌠 Star Cannon from the 🛒 shop.';
+      const how = ready ? this.aimedHow(ready, ' and shoot it down') : broken ? `Fix your ${broken.icon} ${broken.name} in the 🛒 shop to shoot it down.` : 'Shoot it down with a 🎯 Pebble Slingshot or a 🌠 Star Cannon from the 🛒 shop.';
       this.emit('toast', { icon, text: `The ${name} is too high up to bop! ${how}` });
       return null;
     }
@@ -3268,59 +3248,34 @@ export class Game extends EventTarget {
     return this.renderer.camDist <= 1.3 ? { x: 0, y: 0 } : { x: 0, y: AIM_NDC_Y };
   }
 
-  // The nearest flyer up out of reach of a bop (shared/monsters.js highUp: a
-  // Sky Bat, a Balloon Blob still up on its balloons…) within far of you, or
-  // null.
-  skyNear(far = SKY.near) {
-    if (!this.me) return null;
-    const b = this.me.body;
-    let near = null;
-    for (const e of this.monsters.values()) {
-      if (!highUp(e.kind, e.hearts)) continue;
-      const m = e.model.group.position;
-      const d = Math.hypot(m.x - b.x, m.y - b.y, m.z - b.z);
-      if (d >= far) continue;
-      far = d;
-      near = e;
+  // 🎯 (O, or the 🎯 button under 👊 on touch screens): a weapon you aim
+  // yourself into your hand, the dearest of yours not broken; with one in
+  // your hand, the one you had before back (profile.swapAimed). Says so, and
+  // how to fire; or, with none of yours to aim, where to get one. Says
+  // whether the weapon in your hand changed.
+  swapAimed() {
+    if (!this.me) return false;
+    const gear = this.profile.data.gear;
+    const held = wornWeapon(gear);
+    const done = this.profile.swapAimed();
+    if (!done) {
+      const broken = ownedAimed(gear).at(-1);
+      this.sound.play('no');
+      this.emit('toast', broken ? { icon: broken.icon, text: `Your ${broken.name} is broken! Fix it in the 🛒 shop.` } : { icon: '🎯', text: 'No weapon to aim yet! Get a 🎯 Pebble Slingshot or a 🌠 Star Cannon in the 🛒 shop.' });
+      return false;
     }
-    return near;
-  }
-
-  // A bop at a flyer (sky, as skyNear has it) with nothing else in reach
-  // (attack): rather than a swing at nothing, a weapon you aim yourself comes
-  // out into your hand, the dearest of yours not broken (profile.aimedOut),
-  // and what was in your hand goes back once no flyer is near (skyBack).
-  // Says whether one came out.
-  drawAimed(sky) {
-    const weapon = this.profile.aimedOut();
-    if (!weapon) return false;
-    this.skyClearAt = performance.now() + SKY.back;
     this.sound.play('ui');
-    this.emit('toast', { icon: weapon.icon, text: `${weapon.name} in hand for the ${SKY_NAMES[sky.kind][1]}! Turn the camera to put the cross-hairs on it, then fire.` });
+    const { out, back } = done;
+    if (out) this.emit('toast', { icon: out.icon, text: `${out.name} in hand! Put the cross-hairs on what you want to hit, then ${this.touch ? `tap ${out.icon}` : 'press X'} to fire.` });
+    else this.emit('toast', back ? { icon: back.icon, text: `${back.name} back in hand!` } : { icon: held.icon, text: `${held.name} put away.` });
     return true;
   }
 
-  // Each frame, with a weapon you aim yourself out for a flyer (drawAimed):
-  // once none has been near for a moment, what was in your hand before goes
-  // back into it (profile.handBack) — but not once another is in your hand
-  // (picked in the backpack or with N; or this one broke, see wearOut). Kept
-  // with the profile, so one out on an island it left comes back here too.
-  skyBack() {
-    const out = this.profile.outForSky;
-    if (!out) return;
-    const held = wornWeapon(this.profile.data.gear);
-    if (held?.key !== out.key) {
-      this.profile.outForSky = null;
-      return;
-    }
-    const now = performance.now();
-    if (this.skyNear(SKY.keep)) this.skyClearAt = now + SKY.back;
-    else if (now >= (this.skyClearAt ??= now + SKY.back)) {
-      this.skyClearAt = undefined;
-      const back = this.profile.handBack();
-      this.sound.play('ui');
-      this.emit('toast', back ? { icon: back.icon, text: `${back.name} back in hand!` } : { icon: held.icon, text: `${held.name} put away again.` });
-    }
+  // How a weapon you aim yourself (w) comes out (swapAimed), and then what
+  // (and): with O, or on touch screens with the button under 👊, which shows
+  // its icon.
+  aimedHow(w, and = '') {
+    return `${this.touch ? `Tap ${w.icon} for your ${w.name}` : `Press O for your ${w.icon} ${w.name}`}${and}!`;
   }
 
   // Whether an aimed weapon (shop.js aim) is in your hand now, ready to fire:
@@ -3554,19 +3509,12 @@ export class Game extends EventTarget {
   // Balloons the swing of the fist (👊 or X) passes through, a step in front
   // of you: one of them pops, as a tap on 🎈 Pop does. Returns true when so.
   bopBalloons(b, fx, fz, reach) {
-    const hit = this.balloonsAhead(b, fx, fz, reach);
-    if (!hit) return false;
-    this.send({ t: 'party', at: [hit.x, hit.y, hit.z] });
-    return true;
-  }
-
-  // Balloons still up a step in front of you, in reach of a swing (the cell
-  // they are in), or null.
-  balloonsAhead(b, fx, fz, reach) {
-    if (!this.world || this.watching) return null;
+    if (!this.world || this.watching) return false;
     const stop = (id) => isBalloons(id) || B.SOLID[id] === 1;
     const hit = raycast(this.world, b.x, b.y + 0.5, b.z, fx, 0, fz, Math.max(1.8, reach + 0.6), stop);
-    return hit && isBalloons(hit.id) && this.renderer.terrain.party.balloonsUp(keyOf(hit.x, hit.y, hit.z), this.partyNow) ? hit : null;
+    if (!hit || !isBalloons(hit.id) || !this.renderer.terrain.party.balloonsUp(keyOf(hit.x, hit.y, hit.z), this.partyNow)) return false;
+    this.send({ t: 'party', at: [hit.x, hit.y, hit.z] });
+    return true;
   }
 
   // The door straight ahead within a swing's reach (the cell it is in), or
@@ -3636,15 +3584,15 @@ export class Game extends EventTarget {
 
   // A swing that landed wears the weapon in your hand (shop.js usesLeft):
   // a word when it is nearly worn out, and when it breaks — out of your
-  // hand, the next best you have in it (or your fist; or what was in it, for
-  // one out for a flyer: drawAimed) — till the shop fixes it.
+  // hand, the next best you have in it (or your fist; or, for one taken out
+  // with 🎯, what was in it before: swapAimed) — till the shop fixes it.
   wearOut() {
     const used = this.profile.useWeapon();
     if (!used) return;
     const { weapon, left } = used;
     if (!left) {
       this.sound.play('no');
-      if (this.profile.outForSky?.key === weapon.key) this.profile.handBack();
+      if (this.profile.beforeAimed?.key === weapon.key) this.profile.handBack();
       const next = wornWeapon(this.profile.data.gear);
       this.emit('toast', { icon: '💔', text: `Your ${weapon.name} broke! ${next ? `${next.icon} ${next.name} in hand. ` : ''}Fix it in the 🛒 shop.` });
     } else if (left === WEAR_WARN) {
@@ -9807,7 +9755,6 @@ export class Game extends EventTarget {
     this.updatePets(dt);
     this.updateMonsters(dt);
     this.stepShots(dt);
-    this.skyBack();
     this.loot.update(dt);
     this.updateAdventure(dt);
     // The bop button held down (input.bop): a bare fist charges up a King

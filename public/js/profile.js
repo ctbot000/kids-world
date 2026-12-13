@@ -62,6 +62,11 @@ function clean(raw) {
   };
 }
 
+// What a weapon taken out with 🎯 goes back to (Profile.handBack): the
+// choice from before it (was, aimedOut's), so far as it is still yours —
+// the toy weapon picked, the soul weapon picked, and whether it was put away.
+const backTo = (g, was) => ({ pick: ownsWeapon(g, was.pick) ? was.pick : '', soul: g.souls.held.includes(was.soul) ? was.soul : '', off: was.off });
+
 export class Profile extends EventTarget {
   // key: what this one is kept under on this device (storage.js) — 'profile'
   // for you, 'adventure' for the shared isle's own world of you.
@@ -69,9 +74,10 @@ export class Profile extends EventTarget {
     super();
     this.key = key;
     this.data = clean(load(key, null));
-    // A weapon you aim yourself out for a flyer, and what was in your hand
-    // before (aimedOut), or null.
-    this.outForSky = null;
+    // A weapon you aim yourself taken out with 🎯 (aimedOut), and what was in
+    // your hand before it, for 🎯 again to put back (handBack); or null. On
+    // this page only, never saved, and forgotten once you pick another.
+    this.beforeAimed = null;
     this.store();
   }
 
@@ -503,6 +509,7 @@ export class Profile extends EventTarget {
   pickWeapon(key) {
     const w = ownedWeapons(this.data.gear).find((x) => x.key === key);
     if (!w || isBroken(this.data.gear, w)) return null;
+    this.beforeAimed = null;
     this.data.gear.pick.weapon = key;
     this.data.gear.souls.pick = '';
     delete this.data.gear.off.weapon;
@@ -518,17 +525,17 @@ export class Profile extends EventTarget {
     return ownedAimed(g).filter((x) => !isBroken(g, x)).at(-1) ?? null;
   }
 
-  // A weapon you aim yourself into your hand (aimedSpare), for a flyer up out
-  // of reach of what is in it (game.js drawAimed). What was in your hand is
-  // kept (outForSky, on this page only, never saved) for handBack to put
-  // back. Returns the weapon, or null with none to take out.
+  // A weapon you aim yourself into your hand (aimedSpare). What was in your
+  // hand is kept (beforeAimed) for handBack to put back: the choice, not the
+  // weapon it came to (a pick of '' is the dearest you have, whichever that
+  // is by then). Returns the weapon, or null with none to take out.
   aimedOut() {
     const g = this.data.gear;
     const w = this.aimedSpare;
     if (!w) return null;
     const before = { pick: g.pick.weapon, soul: g.souls.pick, off: Boolean(g.off.weapon) };
     this.pickWeapon(w.key);
-    this.outForSky = { key: w.key, before };
+    this.beforeAimed = { key: w.key, before };
     return w;
   }
 
@@ -537,15 +544,53 @@ export class Profile extends EventTarget {
   // nothing at all. Returns what is in your hand now, or null.
   handBack() {
     const g = this.data.gear;
-    const was = this.outForSky?.before;
-    this.outForSky = null;
+    const was = this.beforeAimed?.before;
+    this.beforeAimed = null;
     if (!was) return wornWeapon(g);
-    g.pick.weapon = ownsWeapon(g, was.pick) ? was.pick : '';
-    g.souls.pick = g.souls.held.includes(was.soul) ? was.soul : '';
-    if (was.off) g.off.weapon = true;
+    const to = backTo(g, was);
+    g.pick.weapon = to.pick;
+    g.souls.pick = to.soul;
+    if (to.off) g.off.weapon = true;
     else delete g.off.weapon;
     this.shopped();
     return wornWeapon(g);
+  }
+
+  // What 🎯 puts in your hand in place of a weapon you aim yourself
+  // (swapAimed): what was in it before 🎯 took that out (handBack); or else
+  // the dearest of yours you do not aim, not broken, or one of your soul
+  // weapons. Null for your fist.
+  get aimedBack() {
+    const g = this.data.gear;
+    const held = wornWeapon(g);
+    const was = this.beforeAimed?.key === held?.key ? this.beforeAimed.before : null;
+    if (was) {
+      const to = backTo(g, was);
+      return to.off ? null : wornWeapon({ ...g, pick: { ...g.pick, weapon: to.pick }, souls: { ...g.souls, pick: to.soul }, off: {} });
+    }
+    const close = ownedWeapons(g).filter((w) => !isAimed(w) && !isBroken(g, w)).at(-1);
+    const soul = g.souls.held.at(-1);
+    return close ?? (soul ? soulWeapon(`${SOUL_KEY}${soul}`) : null);
+  }
+
+  // 🎯 (O, or its button on touch screens): a weapon you aim yourself into
+  // your hand (aimedOut); or, with one in it, the one before it back
+  // (aimedBack). Returns { out } (the one taken out) or { back } (what is in
+  // your hand now, null for your fist); or null with none of yours to aim
+  // that is not broken.
+  swapAimed() {
+    const g = this.data.gear;
+    const held = wornWeapon(g);
+    if (!isAimed(held)) {
+      const out = this.aimedOut();
+      return out ? { out } : null;
+    }
+    if (this.beforeAimed?.key === held.key) return { back: this.handBack() };
+    const back = this.aimedBack;
+    if (!back) this.wear('weapon', false);
+    else if (back.soul) this.pickSoul(back.id);
+    else this.pickWeapon(back.key);
+    return { back: wornWeapon(g) };
   }
 
   // The next of your weapons round: for N, flipping through them as it is

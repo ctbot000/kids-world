@@ -25,7 +25,7 @@ import { isNight } from './shared/env.js';
 import { isValidCode, prettyCode } from './shared/codes.js';
 import { STICKER_XP } from './shared/levels.js';
 import { boardsOf } from './shared/ranking.js';
-import { CLOTHES, canPay, diamondsIn, fixPrice, GEAR, isBroken, levelDoes, lookWithGear, nextLevel, ownsWeapon, POTION, priceTag, SEED_PACK, seedPrice, sellPrice, statsOf, stillToFind, usesLeft, WEAPONS, WEAPONS_ABOUT, wearing, wornWeapon } from './shared/shop.js';
+import { CLOTHES, canPay, diamondsIn, fixPrice, GEAR, isAimed, isBroken, levelDoes, lookWithGear, nextLevel, ownsWeapon, POTION, priceTag, SEED_PACK, seedPrice, sellPrice, statsOf, stillToFind, usesLeft, WEAPONS, WEAPONS_ABOUT, wearing, wornWeapon } from './shared/shop.js';
 import { STAMPS } from './shared/stamps.js';
 import { PASSWORD_MAX, PASSWORD_MIN, passwordProblem, REPORT_TEXT_MAX, TELL_US_LEVEL, USERNAME_MAX, USERNAME_MIN, usernameProblem, WISH_TEXT_MAX } from './shared/keeper.js';
 import { ACCESSORIES, ANIMALS, CHAT_MAX, cleanChat, cleanIslandName, cleanLook, cleanName, EMOTES, BODIES, buildOf, FACES, FUR_COLORS, GENDERS, GROWN_UP, HAIR_COLORS, HAIRS, HATS, headOf, HEADS, heightOf, HEIGHTS, ISLAND_NAME_MAX, isPerson, isValidName, langOf, lookHair, lookIcon, lookTall, NAME_MAX, PET_COATS, petKind, PETS, PHRASES, randomPetName, SHIRT_COLORS, SKIN_TONES, STICKERS as STICKER_EMOJI, randomIslandName, randomName } from './shared/words.js';
@@ -3006,7 +3006,7 @@ export class UI {
           card('🎹', 'Pianos', ['Put down a piano or a grand piano from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Play). Tap the keys — or play on your keyboard, Z to M low and Q to I high — and friends nearby hear you! Pick a song and the next key to play glows, or make one of your own with ⏺ Record and hear it again with ▶ Play.']),
           card('📺', 'TVs', ['Put down a TV, a Retro TV or a Wall TV (on a wall) from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Watch). Flip through the channels with ◀ ▶ (or the arrow keys, or 1 to ' + CHANNELS.length + '): fish, a bunny, a rocket, your island\'s weather and a dance party! On 🪩 Dance Party you dance along until you flip away. When the grown-ups put a show on, every TV gets 📡 Live after those.']),
           card('📹', 'Broadcast Station', ['Put down a Broadcast Station (a TV camera on a tripod) from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Go live). Say yes to your camera and microphone, tap 🔴 Go live, and you\'re on every TV on every island, on the 📹 On Air channel! One at a time; close the window to stop.']),
-          card('👊', 'Monsters', ['Jump on a monster to pop it! Or walk right up to it and press ', h('kbd', {}, 'X'), ' or the 👊 button to swing: the swing sweeps round in front of you and bops every monster it passes, flashing it white. When one crouches, a red strip on the ground shows where it will pounce: step out of it (or jump over it), then bop it while it’s dizzy — every bop counts twice! And now and then a swing lands as a 💥 CRITICAL HIT, taking twice the hearts off everything it hits. With nothing in your hand — or the 🥊 King’s Punch Glove on — hold it down for a second and let go for a 👑 King Punch that bops everything in front of you, golden and far wider with the glove! A toy weapon from the 🛒 shop bops harder, and a sword or a bubble blaster reaches further. Pick the one in your hand in your 🎒 backpack, or press ', h('kbd', {}, 'N'), ' to carry the next of the weapons you own. Bop at a flyer up out of reach, with nothing else near enough to bop, and out comes your 🎯 Pebble Slingshot or 🌠 Star Cannon, if you have one; once no flyer is near, what you had goes back in your hand. Weapons wear out as they bop: fix them in the 🛒 shop before they break. A big red Bruiser takes a few jumps and bumps hard, never jump on a prickly orange Spiky or a darting giant mosquito: bop them! And a giant spider scuttles quicker than you walk, so run — two jumps or four bops see it off.']),
+          card('👊', 'Monsters', ['Jump on a monster to pop it! Or walk right up to it and press ', h('kbd', {}, 'X'), ' or the 👊 button to swing: the swing sweeps round in front of you and bops every monster it passes, flashing it white. When one crouches, a red strip on the ground shows where it will pounce: step out of it (or jump over it), then bop it while it’s dizzy — every bop counts twice! And now and then a swing lands as a 💥 CRITICAL HIT, taking twice the hearts off everything it hits. With nothing in your hand — or the 🥊 King’s Punch Glove on — hold it down for a second and let go for a 👑 King Punch that bops everything in front of you, golden and far wider with the glove! A toy weapon from the 🛒 shop bops harder, and a sword or a bubble blaster reaches further. Pick the one in your hand in your 🎒 backpack, or press ', h('kbd', {}, 'N'), ' to carry the next of the weapons you own. ', h('kbd', {}, 'O'), ' (or the 🎯 button under 👊) takes out your 🎯 Pebble Slingshot or 🌠 Star Cannon, for a flyer up out of reach or a monster far off, and puts back the weapon you had. Weapons wear out as they bop: fix them in the 🛒 shop before they break. A big red Bruiser takes a few jumps and bumps hard, never jump on a prickly orange Spiky or a darting giant mosquito: bop them! And a giant spider scuttles quicker than you walk, so run — two jumps or four bops see it off.']),
           card('🪙', 'Treasure', ['Every monster you pop drops something: 🪙 coins (a 💰 bag of them from the big ones), and now and then a ❤️ heart for HP back, a 🧪 HP potion or a jewel. Walk up to it and it flies to you. Friends who helped pop it get the same, whoever picks it up, and what is left lying comes to you by itself after a while. The tougher the monster, the more it drops!']),
           card('🧪', 'HP potions', ['A bump from a monster takes some of your HP, and it comes back by itself. In a fix? Buy a 🧪 potion at the 🛒 shop and drink it with the 🧪 button by your HP (or press ', h('kbd', {}, 'Y'), '): all your HP back at once, and up you get on your own if you were sitting dizzy!']),
           card('🗼', 'Tower defense islands', ['Make one with 🗼 Tower defense on. Monsters march along the road from their gate to the Star Stone. Stand by a wooden pad beside the road and tap 🗼 Build (or press ', h('kbd', {}, 'V'), ') for a tower that blows bubbles at them; build again to make it bigger. Every monster popped brings bricks. Ready? Tap 🌊 Start for the next wave!']),
@@ -3932,6 +3932,10 @@ export class UI {
       game.attack();
     };
     $('btn-attack').onpointerup = $('btn-attack').onpointerleave = $('btn-attack').onpointercancel = () => (this.input.bopHeld = false);
+    $('btn-aimed').onclick = () => {
+      this.sound.unlock();
+      game.swapAimed();
+    };
     // The potion button, like the ride button, never keeping the focus,
     // where Space (to jump) would press it again.
     $('btn-potion').onmousedown = (e) => e.preventDefault();
@@ -9295,8 +9299,7 @@ export class UI {
   // The bop button, on touch screens while a monster is about, showing the
   // toy weapon in your hand (or a fist). Another weapon goes into your hand
   // from the 🎒 backpack (or N), not a button of its own: one by the touch
-  // buttons only got in the way. (A weapon you aim yourself comes out with a
-  // tap of this at a flyer up out of reach: game.js drawAimed.)
+  // buttons only got in the way. (Except one you aim yourself: aimedButton.)
   attackButton() {
     const g = this.game;
     const me = g.me?.body;
@@ -9306,10 +9309,9 @@ export class UI {
     // where it breathes fire at them (game.js breath). A wild dragon near
     // shows it too, but only on foot: from a tame dragon's back there is no
     // bopping dragons.
-    // (An aimed weapon in hand reaches as far as it fires; and a flyer near
-    // enough for a bop to take one out shows it too, game.js drawAimed.)
+    // (An aimed weapon in hand reaches as far as it fires.)
     const aimed = wornWeapon(this.profile.data.gear)?.aim;
-    const monsterNear = Boolean(me) && (!g.riding || g.riding.type === 'dragon') && ([...g.monsters.values()].some(({ model: { group: { position: m } } }) => close(m, aimed && !g.riding ? Math.max(ATTACK_SHOW, aimed.range) : ATTACK_SHOW)) || (!g.riding && Boolean(g.skyNear())));
+    const monsterNear = Boolean(me) && (!g.riding || g.riding.type === 'dragon') && [...g.monsters.values()].some(({ model: { group: { position: m } } }) => close(m, aimed && !g.riding ? Math.max(ATTACK_SHOW, aimed.range) : ATTACK_SHOW));
     const wildNear = Boolean(me) && !g.riding && [...g.critters.values()].some((c) => c.type === 'dragon' && c.fight && c.fight.mood !== 'tame' && close(c.model.group.position, ATTACK_SHOW + 6));
     // So does a door just ahead, on foot, for a swing to open or shut it.
     const doorNear = Boolean(me) && !g.riding && !g.aboard && !g.seat && Boolean(g.doorAhead());
@@ -9326,11 +9328,35 @@ export class UI {
     if (el.textContent !== icon) el.textContent = icon;
   }
 
+  // The 🎯 button, on touch screens under the bop button: a weapon you aim
+  // yourself into your hand, or the one you had back (game.js swapAimed), as
+  // O does on a keyboard; it shows the one it puts in your hand. Only while a
+  // monster is as near as that weapon fires, and where it fires (on foot, on
+  // an island).
+  aimedButton() {
+    const g = this.game;
+    const p = this.profile;
+    const el = $('btn-aimed');
+    const me = g.me?.body;
+    const held = wornWeapon(p.data.gear);
+    const aimed = isAimed(held) ? held : p.aimedSpare;
+    const can = Boolean(me && aimed) && !g.riding && !g.aboard && !g.nod && !g.book && !g.gig;
+    const near = can && [...g.monsters.values()].some(({ model: { group: { position: m } } }) => Math.hypot(m.x - me.x, m.y - me.y, m.z - me.z) < aimed.aim.range);
+    if (el.hidden === near) el.hidden = !near;
+    if (!near) return;
+    const to = isAimed(held) ? p.aimedBack : aimed;
+    const icon = to?.icon ?? '👊';
+    if (el.textContent === icon) return;
+    el.textContent = icon;
+    el.setAttribute('aria-label', to ? to.name : 'Fists');
+  }
+
   frame(dt) {
     const g = this.game;
     if (!g?.world) return;
     this.minimap.frame(dt);
     this.attackButton();
+    this.aimedButton();
     const r = g.renderer;
     const seen = new Set();
     const me = g.me?.body;

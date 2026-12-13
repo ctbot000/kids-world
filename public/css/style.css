@@ -1474,14 +1474,17 @@ body.fullscreen .full-icon .leave {
   align-items: end;
 }
 
-/* The bop button, bottom left of them, only while a monster is about. */
-#touch-buttons:has(> #btn-attack:not([hidden])) {
+/* The bop button, bottom left of them, only while a monster is about; and
+   the 🎯 button under it, while one is as near as a weapon you aim fires
+   (ui.js aimedButton). */
+#touch-buttons:has(> :is(#btn-attack, #btn-aimed):not([hidden])) {
   grid-template-areas:
     'attack down jump'
-    '. fly jump';
+    'aimed fly jump';
 }
 
-#btn-attack[hidden] {
+#btn-attack[hidden],
+#btn-aimed[hidden] {
   display: none;
 }
 
@@ -1495,6 +1498,31 @@ body.fullscreen .full-icon .leave {
 
 #btn-attack {
   grid-area: attack;
+}
+
+#btn-aimed {
+  position: relative;
+  grid-area: aimed;
+}
+
+/* A ⇄ in its corner, like the level pip on ⭐: it swaps the weapon in your
+   hand for the one it shows, where 👊 swings the one in your hand. */
+#btn-aimed::after {
+  content: '⇄';
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--sun);
+  border: 2px solid white;
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  pointer-events: none;
 }
 
 body.touch #touch-buttons {
@@ -4607,9 +4635,10 @@ kbd {
     max-width: calc(100vw - 340px);
   }
 
-  /* With the bop button showing too, left of the touch buttons, it keeps as
-     much further from the right, and moves over that way to make room. */
-  body.touch:has(#btn-attack:not([hidden])) #bottom {
+  /* With the bop button showing too (or the 🎯 button under it), left of the
+     touch buttons, it keeps as much further from the right, and moves over
+     that way to make room. */
+  body.touch:has(:is(#btn-attack, #btn-aimed):not([hidden])) #bottom {
     left: calc(50% - (var(--touch) + 10px) / 2);
     max-width: calc(100vw - 350px - var(--touch));
   }
@@ -4621,8 +4650,9 @@ kbd {
     margin-left: auto;
   }
 
-  /* And clear of the bop button, left of the others, while it shows. */
-  body.touch:has(#btn-attack:not([hidden])) .chatlog {
+  /* And clear of the bop button and the 🎯 button, left of the others, while
+     they show. */
+  body.touch:has(:is(#btn-attack, #btn-aimed):not([hidden])) .chatlog {
     right: calc(max(14px, env(safe-area-inset-right)) + 2 * var(--touch) + 108px);
   }
 }
@@ -4758,7 +4788,7 @@ kbd {
   /* No room beside the touch buttons for the bop button, left of them, where
      the thumbstick is: it goes over the jump button instead, in the room under
      the talk buttons. */
-  #touch-buttons:has(> #btn-attack:not([hidden])) {
+  #touch-buttons:has(> :is(#btn-attack, #btn-aimed):not([hidden])) {
     grid-template-areas:
       'down jump'
       'fly jump';
@@ -4768,6 +4798,18 @@ kbd {
     position: absolute;
     right: calc((78px - var(--touch)) / 2);
     bottom: 88px;
+  }
+
+  /* And the 🎯 button over go down and fly, clear of the talk buttons, with
+     the chat lines on the thumbstick keeping to the left of it. */
+  #btn-aimed {
+    position: absolute;
+    right: 88px;
+    bottom: calc(2 * var(--touch) + 20px);
+  }
+
+  body.touch:has(#btn-aimed:not([hidden])) .chatlog {
+    max-width: calc(100vw - max(10px, env(safe-area-inset-left)) - max(14px, env(safe-area-inset-right)) - 108px - var(--touch));
   }
 }
 
@@ -7412,7 +7454,7 @@ html {
 
 /* Watching an island unseen from the keeper's admin page (shared/watch.js):
    only looking about, flying (up with ⤴️, down with ⬇️ on touch) and leaving. */
-body.watching :is(#toolbar, #toolopts, #hp-row, #basket, .hotrow, #talk, #btn-attack, #btn-fly, #aim-hint, #ride, #defend, #race-btn, #land-btn, #next-stage, #key-quiz, #treasure-pop, #btn-stickers-hud, #btn-shop-hud, #btn-backpack-hud, #btn-feedback-hud) {
+body.watching :is(#toolbar, #toolopts, #hp-row, #basket, .hotrow, #talk, #btn-attack, #btn-aimed, #btn-fly, #aim-hint, #ride, #defend, #race-btn, #land-btn, #next-stage, #key-quiz, #treasure-pop, #btn-stickers-hud, #btn-shop-hud, #btn-backpack-hud, #btn-feedback-hud) {
   display: none !important;
 }
 

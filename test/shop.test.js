@@ -396,51 +396,77 @@ test('buying a weapon puts it in your hand, and you can carry any of yours: the 
   }
 });
 
-test('a weapon you aim yourself comes out for a flyer, the dearest not broken, and what was in your hand goes back after', async () => {
+test('🎯 (O) takes out the dearest weapon you aim yourself, not broken, and puts back the one you had; with one in your hand some other way, the best of the rest', async () => {
   const store = new Map();
   globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k), key: (i) => [...store.keys()][i] ?? null, get length() { return store.size; } };
   try {
     const { Profile } = await import('../public/js/profile.js');
     const p = new Profile();
-    assert.equal(p.aimedOut(), null, 'no weapons at all');
+    assert.equal(p.swapAimed(), null, 'no weapons at all');
     p.data.gear.weapons = ['sword', 'hammer'];
-    assert.equal(p.aimedOut(), null, 'none you aim yourself');
-    assert.equal(p.outForSky, null);
+    assert.equal(p.swapAimed(), null, 'none you aim yourself');
+    assert.equal(wornWeapon(p.data.gear).key, 'hammer', 'nothing changed');
+    assert.equal(p.beforeAimed, null);
     p.data.gear.weapons = ['sword', 'hammer', 'slingshot', 'starcannon'];
     assert.equal(p.pickWeapon('sword').key, 'sword');
-    // The dearest you aim yourself, into your hand (and kept so).
+    // The dearest you aim yourself, into your hand (and kept so), and back.
     assert.equal(p.aimedSpare.key, 'starcannon');
-    assert.equal(p.aimedOut().key, 'starcannon');
+    assert.equal(p.swapAimed().out.key, 'starcannon');
     assert.equal(p.aimedSpare, null, 'none spare with one in your hand');
     assert.equal(wornWeapon(p.data.gear).key, 'starcannon');
     assert.equal(new Profile().data.gear.pick.weapon, 'starcannon');
     assert.equal(p.aimedOut(), null, 'not with one in your hand already');
-    assert.equal(p.handBack().key, 'sword', 'what was in your hand back in it');
-    assert.equal(p.outForSky, null);
+    assert.equal(p.aimedBack.key, 'sword', 'what 🎯 puts back, shown on its button');
+    assert.equal(p.swapAimed().back.key, 'sword', 'what was in your hand back in it');
+    assert.equal(p.beforeAimed, null);
     assert.equal(new Profile().data.gear.pick.weapon, 'sword');
     assert.equal(p.handBack().key, 'sword', 'and nothing more to put back');
+    // Another picked meanwhile (N, the backpack): the swap is forgotten.
+    assert.equal(p.swapAimed().out.key, 'starcannon');
+    assert.equal(p.pickWeapon('slingshot').key, 'slingshot');
+    assert.equal(p.beforeAimed, null);
+    // With one you aim in your hand some other way: the dearest of the rest.
+    assert.equal(p.aimedBack.key, 'hammer');
+    assert.equal(p.swapAimed().back.key, 'hammer');
+    assert.equal(p.swapAimed().out.key, 'starcannon');
+    assert.equal(p.swapAimed().back.key, 'hammer');
     // A broken one stays out of it: the next you aim yourself.
     p.data.gear.wear = { starcannon: weaponOf('starcannon').uses };
-    assert.equal(p.aimedOut().key, 'slingshot');
-    assert.equal(p.handBack().key, 'sword');
+    assert.equal(p.swapAimed().out.key, 'slingshot');
+    assert.equal(p.swapAimed().back.key, 'hammer');
     // Put away: put away again.
     p.wear('weapon', false);
-    assert.equal(p.aimedOut().key, 'slingshot');
+    assert.equal(p.swapAimed().out.key, 'slingshot');
     assert.equal(p.data.gear.off.weapon, undefined, 'in your hand');
-    assert.equal(p.handBack(), null);
+    assert.equal(p.aimedBack, null, 'your fist');
+    assert.deepEqual(p.swapAimed(), { back: null });
     assert.equal(p.data.gear.off.weapon, true);
     // A soul weapon, and the toy one picked before it.
     p.data.gear.souls.held = ['star'];
     assert.equal(p.pickSoul('star').name, SOULS[0].name);
-    assert.equal(p.aimedOut().key, 'slingshot');
+    assert.equal(p.swapAimed().out.key, 'slingshot');
     assert.equal(p.data.gear.souls.pick, '');
-    assert.equal(p.handBack().name, SOULS[0].name);
-    assert.equal(p.data.gear.pick.weapon, 'sword');
+    assert.equal(p.aimedBack.name, SOULS[0].name);
+    assert.equal(p.swapAimed().back.name, SOULS[0].name);
+    assert.equal(p.data.gear.pick.weapon, 'hammer');
+    // Only ones you aim, and a soul weapon: that, and with none, your fist.
+    p.data.gear.weapons = ['slingshot', 'starcannon'];
+    assert.equal(p.pickWeapon('slingshot').key, 'slingshot');
+    assert.equal(p.swapAimed().back.name, SOULS[0].name);
+    p.data.gear.souls.held = [];
+    p.data.gear.souls.pick = '';
+    assert.equal(wornWeapon(p.data.gear).key, 'slingshot');
+    assert.deepEqual(p.swapAimed(), { back: null });
+    assert.equal(p.data.gear.off.weapon, true);
+    assert.equal(p.swapAimed().out.key, 'slingshot');
+    // handBack (as game.js wearOut does when it breaks in your hand): what was in it before.
+    assert.equal(p.handBack(), null);
     // With all you aim broken, none.
+    p.data.gear.weapons = ['sword', 'slingshot', 'starcannon'];
     p.data.gear.wear.slingshot = weaponOf('slingshot').uses;
     assert.equal(p.aimedSpare, null);
-    assert.equal(p.aimedOut(), null);
-    assert.equal(wornWeapon(p.data.gear).name, SOULS[0].name);
+    assert.equal(p.swapAimed(), null);
+    assert.equal(wornWeapon(p.data.gear), null, 'still put away');
   } finally {
     delete globalThis.localStorage;
   }

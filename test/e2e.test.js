@@ -3671,7 +3671,7 @@ test('a 🦇 Sky Bat flies too high to bop: the 🎯 Pebble Slingshot from the s
   await host.browserContext().close();
 });
 
-test('a bop at a 🦇 Sky Bat up out of reach, with nothing else to bop, takes out your 🎯 Pebble Slingshot, and what you had goes back once the bat is gone', { skip }, async () => {
+test('O takes out your 🎯 Pebble Slingshot and puts back what you had, as the 🎯 button under 👊 does on touch screens while a monster is as near as it fires; a bop at a 🦇 Sky Bat out of reach never swaps it', { skip }, async () => {
   const page = await openPlayer(base + '?p2p=1', { name: 'Keen Lynx' });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -3684,6 +3684,10 @@ test('a bop at a 🦇 Sky Bat up out of reach, with nothing else to bop, takes o
   await inGame(page);
   const toasted = (words) => until(page, (w) => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes(w)), words);
   const inHand = () => page.evaluate(() => window.kidsWorld.game.profile.shownLook.weapon ?? '');
+  const button = () => page.evaluate(() => {
+    const el = document.getElementById('btn-aimed');
+    return el.hidden || !el.offsetWidth ? '' : `${el.textContent} ${el.getAttribute('aria-label')}`;
+  });
   // A clearing with you in it, facing along +z, well away from the safe
   // start, no monsters or critters but those put there, the Star Hammer in
   // hand of a Foam Sword, a Star Hammer and a Pebble Slingshot; and what the
@@ -3700,7 +3704,7 @@ test('a bop at a 🦇 Sky Bat up out of reach, with nothing else to bop, takes o
     const y = Math.floor(w.spawn.y);
     const z = Math.floor(w.spawn.z);
     for (let cx = x - 8; cx <= x + 8; cx++) {
-      for (let cz = z - 16; cz <= z + 6; cz++) {
+      for (let cz = z - 28; cz <= z + 6; cz++) {
         for (let cy = y; cy < y + 14; cy++) if (w.get(cx, cy, cz) !== 0) room.natureCell([cx, cy, cz], 0);
       }
     }
@@ -3719,71 +3723,92 @@ test('a bop at a 🦇 Sky Bat up out of reach, with nothing else to bop, takes o
   });
   await until(page, () => window.kidsWorld.game.critters.size === 0);
   assert.equal(await inHand(), 'hammer');
-  // A Sky Bat high up, held still, and a blob right behind you: X swings at
-  // nothing in front of you but keeps the hammer in hand, with the blob in
-  // reach of it; turned round, X bops the blob, as ever.
-  const [bat, blob] = await page.evaluate(({ x, y, z }) => {
-    const room = window.kidsWorld.session.link.room;
-    const bat = room.monsters.add(room.world, x + 3, y + 5.5, z - 6, { kind: 'skybat' });
-    const blob = room.monsters.add(room.world, x, y, z - 1.3);
-    bat.held = blob.held = true;
-    return [bat.id, blob.id];
-  }, spot);
-  await until(page, (ids) => ids.every((id) => window.kidsWorld.game.monsters.has(id)), [bat, blob]);
-  // Told of as it comes, and how the slingshot comes out.
-  const press = await page.evaluate(() => (window.kidsWorld.game.touch ? 'Press 👊' : 'Press X'));
-  await toasted(`A Sky Bat! It flies too high to bop.`);
-  await toasted(`${press} and out comes your 🎯 Pebble Slingshot!`);
-  await until(page, (at) => Math.abs(window.kidsWorld.game.monsters.get(at.blob).model.group.position.z - at.z) < 0.05, { blob, z: spot.z - 1.3 });
-  await until(page, () => window.kidsWorld.game.attackReady());
-  await page.keyboard.press('KeyX');
-  await toasted('The Sky Bat is too high up to bop! Shoot it down with your 🎯 Pebble Slingshot!');
-  assert.equal(await inHand(), 'hammer', 'still the hammer: the blob is in reach of it');
-  assert.equal(await page.evaluate((id) => window.kidsWorld.session.link.room.monsters.get(id)?.hearts, blob), 3, 'and not bopped behind you');
-  await page.evaluate(() => (window.kidsWorld.game.me.yaw = Math.PI));
-  await until(page, () => window.kidsWorld.game.attackReady());
-  await page.keyboard.press('KeyX');
-  await until(page, (id) => !window.kidsWorld.session.link.room.monsters.get(id), blob);
-  assert.equal(await inHand(), 'hammer', 'still the hammer: there was a blob to bop');
-  // Nothing else to bop now: X takes out the slingshot, with no swing.
-  await until(page, (id) => !window.kidsWorld.game.monsters.has(id), blob);
-  await until(page, () => window.kidsWorld.game.attackReady());
-  await page.evaluate(() => (window.kidsWorld.game.sentKinds.length = 0));
-  await page.keyboard.press('KeyX');
-  await toasted('Pebble Slingshot in hand for the Sky Bat!');
+  const touch = await page.evaluate(() => window.kidsWorld.game.touch);
+  // O, with no monster about: the slingshot out, its cross-hairs showing,
+  // friends told, no swing; O again, the hammer back.
+  await page.keyboard.press('KeyO');
+  await toasted(`Pebble Slingshot in hand! Put the cross-hairs on what you want to hit, then ${touch ? 'tap 🎯' : 'press X'} to fire.`);
   assert.equal(await inHand(), 'slingshot');
+  await until(page, () => !document.getElementById('crosshair').hidden);
   const sent = await page.evaluate(() => window.kidsWorld.game.sentKinds);
   assert.ok(sent.includes('look') && !sent.includes('swing'), sent.join());
-  await until(page, () => !document.getElementById('crosshair').hidden);
-  // The bat popped: a moment later, the hammer back in hand.
-  await page.evaluate((id) => window.kidsWorld.session.link.room.monsters.remove(id), bat);
-  await until(page, (id) => !window.kidsWorld.game.monsters.has(id), bat);
+  await page.keyboard.press('KeyO');
   await toasted('Star Hammer back in hand!');
   assert.equal(await inHand(), 'hammer');
   await until(page, () => document.getElementById('crosshair').hidden);
-  // Another bat, further off than the bop button shows for a monster on the
-  // ground: tapped there, it takes out the slingshot again; and N, flipping
-  // on to the sword, keeps the sword in hand after the bat has gone.
-  const far = await page.evaluate(({ x, y, z }) => {
+  // A Sky Bat high up, held still: told of as it comes, and which key (or
+  // button) takes out the slingshot; a bop at it says so again, and leaves
+  // the hammer in hand.
+  // (As the first, though a wild one may have come by before the clearing.)
+  const bat = await page.evaluate(({ x, y, z }) => {
     const room = window.kidsWorld.session.link.room;
-    const m = room.monsters.add(room.world, x, y + 5.5, z - 14.5, { kind: 'skybat' });
+    window.kidsWorld.game.toldKinds?.clear();
+    const m = room.monsters.add(room.world, x + 3, y + 5.5, z - 6, { kind: 'skybat' });
     m.held = true;
     return m.id;
   }, spot);
-  await until(page, (id) => window.kidsWorld.game.monsters.has(id), far);
-  await page.evaluate(() => document.body.classList.add('touch'));
-  await until(page, () => !document.getElementById('btn-attack').hidden && document.getElementById('btn-attack').textContent === '🔨');
+  await until(page, (id) => window.kidsWorld.game.monsters.has(id), bat);
+  await toasted('A Sky Bat! It flies too high to bop.');
+  await toasted(touch ? 'Tap 🎯 for your Pebble Slingshot!' : 'Press O for your 🎯 Pebble Slingshot!');
   await until(page, () => window.kidsWorld.game.attackReady());
-  await page.click('#btn-attack');
+  await page.keyboard.press('KeyX');
+  await toasted(`The Sky Bat is too high up to bop! ${touch ? 'Tap 🎯 for your Pebble Slingshot' : 'Press O for your 🎯 Pebble Slingshot'} and shoot it down!`);
+  await delay(500);
+  assert.equal(await inHand(), 'hammer', 'never swapped by a bop');
+  // On a touch screen, the 🎯 button under 👊, showing what it puts in your
+  // hand: the slingshot, then the hammer back.
+  await page.evaluate(() => document.body.classList.add('touch'));
+  await until(page, () => !document.getElementById('btn-attack').hidden);
+  assert.equal(await button(), '🎯 Pebble Slingshot');
+  const box = (id) => page.evaluate((id) => JSON.parse(JSON.stringify(document.getElementById(id).getBoundingClientRect())), id);
+  const [bop, aimed] = [await box('btn-attack'), await box('btn-aimed')];
+  assert.ok(Math.abs(aimed.left - bop.left) < 1 && aimed.top >= bop.bottom, `under the bop button: ${JSON.stringify({ bop, aimed })}`);
+  await page.click('#btn-aimed');
   await until(page, () => document.getElementById('btn-attack').textContent === '🎯');
   assert.equal(await inHand(), 'slingshot');
+  await until(page, () => document.getElementById('btn-aimed').textContent === '🔨');
+  assert.equal(await button(), '🔨 Star Hammer');
+  await page.click('#btn-aimed');
+  await until(page, () => document.getElementById('btn-attack').textContent === '🔨');
+  assert.equal(await inHand(), 'hammer');
+  // A bat further off than the bop button shows for, as near as the
+  // slingshot fires: only the 🎯 button, which takes it out; N then flips on
+  // to the sword, and O puts the slingshot back out over that, and it stays
+  // out once the bat has gone, till O puts the sword back.
+  await page.evaluate((id) => window.kidsWorld.session.link.room.monsters.remove(id), bat);
+  const far = await page.evaluate(({ x, y, z }) => {
+    const room = window.kidsWorld.session.link.room;
+    const m = room.monsters.add(room.world, x, y + 5.5, z - 24.5, { kind: 'skybat' });
+    m.held = true;
+    return m.id;
+  }, spot);
+  await until(page, (id) => window.kidsWorld.game.monsters.has(id) && document.getElementById('btn-attack').hidden && !document.getElementById('btn-aimed').hidden, far);
+  assert.equal(await button(), '🎯 Pebble Slingshot');
+  await page.click('#btn-aimed');
+  await until(page, () => !document.getElementById('btn-attack').hidden && document.getElementById('btn-attack').textContent === '🎯');
+  assert.equal(await inHand(), 'slingshot');
   await page.keyboard.press('KeyN');
-  await until(page, () => window.kidsWorld.game.profile.outForSky === null);
+  await until(page, () => window.kidsWorld.game.profile.beforeAimed === null);
   assert.equal(await inHand(), 'sword');
+  await page.keyboard.press('KeyO');
+  await until(page, () => document.getElementById('btn-aimed').getAttribute('aria-label') === 'Foam Sword');
+  assert.equal(await inHand(), 'slingshot');
   await page.evaluate((id) => window.kidsWorld.session.link.room.monsters.remove(id), far);
-  await until(page, (id) => !window.kidsWorld.game.monsters.has(id), far);
-  await delay(2500);
-  assert.equal(await inHand(), 'sword', 'the one picked since stays');
+  await until(page, (id) => !window.kidsWorld.game.monsters.has(id) && document.getElementById('btn-aimed').hidden, far);
+  await delay(2000);
+  assert.equal(await inHand(), 'slingshot', 'out till you put it back');
+  await page.keyboard.press('KeyO');
+  await toasted('Foam Sword back in hand!');
+  assert.equal(await inHand(), 'sword');
+  // With none of yours to aim, where to get one.
+  await page.evaluate(() => {
+    const p = window.kidsWorld.game.profile;
+    p.data.gear.weapons = ['sword'];
+    p.shopped();
+  });
+  await page.keyboard.press('KeyO');
+  await toasted('No weapon to aim yet! Get a 🎯 Pebble Slingshot or a 🌠 Star Cannon in the 🛒 shop.');
+  assert.equal(await inHand(), 'sword');
   assert.deepEqual(errors, []);
   await page.browserContext().close();
 });
@@ -4388,8 +4413,9 @@ test('the little map and the hotbar fit beside every other button, on screens of
   await hideRideButton(page);
   // 💌 shows wherever there is an island keeper; these pages have none, so it is shown by hand, to lay out as it does then.
   await page.evaluate(() => (document.getElementById('btn-feedback-hud').hidden = false));
-  // The bop button is shown or hidden by the test (on touch screens it shows while a monster is about).
-  await page.evaluate(() => (window.kidsWorld.ui.attackButton = () => {}));
+  // The bop button is shown or hidden by the test (on touch screens it shows while a monster is about),
+  // and the 🎯 button under it with it (it shows while one is as near as a weapon you aim fires).
+  await page.evaluate(() => (window.kidsWorld.ui.attackButton = window.kidsWorld.ui.aimedButton = () => {}));
   // 768×1024 and 375×500 are exactly 3:4, as most iPads held upright are: upright, with the touch
   // buttons above the hotbar. The shortest upright screens have no room for the map. 1366×1024 is
   // sideways and wide enough for the whole hotbar between the thumbstick and the jump buttons.
@@ -4436,7 +4462,7 @@ test('the little map and the hotbar fit beside every other button, on screens of
   for (const [width, height, touch, map = true] of screens) {
     await page.setViewport({ width, height });
     for (const [full, bop] of [[false, false], [true, false], [false, true], [true, true]]) {
-      await page.evaluate((bop) => (document.getElementById('btn-attack').hidden = !bop), bop);
+      await page.evaluate((bop) => (document.getElementById('btn-attack').hidden = document.getElementById('btn-aimed').hidden = !bop), bop);
       await basketAndTouch(page, full, touch);
       const seen = await page.evaluate((touch) => {
         const meets = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -4516,7 +4542,7 @@ test('the little map and the hotbar fit beside every other button, on screens of
           inside: m.left >= 0 && m.top >= 0 && m.right <= innerWidth && m.bottom <= innerHeight,
         };
       }, touch);
-      const where = `${width}×${height}${touch ? ' touch' : ''}${full ? ' with a full basket' : ''}${bop ? ' and the bop button' : ''}`;
+      const where = `${width}×${height}${touch ? ' touch' : ''}${full ? ' with a full basket' : ''}${bop ? ' and the bop and 🎯 buttons' : ''}`;
       assert.equal(seen.pills, full ? seen.kinds : 0, `on ${where} the basket shows every kind of treasure in it`);
       assert.deepEqual(seen.treasures, [], `on ${where} neither a button nor the thumbstick covers a treasure in the basket`);
       assert.deepEqual(seen.covered, [], `on ${where} the map is clear of the other buttons`);
@@ -4524,7 +4550,7 @@ test('the little map and the hotbar fit beside every other button, on screens of
       // The map's place beside the talk buttons is worked out from --talk.
       assert.deepEqual(seen.talk, [[seen.want, seen.want], [seen.want, seen.want]], `on ${where} the talk buttons are --talk across, as the map's place assumes`);
       if (touch) {
-        assert.deepEqual(seen.thumbs, [...(bop ? [[seen.thumb, seen.thumb]] : []), [seen.thumb, seen.thumb], [seen.thumb, seen.thumb], [78, 78]], `on ${where} bop, go down and fly are --touch across, and jump 78 px`);
+        assert.deepEqual(seen.thumbs, [...(bop ? [[seen.thumb, seen.thumb], [seen.thumb, seen.thumb]] : []), [seen.thumb, seen.thumb], [seen.thumb, seen.thumb], [78, 78]], `on ${where} bop, 🎯, go down and fly are --touch across, and jump 78 px`);
       }
       // <body> has a touch class too, on touch screens, but it is no touch button.
       assert.deepEqual(seen.whole, [width, height, '1'], `on ${where} the page is the whole screen, not see-through`);

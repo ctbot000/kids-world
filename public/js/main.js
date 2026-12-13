@@ -1505,6 +1505,10 @@ input
       case 'KeyN':
         if (!g.cycleWeapon()) return false;
         return true;
+      // 🎯 A weapon you aim yourself into your hand, or the one before it back.
+      case 'KeyO':
+        g.swapAimed();
+        return true;
       case 'KeyY':
         if (!g.world) return false;
         g.drink();
