@@ -646,18 +646,6 @@ export function soulChestLine(ui, g) {
   return h('p', { class: 'soul-chest' }, here.waits ? `${w.icon} And in it there is a part of ${w.name}, ${w.title} — a soul weapon no shop sells!` : `${w.icon} You have found the part of ${w.name} there was for you on this island. The next island has another!`);
 }
 
-// Your soul weapons in the backpack (ui.js): card and tap are its own.
-export function soulCards(ui, card, tap) {
-  const p = ui.profile;
-  const { souls } = p.data.gear;
-  const held = wornWeapon(p.data.gear);
-  return souls.held.map((id) => {
-    const spec = specOf(id);
-    const on = held?.id === id;
-    return card(ui.gearPic('weapon', spec.key, spec.icon), spec.name, `✨ ${spec.does} Never wears out.`, on, on ? tap('🙌 Put away', () => p.wear('weapon', false)) : tap('✋ Hold it', () => p.pickSoul(id)));
-  });
-}
-
 // ---------------------------------------------------------------- a duel
 
 // Big words across the screen for a while, in a soul's own colours.

@@ -3525,7 +3525,10 @@ test('the 💎 Diamond Hammer: for 20 💎 diamonds out of the basket in the sho
   // The backpack says how many swings are left, and the shop fixes it for coins.
   await host.keyboard.press('KeyI');
   await until(host, () => document.querySelector('#modal h2')?.textContent === '🎒 Backpack');
-  await until(host, () => [...document.querySelectorAll('#modal .shop-card')].some((c) => c.textContent.includes('Diamond Hammer ✅') && c.textContent.includes('149 of 150 bops left')));
+  await until(host, () => {
+    const c = document.querySelector('#modal .inv-item[data-item="weapon:diamondhammer"]');
+    return c?.classList.contains('on') && c.querySelector('.inv-wear')?.textContent === '149/150' && c.textContent.includes('149 of 150 bops left');
+  });
   await clickButton(host, '🛒 Shop', '#modal');
   await until(host, () => document.querySelector('#modal h2')?.textContent.includes('Shop'));
   await until(host, () => [...document.querySelectorAll('#modal button')].some((b) => b.textContent === '🔧 Fix (149/150) 🪙 4'));
@@ -4041,24 +4044,52 @@ test('the shop sells, the 🎒 backpack is where you put things on and take them
   });
   assert.equal(await page.evaluate(() => [...document.querySelectorAll('#modal button')].some((b) => /Take off|Put on/.test(b.textContent))), false, 'nothing to put on in the shop');
   assert.ok(await page.evaluate(() => document.querySelector('#modal').textContent.includes('In your 🎒 backpack')));
-  // The shop's 🎒 Backpack opens it, with all of it in.
+  // The shop's 🎒 Backpack opens it, with all of it in, pocket by pocket
+  // under their headings, and what is on you in its slots.
   await clickButton(page, '🎒 Backpack', '#modal');
   await until(page, () => document.querySelector('#modal h2')?.textContent === '🎒 Backpack');
-  const names = await page.evaluate(() => [...document.querySelectorAll('#modal .shop-card b')].map((b) => b.textContent));
-  assert.deepEqual(names, ['Bouncy Sneakers ✅', 'Foam Sword', 'Bubble Blaster ✅', 'Cozy Scarf ✅']);
-  // Taking off and putting on, each as it says.
+  const names = () => page.evaluate(() => [...document.querySelectorAll('#modal .inv-item')].map((c) => `${c.querySelector('.inv-name').textContent}${c.classList.contains('on') ? ' ✅' : ''}`));
+  assert.deepEqual(await names(), ['Foam Sword', 'Bubble Blaster ✅', 'Bouncy Sneakers ✅', 'Cozy Scarf ✅']);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#modal .inv-head')].map((el) => el.dataset.pocket)), ['weapons', 'gear', 'clothes']);
+  const counts = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#modal .pocket-tab')].map((t) => [t.dataset.pocket, t.querySelector('.pocket-count').textContent])));
+  assert.deepEqual(await counts(), { all: '4', weapons: '2', gear: '1', clothes: '1', items: '0', basket: '0' });
+  const slots = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#modal .worn-slot')].map((el) => [el.dataset.slot, el.querySelector('b').textContent])));
+  assert.deepEqual(await slots(), { hand: 'Bubble Blaster', clothes: 'Cozy Scarf', feet: 'Bouncy Sneakers', back: 'No wings' });
+  // (Each card in the middle of the window first, as nobody taps one under the
+  // pockets' tabs, stuck at the top as the cards go under them.)
+  const inCard = async (text, item) => {
+    await page.$eval(`#modal .inv-item[data-item="${item}"]`, (el) => el.scrollIntoView({ block: 'center' }));
+    await clickButton(page, text, `#modal .inv-item[data-item="${item}"]`);
+  };
+  // A pocket on its own; a slot takes you to its pocket; a card opened says all it does.
+  await page.click('#modal .pocket-tab[data-pocket="weapons"]');
+  await until(page, () => document.querySelectorAll('#modal .inv-item').length === 2);
+  assert.deepEqual(await names(), ['Foam Sword', 'Bubble Blaster ✅']);
+  await page.click('#modal .worn-slot[data-slot="clothes"]');
+  await until(page, () => document.querySelector('#modal .pocket-tab.on')?.dataset.pocket === 'clothes' && document.querySelector('#modal .inv-item.pointed')?.dataset.item === 'outfit:scarf');
+  await page.click('#modal .pocket-tab[data-pocket="items"]');
+  await until(page, () => document.querySelector('#modal .shop-empty')?.textContent.includes('HP potions are in the 🛒 shop'));
+  await page.click('#modal .pocket-tab[data-pocket="all"]');
+  await until(page, () => document.querySelectorAll('#modal .inv-item').length === 4);
+  assert.equal(await page.$eval('#modal .inv-item[data-item="weapon:sword"] .inv-does', (el) => getComputedStyle(el).display), 'none');
+  await page.$eval('#modal .inv-item[data-item="weapon:sword"]', (el) => el.scrollIntoView({ block: 'center' }));
+  await page.click('#modal .inv-item[data-item="weapon:sword"] .inv-name');
+  await until(page, () => getComputedStyle(document.querySelector('#modal .inv-item[data-item="weapon:sword"] .inv-does')).display === 'block');
+  // Taking off and putting on, each as it says: the card it is on stays open.
   await until(page, () => window.kidsWorld.renderer.avatars.get(window.kidsWorld.game.pid)?.look.shoes === 'bouncy');
-  await clickButton(page, '🙌 Take off', '#modal .shop-card:nth-child(1)');
+  await inCard('🙌 Take off', 'gear:shoes');
   await until(page, () => window.kidsWorld.profile.data.gear.off.shoes === true);
   await until(page, () => {
     const look = window.kidsWorld.renderer.avatars.get(window.kidsWorld.game.pid)?.look;
     return look && !look.shoes;
   });
-  await clickButton(page, '✋ Hold it', '#modal .shop-card:nth-child(2)');
+  await until(page, () => document.querySelector('#modal .worn-slot[data-slot="feet"] b').textContent === 'Bare feet');
+  await inCard('✋ Hold it', 'weapon:sword');
   await until(page, () => window.kidsWorld.profile.data.gear.pick.weapon === 'sword');
-  await clickButton(page, '🙌 Put away', '#modal .shop-card:nth-child(2)');
+  assert.ok(await page.$eval('#modal .inv-item[data-item="weapon:sword"]', (el) => el.classList.contains('open') && el.classList.contains('on')));
+  await inCard('🙌 Put away', 'weapon:sword');
   await until(page, () => window.kidsWorld.profile.data.gear.off.weapon === true);
-  await clickButton(page, '🙌 Take off', '#modal .shop-card:nth-child(4)');
+  await inCard('🙌 Take off', 'outfit:scarf');
   await until(page, () => window.kidsWorld.profile.data.gear.outfit === '');
   // Each change shows on you at once, the camera turned to you.
   assert.ok(await page.evaluate(() => document.body.classList.contains('posing')));
@@ -4066,8 +4097,8 @@ test('the shop sells, the 🎒 backpack is where you put things on and take them
     const look = window.kidsWorld.renderer.avatars.get(window.kidsWorld.game.pid)?.look;
     return look && !look.outfit && !look.weapon;
   });
-  await clickButton(page, '👕 Put on', '#modal .shop-card:nth-child(4)');
-  await until(page, () => window.kidsWorld.profile.data.gear.outfit === 'scarf' && document.querySelector('#modal .shop-card:nth-child(4) b').textContent === 'Cozy Scarf ✅');
+  await inCard('👕 Put on', 'outfit:scarf');
+  await until(page, () => window.kidsWorld.profile.data.gear.outfit === 'scarf' && document.querySelector('#modal .inv-item[data-item="outfit:scarf"]').classList.contains('on'));
   await until(page, () => window.kidsWorld.renderer.avatars.get(window.kidsWorld.game.pid)?.look.outfit === 'scarf');
   assert.equal((await mine()).weapon, undefined, 'the weapon put away stays away');
   assert.equal((await gear()).shoes, 1, 'taken off is still yours');
@@ -4076,7 +4107,8 @@ test('the shop sells, the 🎒 backpack is where you put things on and take them
   await until(page, () => document.getElementById('modal').hidden);
   await page.evaluate(() => window.kidsWorld.profile.buyPotion());
   await page.keyboard.press('KeyI');
-  await until(page, () => document.querySelector('#modal h2')?.textContent === '🎒 Backpack' && document.querySelector('#modal').textContent.includes('HP Potion × 1'));
+  await until(page, () => document.querySelector('#modal h2')?.textContent === '🎒 Backpack' && document.querySelector('#modal .inv-item[data-item="potion"] .inv-count')?.textContent === '×1');
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('#modal .inv-item[data-item="potion"] button')].some((b) => b.textContent === '😋 Drink one')));
   assert.deepEqual(pageErrors, []);
   await page.browserContext().close();
 });
@@ -4141,14 +4173,15 @@ test('🛼 roller skates: bought in the shop, on in place of your shoes, and you
   // In the backpack, the shoes back on take the skates off.
   await page.keyboard.press('KeyI');
   await until(page, () => document.querySelector('#modal h2')?.textContent === '🎒 Backpack');
-  const names = await page.evaluate(() => [...document.querySelectorAll('#modal .shop-card b')].map((b) => b.textContent));
+  const names = await page.evaluate(() => [...document.querySelectorAll('#modal .inv-item')].map((c) => `${c.querySelector('.inv-name').textContent}${c.classList.contains('on') ? ' ✅' : ''}`));
   assert.deepEqual(names, ['Bouncy Sneakers', 'Roller Skates ✅']);
-  await clickButton(page, '👕 Put on', '#modal .shop-card:nth-child(1)');
+  assert.equal(await page.$eval('#modal .worn-slot[data-slot="feet"] b', (el) => el.textContent), 'Roller Skates');
+  await clickButton(page, '👕 Put on', '#modal .inv-item[data-item="gear:shoes"]');
   await until(page, () => {
     const look = window.kidsWorld.renderer.avatars.get(window.kidsWorld.game.pid)?.look;
     return look?.shoes === 'bouncy' && !look.skates;
   });
-  assert.equal(await page.evaluate(() => document.querySelector('#modal .shop-card:nth-child(2) b').textContent), 'Roller Skates');
+  await until(page, () => !document.querySelector('#modal .inv-item[data-item="gear:skates"]').classList.contains('on') && document.querySelector('#modal .worn-slot[data-slot="feet"] b').textContent === 'Bouncy Sneakers');
   assert.deepEqual(pageErrors, []);
   await page.browserContext().close();
 });
@@ -9152,8 +9185,9 @@ test('the isle’s intro plays the first time you come, before its story, and th
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('kidsworld.isleFilms'))), ['intro', 'ending']);
     // It is in the isle's backpack from here on …
     await page.evaluate(() => window.kidsWorld.ui.backpackDialog());
-    await until(page, () => document.querySelector('#modal .shop-card.gear'));
-    assert.match(await page.$eval('#modal .shop-card.gear', (el) => el.textContent), /^🎫Rainbow TicketYour ticket to Episode 2, The Rainbow of Adventure Isle: you got it for popping King Grumble at the end of Episode 1/);
+    await until(page, () => document.querySelector('#modal .inv-item[data-item="ticket:2"]'));
+    assert.match(await page.$eval('#modal .inv-item[data-item="ticket:2"]', (el) => el.textContent), /^🎫Rainbow TicketFor Episode 2Your ticket to Episode 2, The Rainbow of Adventure Isle: you got it for popping King Grumble at the end of Episode 1/);
+    assert.equal(await page.$eval('#modal .inv-head[data-pocket="items"] + .inv-grid .inv-item', (el) => el.dataset.item), 'ticket:2', 'first in its pocket');
     await page.evaluate(() => window.kidsWorld.ui.closeModal());
     // … and with it, on to the second episode with everyone else.
     await page.evaluate(() => (window.kidsWorld.ui.nextGo.left = 1));
@@ -10018,7 +10052,7 @@ test('the isle’s second episode is shut to whoever holds no ticket to it, and 
     await inGame(page);
     await page.evaluate(() => window.kidsWorld.ui.backpackDialog());
     await until(page, () => document.querySelector('#modal .shop-empty'));
-    assert.equal(await page.$('#modal .shop-card.gear'), null);
+    assert.equal(await page.$('#modal .inv-item[data-item^="ticket:"]'), null);
     await page.evaluate(() => window.kidsWorld.ui.closeModal());
     await page.click('#island-badge');
     await clickButton(page, '🆕 New game', '#modal');
@@ -11182,7 +11216,7 @@ test('a part of a soul weapon out of a golden chest, the weapon put together at 
     assert.ok(heard.some((m) => m.t === 'soul' && m.op === 'won' && m.w === 'star'));
     await souls(() => window.kidsWorld.ui.closeModal());
     await souls(() => window.kidsWorld.ui.backpackDialog());
-    await until(page, () => [...document.querySelectorAll('#modal .shop-card.gear')].some((c) => c.textContent.includes('Starfall ✅')));
+    await until(page, () => [...document.querySelectorAll('#modal .inv-item.on')].some((c) => c.querySelector('.inv-name').textContent === 'Starfall'));
     assert.deepEqual(pageErrors, []);
   } finally {
     await page.browserContext().close();
@@ -11213,7 +11247,7 @@ test('two soul weapons are combined into one and taken apart again, and a duel s
       Object.assign(window.kidsWorld.isle.data.gear.souls, { held: ['star', 'bells', 'nod'], pick: 'bells', made: ['toon'] });
       window.kidsWorld.ui.backpackDialog();
     });
-    await until(page, () => [...document.querySelectorAll('#modal .shop-card.gear')].filter((c) => c.textContent.includes('Never wears out')).length === 3);
+    await until(page, () => [...document.querySelectorAll('#modal .inv-item')].filter((c) => c.textContent.includes('Never wears out')).length === 3);
     await clickButton(page, '⚒️ Soul Forge', '#modal');
     await until(page, () => document.querySelectorAll('#modal .forge-weapon').length === 3);
     // Once its 3D stage is in, the forge draws the cards again with their

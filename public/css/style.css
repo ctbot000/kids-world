@@ -3330,6 +3330,386 @@ body.touch.playing #joystick {
   }
 }
 
+/* The 🎒 backpack (ui-backpack.js): what you have on, a slot for each place
+   it goes; a tab for each pocket, kept in sight as the things in it scroll
+   by; and a little card for each thing, opened by a tap to say all it does. */
+.backpack .stats-card {
+  margin-bottom: 10px;
+}
+
+.worn-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.worn-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 4px 8px;
+  border-radius: var(--radius-md);
+  background: var(--select);
+  box-shadow:
+    0 0 0 2px var(--sun),
+    0 3px 0 var(--sun-dark);
+  font-size: 0.78rem;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.worn-slot.empty {
+  background: rgba(255, 255, 255, 0.5);
+  box-shadow: none;
+  outline: 2px dashed var(--line);
+  outline-offset: -2px;
+  color: var(--ink-soft);
+}
+
+.worn-label {
+  color: var(--ink-soft);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.worn-pic {
+  display: grid;
+  place-items: center;
+  height: 52px;
+}
+
+.worn-pic img {
+  max-width: 100%;
+  max-height: 52px;
+  object-fit: contain;
+}
+
+.worn-pic .emoji {
+  font-size: 1.7rem;
+}
+
+.worn-slot.empty .worn-pic .emoji {
+  filter: grayscale(1) opacity(0.4);
+}
+
+.worn-slot b {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The pockets: one row of six, each a picture over its name and how many
+   things are in it. */
+/* (Stuck at the top of the window: Chrome and Safari keep a sticky box
+   inside the scroller's padding, so it goes up over the panel's own.) */
+.pocket-tabs {
+  position: sticky;
+  top: -24px;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 -22px 4px;
+  padding: 8px 22px 10px;
+  background: var(--paper);
+}
+
+.pocket-tab {
+  position: relative;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 6px 2px;
+  border-radius: var(--radius-md);
+  font-size: 0.8rem;
+  line-height: 1.15;
+}
+
+.pocket-tab .emoji {
+  font-size: 1.35rem;
+}
+
+.pocket-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pocket-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--paper-2);
+  color: var(--ink-soft);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.pocket-tab .pocket-count {
+  position: absolute;
+  top: -5px;
+  right: -3px;
+  box-shadow: 0 0 0 2px var(--paper);
+}
+
+.pocket-tab.on .pocket-count {
+  background: var(--sky-dark);
+  color: white;
+}
+
+.pocket-tab.empty:not(.on) {
+  opacity: 0.55;
+}
+
+.inv-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel .inv-head {
+  margin: 14px 0 8px;
+  font-size: 1.05rem;
+}
+
+.inv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  align-items: start;
+  gap: 10px;
+}
+
+.inv-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 6px 8px;
+  border-radius: var(--radius-md);
+  background: white;
+  box-shadow: 0 3px 0 var(--line);
+  font-size: 0.8rem;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  /* Scrolled to (a slot tapped), it stops clear of the pockets' tabs. */
+  scroll-margin: 84px 0 12px;
+}
+
+/* On you, or in your hand: as a choice picked in 🎨 Change me. */
+.inv-item.on {
+  background: var(--select);
+  box-shadow:
+    0 0 0 3px var(--sun),
+    0 4px 0 var(--sun-dark);
+}
+
+.inv-item.pointed {
+  animation: inv-pointed 1.4s ease-out;
+}
+
+@keyframes inv-pointed {
+  0%,
+  40% {
+    transform: scale(1.06);
+    box-shadow:
+      0 0 0 4px var(--sky),
+      0 4px 0 var(--sky-dark);
+  }
+}
+
+.inv-badge,
+.inv-count {
+  position: absolute;
+  top: -7px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.inv-badge {
+  left: 6px;
+  background: var(--sun);
+  box-shadow: 0 2px 0 var(--sun-dark);
+}
+
+.inv-count {
+  right: 6px;
+  background: var(--sky);
+  color: white;
+  box-shadow: 0 2px 0 var(--sky-dark);
+}
+
+.inv-pic {
+  display: grid;
+  place-items: center;
+  height: 64px;
+}
+
+.inv-pic img {
+  max-width: 100%;
+  max-height: 64px;
+  object-fit: contain;
+}
+
+.inv-pic .emoji {
+  font-size: 2.3rem;
+}
+
+/* Clothes are seen on all of you, so they get the room to be. */
+.inv-item[data-item^='outfit:'] .inv-pic {
+  height: 100px;
+}
+
+.inv-item[data-item^='outfit:'] .inv-pic img {
+  max-height: 100px;
+}
+
+.inv-item.broken .inv-pic {
+  filter: grayscale(0.85) opacity(0.6);
+}
+
+.inv-name {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.inv-facts {
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+}
+
+.inv-item.broken .inv-facts {
+  color: #d64545;
+  font-weight: 700;
+}
+
+/* How many bops a toy weapon has left, as a bar going from green to red. */
+.inv-wear {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 0 4px;
+  color: var(--ink-soft);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.inv-bar {
+  flex: 1;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--paper-2);
+}
+
+.inv-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--grass);
+}
+
+.inv-wear.low .inv-bar i {
+  background: var(--orange);
+}
+
+.inv-does {
+  display: none;
+  margin: 2px 0 0;
+  color: var(--ink);
+  font-size: 0.78rem;
+}
+
+.inv-item.open .inv-does {
+  display: block;
+}
+
+.inv-act {
+  margin-top: 3px;
+}
+
+.inv-act .chip {
+  padding: 7px 12px;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 760px), (max-height: 560px) {
+  .pocket-tabs {
+    top: -20px;
+    margin: 0 -14px 4px;
+    padding: 8px 14px 10px;
+  }
+}
+
+/* On a phone: the stats as numbers only (what each comes from is in its
+   tip), the window's buttons smaller, and the pockets as pictures, their
+   names under them only while there is room. */
+@media (max-width: 479px) {
+  .backpack .stat .muted {
+    display: none;
+  }
+
+  .backpack .stat-value {
+    font-size: 1.1rem;
+  }
+
+  .backpack .stats-card {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .backpack .stat {
+    padding: 5px 2px;
+    font-size: 0.8rem;
+  }
+
+  .backpack .dialog-head {
+    gap: 6px;
+  }
+
+  .backpack .dialog-head .chip {
+    padding: 7px 11px;
+    font-size: 0.85rem;
+  }
+
+  .worn-row {
+    gap: 6px;
+  }
+
+  .pocket-tabs {
+    gap: 4px;
+  }
+
+  .pocket-tab {
+    padding: 5px 1px;
+    font-size: 0.66rem;
+  }
+
+  .inv-grid {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 359px) {
+  .pocket-name {
+    display: none;
+  }
+}
+
 /* Another player's level before their name: on the tag over them in the
    world, and in the ranking rows, the players list, invitations, and the
    friends on an island (ui.js levelTag). */

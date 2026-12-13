@@ -25,7 +25,7 @@ import { isNight } from './shared/env.js';
 import { isValidCode, prettyCode } from './shared/codes.js';
 import { STICKER_XP } from './shared/levels.js';
 import { boardsOf } from './shared/ranking.js';
-import { CLOTHES, canPay, diamondsIn, fixPrice, GEAR, isBroken, levelDoes, lookWithGear, nextLevel, ownedWeapons, ownsWeapon, POTION, priceTag, SEED_PACK, seedPrice, sellPrice, statsOf, stillToFind, usesLeft, WEAPONS, WEAPONS_ABOUT, wearing, wornWeapon } from './shared/shop.js';
+import { CLOTHES, canPay, diamondsIn, fixPrice, GEAR, isBroken, levelDoes, lookWithGear, nextLevel, ownsWeapon, POTION, priceTag, SEED_PACK, seedPrice, sellPrice, statsOf, stillToFind, usesLeft, WEAPONS, WEAPONS_ABOUT, wearing, wornWeapon } from './shared/shop.js';
 import { STAMPS } from './shared/stamps.js';
 import { PASSWORD_MAX, PASSWORD_MIN, passwordProblem, REPORT_TEXT_MAX, TELL_US_LEVEL, USERNAME_MAX, USERNAME_MIN, usernameProblem, WISH_TEXT_MAX } from './shared/keeper.js';
 import { ACCESSORIES, ANIMALS, CHAT_MAX, cleanChat, cleanIslandName, cleanLook, cleanName, EMOTES, BODIES, buildOf, FACES, FUR_COLORS, GENDERS, GROWN_UP, HAIR_COLORS, HAIRS, HATS, headOf, HEADS, heightOf, HEIGHTS, ISLAND_NAME_MAX, isPerson, isValidName, langOf, lookHair, lookIcon, lookTall, NAME_MAX, PET_COATS, petKind, PETS, PHRASES, randomPetName, SHIRT_COLORS, SKIN_TONES, STICKERS as STICKER_EMOJI, randomIslandName, randomName } from './shared/words.js';
@@ -46,10 +46,11 @@ import { COOK_BREAK_MS, cookCoins, doneness, RECIPES, recipeByKey } from './shar
 import { drawKitchen, KITCHEN_H, KITCHEN_W, rubPoints, VESSEL } from './render/kitchen.js';
 import { Kitchen3D } from './render/kitchen3d.js';
 import { robotKitDialog } from './ui-robokit.js';
-import { duelCard, forgeChip, soulCards, soulChestLine, soulDuelIntro, soulDuelOver, soulForge, soulLines, soulPartShow, soulSays, soulStageSoon } from './ui-souls.js';
+import { duelCard, forgeChip, soulChestLine, soulDuelIntro, soulDuelOver, soulForge, soulLines, soulPartShow, soulSays, soulStageSoon } from './ui-souls.js';
 import { tradeDone, tradeEnd, tradeNews } from './ui-trade.js';
 import { goldKeyShow, resultsShow, ticketShow } from './ui-prizes.js';
 import { stockDialog } from './ui-stocks.js';
+import { backpackDialog } from './ui-backpack.js';
 import { BY_HEART, workbookByKey, workbookProgress, WORKBOOKS } from './shared/study.js';
 import { BRUSHES, COLORS as DRAW_COLORS, decodePicture, GALLERY_MAX, isBoard, isFrame, MAX_POINTS, PICTURE_H, PICTURE_W } from './shared/drawing.js';
 import { paint } from './render/drawings.js';
@@ -2580,101 +2581,9 @@ export class UI {
     );
   }
 
-  // Your backpack: everything you have bought in the shop, to put on and
-  // take off — running shoes, flying gear, roller skates, which toy weapon is in your hand,
-  // clothes — and your HP potions, to drink on an island. Redrawn as what
-  // you have changes (N on the island, a potion drunk, the shop).
+  // Your backpack: everything you have, in pockets (ui-backpack.js).
   backpackDialog() {
-    const p = this.profile;
-    let onChange = null;
-    this.openModal(
-      (root) => {
-        const list = h('div', { class: 'grid shop-grid gear-grid' });
-        const button = (text, onclick) => h('button', { class: 'chip', type: 'button', onclick }, text);
-        // pic: what it looks like on you (gearPic), or an icon.
-        const card = (pic, name, does, on, action) =>
-          h('div', { class: 'shop-card gear' }, typeof pic === 'string' ? h('span', { class: 'emoji' }, pic) : pic, h('b', {}, `${name}${on ? ' ✅' : ''}`), h('span', { class: 'muted' }, does), h('div', { class: 'shop-buttons' }, action));
-        const tap = (text, change) =>
-          button(text, () => {
-            change();
-            this.sound.play('ui');
-          });
-        let stats = null;
-        const draw = () => {
-          const gear = p.data.gear;
-          const fresh = this.statsCard(stats?.stats);
-          if (stats) stats.replaceWith(fresh);
-          stats = fresh;
-          const cards = [];
-          for (const g of GEAR) {
-            const level = gear[g.key];
-            if (!level) continue;
-            const owned = g.levels[level - 1];
-            const on = wearing(gear, g.key) > 0;
-            cards.push(card(this.gearPic(g.key, owned.key, owned.icon), owned.name, `${levelDoes(owned)} ${g.about}`, on, tap(on ? '🙌 Take off' : '👕 Put on', () => p.wear(g.key, !on))));
-          }
-          // Any of the weapons you own can be the one in your hand; on the
-          // island, N flips through them too. A broken one waits for the
-          // shop to fix it.
-          const held = wornWeapon(gear);
-          for (const w of ownedWeapons(gear)) {
-            const on = held?.key === w.key;
-            const left = usesLeft(gear, w);
-            const does = left ? `${w.does} 💪 ${left} of ${w.uses} bops left.` : `💔 Broken! Fix it in the 🛒 shop.`;
-            const action = !left ? null : on ? tap('🙌 Put away', () => p.wear('weapon', false)) : tap('✋ Hold it', () => p.pickWeapon(w.key));
-            cards.push(card(this.gearPic('weapon', w.key, w.icon), w.name, does, on, action));
-          }
-          for (const c of CLOTHES) {
-            if (!gear.clothes.includes(c.key)) continue;
-            const on = gear.outfit === c.key;
-            cards.push(card(this.gearPic('outfit', c.key, c.icon), c.name, `${c.power ? '✨ ' : ''}${c.does}`, on, tap(on ? '🙌 Take off' : '👕 Put on', () => p.putOn(on ? '' : c.key))));
-          }
-          // Your soul weapons, which no shop sells, before any of it (ui-souls.js).
-          cards.unshift(...soulCards(this, card, tap));
-          // On the isle, the tickets you hold to its story's later episodes
-          // (shared/isle-story.js): yours to keep, first in the backpack.
-          if (p === this.isle) {
-            for (const n of ticketsHeld(p.data.stats).reverse()) {
-              const ep = episodeOf(n);
-              cards.unshift(card(ep.ticket.icon, ep.ticket.name, `Your ticket to Episode ${n}, ${ep.title}: you got it for ${beatenOf(n - 1).ing} ${episodeOf(n - 1).villain} at the end of Episode ${n - 1}. Yours to keep!`, false, null));
-            }
-          }
-          if (p.data.potions > 0) {
-            const game = this.game?.world ? this.game : null;
-            cards.push(card(POTION.icon, `${POTION.name} × ${p.data.potions}`, POTION.does, false, game ? button('😋 Drink one', () => game.drink()) : h('span', { class: 'muted' }, 'Drink one on an island.')));
-          }
-          // Keys for the isle's treasure chests (treasure.js).
-          if (p.data.keys > 0) cards.push(card('🔑', `Chest Key × ${p.data.keys}`, 'Opens a wooden treasure chest on Adventure Isle.', false, null));
-          if (p.data.gkeys > 0) cards.push(card('👑', `Golden Key × ${p.data.gkeys}`, 'Opens the golden chest on Adventure Isle, full of coins, with a diamond and a potion — and the first on each island has a part of a soul weapon in it!', false, null));
-          list.replaceChildren(
-            ...(cards.length ? cards : [h('p', { class: 'muted shop-empty' }, 'Your backpack is empty. Sell treasures from your basket in the 🛒 shop, and buy shoes, wings, toy weapons, clothes and potions: they all go in here!')]),
-          );
-        };
-        draw();
-        root.append(
-          ...[
-            h('div', { class: 'dialog-head' }, h('h2', {}, '🎒 Backpack'), h('button', { class: 'chip', type: 'button', onclick: () => this.shopDialog() }, '🛒 Shop'), h('button', { class: 'chip', type: 'button', onclick: () => this.collectionDialog() }, '🧸 Collection'), h('button', { class: 'chip', type: 'button', onclick: () => this.fishDialog() }, '🐟 Fish'), forgeChip(this) ?? '', p !== this.isle ? h('button', { class: 'chip', type: 'button', onclick: () => this.stockDialog() }, '📈 Stocks') : null),
-            p === this.isle ? h('p', { class: 'muted' }, 'This is Adventure Isle’s backpack: what you bought on the isle, apart from your things everywhere else.') : null,
-            h('p', { class: 'muted' }, 'Put on what you like and see how you look: friends see it on you too. One set of clothes at a time, and one toy weapon in your hand.'),
-            stats,
-            list,
-          ].filter(Boolean),
-        );
-        onChange = draw;
-        p.addEventListener('basket', onChange);
-      },
-      // See-through, the camera turned to you as in "Change me", so each
-      // thing put on or taken off shows on you (main.js sendGear).
-      {
-        seeThrough: true,
-        pose: true,
-        onClose: () => {
-          p.removeEventListener('basket', onChange);
-          this.handlers.lookDone?.();
-        },
-      },
-    );
-    this.handlers.lookOpen?.();
+    backpackDialog(this);
   }
 
   // The ranking of the players with a login, from the island keeper, live:
@@ -3075,7 +2984,7 @@ export class UI {
           card('🌾', 'Farming', ['Plant vegetables from your basket on farmland or grass — the 🛒 shop has some to start you off. Water them with the watering can from the toy box’s 🌾 Farm tab (the rain waters them too, and so does water close by) and they grow twice as fast. Tap a ripe one to pick it: each gives you two, to sell, to plant again or to give to an animal!']),
           card('🎣', 'Fishing', ['Stand at the edge of a pond or the sea, facing the water, and tap 🎣 Fish (or press ', h('kbd', {}, 'Q'), '). A twitch is only a nibble! When the bobber goes right under, tap 🎣 Strike! (or ', h('kbd', {}, 'Q'), ') quick. Then hold 🎣 Hold to reel (or hold ', h('kbd', {}, 'Q'), ') to wind the fish in — but let go when the line goes red, or it snaps! Big fish fight hard.']),
           card('💎', 'Jewels', ['Tap a sparkly gem rock to dig out its jewel. Look in the mine in the mountain, or dig deep down!']),
-          card('🎒', 'Backpack', ['Everything you buy in the 🛒 shop goes in your 🎒 backpack (the 🎒 button, or ', h('kbd', {}, 'I'), '): put your shoes, wings and clothes on or take them off, pick which toy weapon is in your hand, and drink a 🧪 potion. You see yourself as you change. Your 🎁 capsule toys and 👾 monster figures are in 🧸 My collection.']),
+          card('🎒', 'Backpack', ['Everything you buy in the 🛒 shop goes in your 🎒 backpack (the 🎒 button, or ', h('kbd', {}, 'I'), '): put your shoes, wings and clothes on or take them off, pick which toy weapon is in your hand, and drink a 🧪 potion. You see yourself as you change. It has a pocket for each kind of thing — weapons, gear, clothes, items, and the treasures in your basket — and at the top, what you have on now. Tap a card to see all it does. Your 🎁 capsule toys and 👾 monster figures are in 🧸 My collection.']),
           card('🛒', 'Shop', ['Sell your fruit, vegetables, shells, pearls, star pieces and jewels for coins in the 🛒 shop, then buy running shoes to run faster, 🛼 roller skates to glide, wings or a jet pack to fly faster, a toy sword, bubble blaster, star hammer, lava blade, bomb rod, bow, thunder spear, galaxy blade, rainbow ray or meteor staff to pop monsters, 👕 clothes (a cape to jump higher, armor against bumps, a fire suit for lava, or just to look grand), 🧪 potions to fill your HP up, and vegetables to plant!']),
           card('💬', 'Talk', ['Type to your friends with the speech bubble (', h('kbd', {}, 'T'), '), or tap a ready-made hello. Dance with the smiley.']),
           card('🗺️', 'Map', ['The little map shows where you are, with a yellow arrow. Tap it to see the whole island.']),
