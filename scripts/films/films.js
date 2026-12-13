@@ -32,15 +32,21 @@
 // sixth's (intro6, ending6): the Night Mare and the five Sweet Dreams of the
 // Land of Nod, where there is no island at all (shared/nod/worlds); the
 // seventh's (intro7, ending7): Count Inkblot and the five Happy Endings of the
-// Storybook, as flat as its pages (shared/book).
+// Storybook, as flat as its pages (shared/book); the eighth's (intro8,
+// ending8): Gloomwing and the five Heartstones of the Lost Kingdom; and the
+// ninth's (intro9, ending9): Lord Humdrum and the five Golden Notes of
+// Melody Isle, on its concert stages (render/gig/view.js).
 import { BOSSES } from '/js/shared/bosses.js';
 import { questIcon } from '/js/shared/isle-quests.js';
 import { BATTLE_ICONS } from '/js/shared/isle-battles.js';
-import { CHAPTERS, RAINBOW } from '/js/shared/isle-story.js';
+import { Lanes } from '/js/gig/lanes.js';
+import { arrange } from '/js/shared/gig/band.js';
+import { chart } from '/js/shared/gig/chart.js';
+import { CHAPTERS, EPISODES, RAINBOW } from '/js/shared/isle-story.js';
 import { laneAt } from '/js/shared/nod/attacks.js';
 import { NOD_BOSSES } from '/js/shared/nod/bosses.js';
 import { add as plus, cross, flatUnit, sub, turn, unit } from '/js/shared/nod/shape.js';
-import { ANIM, B, bookOf, critter, dreamOf, fright, isle, kid, monster, nameCard, NightLight, prop, reel, renderer, roll, star, THREE, titleCard, toon, voiced } from './stage.js';
+import { ANIM, B, bandleader, bookOf, critter, dreamOf, fright, H, halo, isle, kid, monster, nameCard, NightLight, prop, reel, renderer, roll, star, THREE, titleCard, toon, voiced, W } from './stage.js';
 
 const SEA = 20;
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -3792,7 +3798,8 @@ function intro8() {
 // Its ending: Gloomwing going POOF on Gloomspire, a little dragon sneezing in
 // the sun; the five Heartstones flying home and the kingdom waking up; the
 // party on the lagoon's beach with the great beasts, friendly now; the
-// credits round the citadel; and Gloomwing asleep in the sunniest spot there is.
+// credits round the citadel; and Gloomwing asleep in the sunniest spot there
+// is — to be continued, on Melody Isle.
 function ending8() {
   const lagoon = isle(KINGDOM_FROM + 1, { freed: true });
   const citadel = isle(KINGDOM_FROM + 4, { freed: true });
@@ -3956,8 +3963,689 @@ function ending8() {
     ]),
   });
   const title = nap.start + nap.marks(nap).title;
-  r.over(titleCard(title, nap.start + nap.dur - title - 0.2, 'A new journey begins!', 'Come back to Adventure Isle!', { size: 70 }));
+  r.over(titleCard(title, nap.start + nap.dur - title - 0.2, 'To be continued…', 'A Concert Ticket from Gloomwing: Episode 9, Melody Isle!', { size: 70 }));
   return r.done({ poster: home.start + 5 });
 }
 
-export const films = { intro, ending, intro2, ending2, intro3, ending3, intro4, ending4, intro5, ending5, intro6, ending6, intro7, ending7, intro8, ending8 };
+
+// ------------------------------------------------------------ the ninth episode
+
+// Melody Isle (the ninth episode, played in time to music: shared/gig/): no
+// island to walk about, a concert on each of its stages (render/gig/view.js,
+// a world of its own with the stage's middle at x 16, z 16): its band at the
+// back, its bandleader up on the riser behind them, a crowd of critters in
+// front and everyone playing at the front of the stage, either side of the
+// road the notes come down.
+const MELODY_FROM = CHAPTERS.findIndex((ch) => ch.episode === 9) + 1;
+const MELODY_CHAPTERS = CHAPTERS.filter((ch) => ch.episode === 9);
+const MELODY = EPISODES.find((ep) => ep.n === 9);
+// The riser, where a bandleader stands facing the crowd.
+const RISER = { x: 16, y: 3.4, z: 9.8 };
+// Where the i-th player stands to play (as GigView spot has it).
+function gigSpot(i) {
+  const side = i % 2 === 0 ? -1 : 1;
+  const k = Math.floor(i / 2);
+  return { x: 16 + side * (5.2 + (k % 3) * 1.6), y: 1, z: 18.4, yaw: -side * 0.35 };
+}
+// How far through its beat a song at bpm is, t seconds in (0 to 1).
+const beatOf = (t, bpm) => (((t * bpm) / 60) % 1 + 1) % 1;
+// A concert going: the band playing to the beat, the lights and the crowd
+// as lively as `energy` (0 to 1), from `from` seconds into its song.
+const concert = (bpm, energy = 1, from = 0) => (t) => ({ playing: true, phase: beatOf(t + from, bpm), bpm, energy: typeof energy === 'function' ? energy(t) : energy });
+// How much each stage's bright things glow in the films (a shot's bloom):
+// Oompah Square is all pale paint in strong sun, so close up its glow would
+// whiten the whole picture.
+const MELODY_BLOOM = [1, 1, 0.15, 1, 1];
+const BANDLEADER_SAYS = {
+  bongo: 'Boom-ba-boom! All mine!',
+  hoot: 'Hoo! Silence, please!',
+  oompah: 'Attention! No marching!',
+  static: 'Bzzt! Just static!',
+};
+
+// Close up, the studio's light shines off the dark lacquer of Humdrum Hall's
+// back wall (toon.js finish) in a white blur: in the films it is matte.
+function matteHall() {
+  renderer.gig?.group.traverse((o) => {
+    if (!o.isMesh || o.userData.matte || o.material.color?.getHexString() !== '3b2a3f') return;
+    o.material = o.material.clone();
+    o.material.clearcoat = 0;
+    o.material.roughness = 0.85;
+    o.userData.matte = true;
+  });
+}
+
+// A Golden Note: a quaver of gold, glowing.
+function goldenNote(size = 1, glow = 2.6) {
+  const g = new THREE.Group();
+  const gold = toon('#ffd23f', { emissive: 0.8 });
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 20, 14), gold);
+  head.scale.set(1.3, 0.95, 0.75);
+  head.rotation.z = 0.5;
+  head.position.set(-0.3, -0.62, 0);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.45, 10), gold);
+  stem.position.set(0.12, 0.08, 0);
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0);
+  shape.quadraticCurveTo(0.52, -0.25, 0.5, -0.85);
+  shape.quadraticCurveTo(0.4, -0.45, 0, -0.38);
+  shape.closePath();
+  const flag = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2 }), gold);
+  flag.position.set(0.1, 0.8, -0.05);
+  g.add(head, stem, flag);
+  if (glow) g.add(halo(glow));
+  g.scale.setScalar(size);
+  return g;
+}
+
+// A Concert Ticket: a golden card with a pink stripe (the episode's ticket's
+// own colours), shining. (Plain standard materials: it is given out in the
+// Lost Kingdom, drawn by its WebGPU renderer.)
+function concertTicket(size = 1) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.62, 0.04), new THREE.MeshStandardMaterial({ color: '#ffd23f', emissive: MELODY.ticket.glow, emissiveIntensity: 0.55, metalness: 0.4, roughness: 0.35 })));
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.64, 0.05), new THREE.MeshStandardMaterial({ color: MELODY.ticket.color, emissive: MELODY.ticket.color, emissiveIntensity: 0.45, roughness: 0.4 }));
+  stripe.position.x = 0.36;
+  g.add(stripe);
+  g.scale.setScalar(size);
+  return g;
+}
+
+// Gloomwing's old hoard: a heap of gold coins.
+function hoard() {
+  const g = new THREE.Group();
+  const gold = new THREE.MeshStandardMaterial({ color: '#ffcf4a', metalness: 0.75, roughness: 0.3, emissive: '#6b4700', emissiveIntensity: 0.5 });
+  const coin = new THREE.CylinderGeometry(0.16, 0.16, 0.045, 16);
+  for (let i = 0; i < 60; i++) {
+    const a = i * 2.4;
+    const r = 0.05 + Math.sqrt(i / 60) * 0.95;
+    const c = new THREE.Mesh(coin, gold);
+    c.position.set(Math.cos(a) * r, 0.03 + (0.95 - r) * 0.5 + (i % 3) * 0.02, Math.sin(a) * r);
+    c.rotation.set((i % 5) * 0.32 - 0.6, 0, (i % 7) * 0.22 - 0.6);
+    g.add(c);
+  }
+  return g;
+}
+
+// The notes of a song coming down the four lanes, as the game shows them
+// (gig/lanes.js), every one played just as it gets to the line: from `at`
+// for secs, the song `from` ms in as it starts (its music: score.js, from the
+// same place), charted at tier (its chapter's place in the episode). spec:
+// the song's name and icon.
+let road = null;
+const ROAD = 0.84;
+function noteRoad(at, secs, key, tier, from, spec) {
+  const song = arrange(key);
+  const ch = chart(key, tier);
+  const notes = ch.notes.filter((n) => !n.ghost);
+  return {
+    at,
+    until: at + secs,
+    draw(c, k, local) {
+      // (The game's own lanes, made the first time: lanes.js puts its canvas,
+      // pads and buttons on the page, which the film never shows.)
+      road ??= new Lanes({});
+      const ms = from + local * 1000;
+      const now = performance.now();
+      // (What came of each note, told in the film's own time: lanes.js goes by
+      // performance.now, so each is as long ago from now as it is in the film.)
+      const played = notes.filter((n) => n.t <= ms);
+      const ago = (n) => now - (ms - n.t);
+      const last = played.at(-1);
+      road.pops = last && ms - last.t < 520 ? [{ grade: 0, lane: last.lane, at: ago(last) }] : [];
+      road.flash = [0, 1, 2, 3].map((l) => {
+        const n = played.findLast((x) => x.lane === l);
+        return n ? ago(n) : -1e6;
+      });
+      road.sparks = played
+        .filter((n) => ms - n.t < 450)
+        .flatMap((n) => Array.from({ length: 10 }, (_, q) => ({ lane: n.lane, at: ago(n), a: ((n.t * 7 + q * 37) % 628) / 100, v: 60 + ((n.t * 3 + q * 53) % 140), c: q % 2 ? '#fff5b0' : '#ffe45e' })));
+      road.draw({
+        t: ms,
+        chart: ch,
+        noteState: (i) => (ch.notes[i].t <= ms ? 1 : 0),
+        look: 1750,
+        lanes: [0, 1, 2, 3].map((l) => played.some((n) => n.lane === l && ms - n.t < 140)),
+        beats: song.beats,
+        beatPhase: 0,
+        count: null,
+        banner: null,
+        trick: null,
+        meter: Math.min(1, 0.05 + played.length * 0.034),
+        goal: 0.6,
+        progress: ms / song.ms,
+        title: `${spec.icon} ${spec.name}`,
+        combo: played.length,
+        hearts: null,
+        boss: '',
+        touch: false,
+        friends: [],
+      });
+      // (A little smaller than in the game, and higher, clear of what is said.)
+      c.save();
+      c.globalAlpha = k;
+      c.drawImage(road.canvas, (W * (1 - ROAD)) / 2, 6, W * ROAD, H * ROAD);
+      c.restore();
+    },
+  };
+}
+
+// ------------------------------------------------------------ the intro, episode 9
+
+// Its intro: little Gloomwing, in the sun of the Lost Kingdom, digging a
+// golden Concert Ticket each out of his old hoard; Melody Isle without a
+// sound; Lord Humdrum at the great organ of Humdrum Hall, who rolled its
+// music up into five Golden Notes; his four bandleaders each on its stage with
+// one; the last with him; and you and your friends on the stage of Bongo
+// Beach, the notes sliding down to you as the steel band plays.
+function intro9() {
+  const lagoon = isle(KINGDOM_FROM + 1, { freed: true });
+  const beach = isle(MELODY_FROM);
+  const hall = isle(MELODY_FROM + 4);
+  const R = RISER;
+  const r = reel();
+
+  // 1. The Lost Kingdom in the sun: Gloomwing's hoard, and a ticket each.
+  // (Gloomwing with his hoard beside him, the three of you in a row
+  // before him, and the camera off to the side, so all are seen.)
+  const sp = lagoon.world.spawn;
+  const gw = { x: sp.x + 0.8, z: sp.z - 1.6 };
+  const pile = { x: gw.x + 1.3, z: gw.z - 0.5 };
+  const kids = [0, 1, 2].map((i) => ({ x: gw.x - 2.3 - Math.abs(i - 1) * 0.35, z: gw.z + (i - 1) * 1.15 + 0.3 }));
+  const gy = groundY(lagoon.world, gw.x, gw.z);
+  const py = groundY(lagoon.world, pile.x, pile.z);
+  const eye = [gw.x - 3.6, gy + 2.3, gw.z + 6.2];
+  const tickets = r.add({
+    name: 'tickets',
+    dur: 10,
+    world: lagoon,
+    time: 0.33,
+    cut: 'fade',
+    speak: 0.6,
+    lines: [
+      ['teller', 'As the Lost Kingdom woke, Gloomwing dug something out of his old hoard.'],
+      ['gloomwing', 'Achoo! Here — one for each of you!', { gap: 0.5 }],
+      ['teller', 'A golden Concert Ticket each — to Melody Isle, where all the world’s music comes from!', { gap: 0.5 }],
+    ],
+    marks: (s) => ({ achoo: s.said[1].at + 0.05, give: s.said[1].at + 0.7 }),
+    setup(shot) {
+      const { achoo, give } = shot.marks(shot);
+      voiced(
+        monster('gloomwing', (t) => ({ x: gw.x, y: gy, z: gw.z, yaw: -0.8, state: t > achoo && t < achoo + 0.7 ? 'giggle' : 'idle', scale: 0.38 })),
+        'gloomwing',
+        0.8,
+      );
+      prop(hoard(), () => ({ x: pile.x, y: py, z: pile.z }));
+      for (const [i, kd] of kids.entries()) {
+        const y = groundY(lagoon.world, kd.x, kd.z);
+        const from = give + i * 0.3;
+        const got = from + 1.5;
+        hero(i, (t) => ({ x: kd.x, y, z: kd.z, yaw: Math.atan2(gw.x - kd.x, gw.z - kd.z), emote: t < got ? (t > achoo ? 'surprise' : undefined) : 'cheer', anim: ANIM.idle }));
+        // (Each ticket ends up held out in front of whoever it is for.)
+        const [fx, fz] = flat2(gw.x - kd.x, gw.z - kd.z);
+        const to = { x: kd.x + fx * 0.45, z: kd.z + fz * 0.45 };
+        prop(concertTicket(0.42), (t) => {
+          const u = ease((t - from) / 1.5);
+          return {
+            x: lerp(pile.x, to.x, u),
+            y: lerp(py + 0.6, y + 1.1, u) + Math.sin(u * Math.PI) * 1.2 + (u >= 1 ? Math.sin(t * 3 + i) * 0.05 : 0),
+            z: lerp(pile.z, to.z, u),
+            ry: u < 1 ? t * 5 : towards(eye, to.x, to.z),
+            visible: t > from,
+          };
+        });
+      }
+    },
+    fx(t) {
+      const { achoo, give } = tickets.marks(tickets);
+      once(tickets, 'achoo', t, achoo, () => renderer.effects.spores(gw.x, gy + 0.9, gw.z + 0.5, 1.6, 'mist'));
+      for (let i = 0; i < 3; i++) once(tickets, `give${i}`, t, give + i * 0.3, () => renderer.effects.sparkles(pile.x, py + 0.6, pile.z, 18));
+    },
+    camera: keys([
+      { t: 0, pos: eye, look: [gw.x - 0.9, gy + 0.8, gw.z + 0.2], fov: 46 },
+      { t: 10, pos: [gw.x - 2.6, gy + 1.8, gw.z + 5], look: [gw.x - 1, gy + 1, gw.z + 0.3], fov: 44 },
+    ]),
+  });
+
+  // 2. Melody Isle: the stage of Bongo Beach under the palms, and not a sound.
+  r.add({
+    name: 'quiet',
+    dur: 9,
+    world: beach,
+    cut: 'white',
+    speak: 0.9,
+    lines: [
+      ['teller', 'But when they landed on Melody Isle…'],
+      ['teller', 'there was not a sound. Not a bird singing, not a wave splashing.', { gap: 0.6 }],
+    ],
+    marks: (s) => ({ hush: s.said[1].at - 0.35 }),
+    setup() {
+      bandleader('bongo', () => ({ x: R.x, y: R.y, z: R.z }));
+    },
+    camera: keys([
+      { t: 0, pos: [16 - 30, 24, 16 + 42], look: [16, 3, 6], fov: 50 },
+      { t: 9, pos: [16 - 7, 6.5, 16 + 22], look: [16, 4, 10], fov: 46 },
+    ]),
+  });
+
+  // 3. Lord Humdrum at his great organ, and the music rolled up into five
+  // Golden Notes, which fly away.
+  const organ = { x: R.x, y: R.y + 3.2, z: R.z + 2.2 };
+  const rolled = r.add({
+    name: 'humdrum',
+    dur: 8,
+    world: hall,
+    cut: 'fade',
+    speak: 0.5,
+    lines: [
+      ['humdrum', 'Music? A dreadful racket! Hush, all of you!'],
+      ['teller', 'So Lord Humdrum had rolled every note on the island up into five Golden Notes.', { gap: 1 }],
+    ],
+    keepCamera: true,
+    marks: (s) => ({ roll: s.said[0].end + 0.2 }),
+    setup(shot) {
+      matteHall();
+      const { roll } = shot.marks(shot);
+      voiced(
+        bandleader('humdrum', () => ({ x: R.x, y: R.y, z: R.z })),
+        'humdrum',
+        0.6,
+      );
+      // Every little note on the island, swept in round and round him…
+      for (let i = 0; i < 16; i++) {
+        const a0 = (i / 16) * Math.PI * 2;
+        const far = 9 + (i % 4) * 2;
+        prop(goldenNote(0.32, 0), (t) => {
+          const u = ease((t - roll - (i % 4) * 0.08) / 1.3);
+          const a = a0 + u * 2.4;
+          const d = far * (1 - u);
+          return { x: organ.x + Math.cos(a) * d, y: organ.y + 1.5 + Math.sin(a * 2) * (1 - u) * 1.5, z: organ.z + Math.sin(a) * d, ry: t * 3, visible: t > roll && u < 1 };
+        });
+      }
+      // …and five Golden Notes, flying off over the island.
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + 0.3;
+        prop(goldenNote(0.85, 1.6), (t) => {
+          const k = t - roll - 1.3;
+          const u = Math.max(0, k - 0.5);
+          return { x: organ.x + Math.cos(a) * u * 8, y: organ.y + 1.5 + Math.min(1, k * 2) * 0.6 + u * 3 + Math.sin(t * 3 + i) * 0.15, z: organ.z + Math.sin(a) * u * 8, ry: t * 2, scale: Math.min(1, Math.max(0.001, k * 2)) * 0.85, visible: k > 0 && u < 3.2 };
+        });
+      }
+    },
+    fx(t) {
+      const { roll } = rolled.marks(rolled);
+      once(rolled, 'roll', t, roll + 1.3, () => renderer.effects.sparkles(organ.x, organ.y + 1.5, organ.z, 50));
+    },
+    // (In the hall the camera keeps low and in front of its chandeliers, 6
+    // in front of the riser and 12 up: so near, they would glow it all white.)
+    camera: later((shot) =>
+      keys([
+        { t: 0, pos: [R.x + 2, R.y + 3.2, R.z + 5.6], look: [R.x, R.y + 3.6, R.z], fov: 52 },
+        { t: shot.marks(shot).roll, pos: [R.x + 2.6, R.y + 3, R.z + 5.8], look: [R.x, R.y + 3.9, R.z], fov: 56 },
+        { t: shot.dur, pos: [R.x + 3, R.y + 1.2, R.z + 14], look: [R.x, R.y + 5.5, R.z], fov: 60 },
+      ]),
+    ),
+  });
+
+  // 4. His four bandleaders, each on its stage with a Golden Note.
+  for (const [i, ch] of MELODY_CHAPTERS.slice(0, 4).entries()) {
+    // (Big Bongo seen from his right, so the sun is not behind his note.)
+    const a0 = [0.35, 0.05, -0.45, 0.05][i];
+    const shot = r.add({
+      name: `band${i}`,
+      dur: 2.6,
+      fixed: true,
+      world: isle(MELODY_FROM + i),
+      bloom: MELODY_BLOOM[i],
+      cut: i === 0 ? 'flash' : 'cut',
+      speak: 0.3,
+      lines: [[ch.boss, BANDLEADER_SAYS[ch.boss], { max: 2.05 }]],
+      setup(s) {
+        const lead = voiced(
+          bandleader(ch.boss, (t) => ({ x: R.x, y: R.y, z: R.z, yaw: Math.sin(t * 1.4) * 0.12, calling: t > 2.1 })),
+          ch.boss,
+          0.7,
+        );
+        s.tall = lead.model.top * lead.base;
+        // (No glow round it in Oompah Square, where it would only whiten the
+        // pale houses behind.)
+        prop(goldenNote(0.8, MELODY_BLOOM[i] < 1 ? 0 : 1.6), (t) => ({ x: R.x, y: R.y + s.tall + 0.9 + Math.sin(t * 3) * 0.12, z: R.z, ry: Math.sin(t * 1.5) * 0.6 }));
+      },
+      // (Low enough to stay under the bandstand's roof in Oompah Square.)
+      camera: later((s) => (t) => orbit([R.x, R.y + s.tall * 0.6, R.z], 5.5 + s.tall * 0.95, 0.4 + s.tall * 0.12, a0, a0 + 0.3, 2.6, 50)(t)),
+    });
+    const lead = ch.songs.at(-1);
+    r.over(nameCard(shot.start + 0.15, 2.3, `${lead.icon} ${lead.name}`, `${ch.icon} ${ch.name}`, { top: true }));
+  }
+
+  // 5. The last Golden Note, on the music stand of his great organ.
+  const stand = { x: R.x, y: R.y + 3.1, z: R.z + 2.1 };
+  r.add({
+    name: 'last',
+    dur: 5,
+    world: hall,
+    cut: 'flash',
+    lines: [
+      ['teller', 'The last he kept for himself, on the music stand of his great organ.'],
+      ['humdrum', 'Not one note. Not ever!', { gap: 0.4 }],
+    ],
+    setup() {
+      matteHall();
+      voiced(
+        bandleader('humdrum', (t) => ({ x: R.x, y: R.y, z: R.z, yaw: Math.sin(t * 0.6) * 0.08 })),
+        'humdrum',
+        0.6,
+      );
+      prop(goldenNote(1.1, 1.8), (t) => ({ x: stand.x, y: stand.y + Math.sin(t * 2) * 0.1, z: stand.z, ry: Math.sin(t * 1.2) * 0.5 }));
+    },
+    camera: keys([
+      { t: 0, pos: [R.x - 3.6, R.y + 4.4, R.z + 7.4], look: [R.x, R.y + 4.6, R.z + 1.4], fov: 52 },
+      { t: 5, pos: [R.x - 2.2, R.y + 4.2, R.z + 6.2], look: [R.x, R.y + 4.4, R.z + 1.6], fov: 48 },
+    ]),
+  });
+
+  // 6. You and your friends on the stage of Bongo Beach, the band waiting.
+  const front = [0, 1, 2].map((i) => ({ x: 14.4 + i * 1.6, z: 18.8 - Math.abs(i - 1) * 0.4 }));
+  r.add({
+    name: 'stage',
+    dur: 8,
+    world: beach,
+    cut: 'white',
+    speak: 0.5,
+    lines: [
+      ['teller', 'The only way to get the music back is to play it back!'],
+      ['boy', 'Look — a band, ready to play!', { gap: 0.4 }],
+      ['girl', 'Come on, let’s play the music back!', { gap: 0.3 }],
+    ],
+    setup(shot) {
+      const [, look, go] = shot.said;
+      const lead = bandleader('bongo', (t) => ({ x: R.x, y: R.y, z: R.z, yaw: Math.sin(t * 0.8) * 0.1 }));
+      const tall = lead.model.top * lead.base;
+      prop(goldenNote(0.8, 1.6), (t) => ({ x: R.x, y: R.y + tall + 0.9 + Math.sin(t * 3) * 0.12, z: R.z, ry: Math.sin(t * 1.5) * 0.6 }));
+      for (const [i, f] of front.entries()) {
+        hero(i, (t) => ({ x: f.x, y: 1, z: f.z, yaw: t < go.at ? Math.PI : turnTo(Math.PI, 0, ease((t - go.at) / 0.8)), emote: t < look.at ? undefined : t < look.end + 0.3 ? 'surprise' : 'cheer', anim: ANIM.idle }));
+      }
+    },
+    camera: keys([
+      { t: 0, pos: [16 + 2.5, 2.2, 26], look: [16, 2.6, 14], fov: 50 },
+      { t: 8, pos: [16 + 1.2, 2.6, 23.5], look: [16, 2.4, 16], fov: 46 },
+    ]),
+  });
+
+  // 7. And play! The notes sliding down the lanes, every one played, the
+  // steel band playing along, and the title.
+  const FROM = 2500;
+  const play = r.add({
+    name: 'play',
+    dur: 15,
+    world: beach,
+    cut: 'cut',
+    out: 'fade',
+    speak: 0.4,
+    keepCamera: true,
+    lines: [
+      ['teller', 'Notes slide down four lanes. Play each one just as it gets to the line!'],
+      ['girl', 'We’re doing it!', { gap: 0.9 }],
+      ['teller', 'Melody Isle!', { at: 10.6, quiet: true }],
+    ],
+    hold: 3.4,
+    marks: (s) => ({ title: s.said[2].at - 0.2 }),
+    gig: concert(96, (t) => Math.min(1, t / 6), FROM / 1000),
+    setup(shot) {
+      const { title } = shot.marks(shot);
+      const lead = bandleader('bongo', (t) => ({ x: R.x, y: R.y, z: R.z, yaw: Math.sin(t * 1.2) * 0.15, phase: beatOf(t + FROM / 1000, 96) }));
+      const tall = lead.model.top * lead.base;
+      prop(goldenNote(0.8, 1.6), (t) => ({ x: R.x, y: R.y + tall + 0.9 + Math.sin(t * 3) * 0.12, z: R.z, ry: Math.sin(t * 1.5) * 0.6 }));
+      for (const i of [0, 1, 2]) {
+        const at = gigSpot(i);
+        hero(i, (t) => ({ x: at.x, y: at.y + Math.abs(Math.sin(beatOf(t + FROM / 1000, 96) * Math.PI)) * 0.1, z: at.z, yaw: at.yaw, emote: t > title ? 'cheer' : undefined, anim: ANIM.idle }));
+      }
+    },
+    fx(t) {
+      once(play, 'cheer', t, play.marks(play).title, () => renderer.gig?.cheer(true));
+    },
+    // (Where the game's own camera is, among the crowd, swaying with the music.)
+    camera: (t) => {
+      const sway = Math.sin(t * 0.5) * 0.35;
+      return { pos: [16 + sway, 4.6, 31.5], look: [16 + sway * 0.3, 3.6, 14], fov: 50 };
+    },
+  });
+  const title = play.start + play.marks(play).title;
+  r.over(noteRoad(play.start + 0.2, title - play.start - 0.6, 'twinkle', 1, FROM, MELODY_CHAPTERS[0].songs[0]));
+  r.over(titleCard(title, play.start + play.dur - title - 0.2, 'Melody Isle', 'Episode 9 · Win back all five Golden Notes — together!', { size: 84 }));
+  return r.done({ poster: title + 1.6 });
+}
+
+// ------------------------------------------------------------ the ending, episode 9
+
+// The songs the whole island sings at the end, a stage at a time (shared/gig/
+// songs.js), and how quick each is.
+const SINGING = [
+  { song: 'bridge', bpm: 104 },
+  { song: 'jacques', bpm: 108 },
+  { song: 'saints', bpm: 112 },
+  { song: 'boogie', bpm: 120 },
+];
+
+// Its ending: Lord Humdrum, won over, playing again — the best tune anybody
+// ever heard; the fifth Golden Note popping open and every note flying home;
+// the whole island singing, a stage at a time; everyone on the dance floor of
+// Disco Moon, the bandleaders friends now; the credits round Bongo Beach; and
+// Lord Humdrum playing every day, never on his own.
+function ending9() {
+  const hall = isle(MELODY_FROM + 4);
+  const beach = isle(MELODY_FROM);
+  const moon = isle(MELODY_FROM + 3);
+  const R = RISER;
+  const stand = { x: R.x, y: R.y + 3.1, z: R.z + 2.1 };
+  const front = [0, 1, 2].map((i) => ({ x: 14.4 + i * 1.6, z: 18.8 - Math.abs(i - 1) * 0.4 }));
+  const r = reel();
+
+  // 1. Lord Humdrum stops; the hall quiet; then he plays again.
+  const encore = r.add({
+    name: 'encore',
+    dur: 11,
+    world: hall,
+    cut: 'fade',
+    speak: 0.6,
+    lines: [
+      ['teller', 'Lord Humdrum stopped playing, and the hall was quiet for a moment…'],
+      ['humdrum', 'Oh… oh my. May I… play too?', { gap: 1 }],
+      ['teller', 'Then he played again — and it was not humdrum at all. It was the best tune anybody ever heard!', { gap: 0.7 }],
+    ],
+    keepCamera: true,
+    marks: (s) => ({ play: s.said[2].at - 0.3 }),
+    gig(t) {
+      const play = encore.marks(encore).play;
+      return t < play ? { playing: false, energy: 0 } : concert(112, Math.min(1, (t - play) / 3))(t - play);
+    },
+    setup(shot) {
+      matteHall();
+      const { play } = shot.marks(shot);
+      voiced(
+        bandleader('humdrum', (t) => ({ x: R.x, y: R.y, z: R.z, yaw: t < play ? 0 : Math.sin((t - play) * 1.2) * 0.1, calling: t > play, phase: beatOf(t - play, 112) })),
+        'humdrum',
+        0.6,
+      );
+      prop(goldenNote(1.1, 1.8), (t) => ({ x: stand.x, y: stand.y + Math.sin(t * 2) * 0.1, z: stand.z, ry: Math.sin(t * 1.2) * 0.5 }));
+      for (const [i, f] of front.entries()) hero(i, (t) => ({ x: f.x, y: 1, z: f.z, yaw: Math.PI, emote: t > play + 1 ? 'dance' : undefined, anim: ANIM.idle }));
+    },
+    fx(t) {
+      const { play } = encore.marks(encore);
+      if (t > play && Math.random() < 0.12) renderer.effects.notes(R.x + (Math.random() - 0.5) * 6, R.y + 5, R.z + 2);
+    },
+    camera: later((shot) => {
+      const { play } = shot.marks(shot);
+      return keys([
+        { t: 0, pos: [R.x + 2.6, R.y + 4.4, R.z + 7.2], look: [R.x, R.y + 4.6, R.z + 1], fov: 52 },
+        { t: play, pos: [R.x + 2.2, R.y + 4.2, R.z + 6.6], look: [R.x, R.y + 4.6, R.z + 1], fov: 52 },
+        { t: shot.dur, pos: [R.x + 3, R.y + 2.5, R.z + 21], look: [R.x, R.y + 3.2, R.z], fov: 56 },
+      ]);
+    }),
+  });
+
+  // 2. The fifth Golden Note pops open, and every note of Melody Isle flies home.
+  const home = r.add({
+    name: 'home',
+    dur: 7,
+    world: hall,
+    cut: 'flash',
+    speak: 0.8,
+    lines: [['teller', 'The fifth Golden Note popped open, and every note of Melody Isle flew home.']],
+    marks: { pop: 0.5 },
+    gig: concert(112, 1, 0.5),
+    setup() {
+      matteHall();
+      bandleader('humdrum', (t) => ({ x: R.x, y: R.y, z: R.z, yaw: Math.sin(t * 1.2) * 0.1, calling: true, phase: beatOf(t + 0.5, 112) }));
+      prop(goldenNote(1.1, 1.8), (t) => ({ x: stand.x, y: stand.y, z: stand.z, scale: 1.1 * (1 + Math.max(0, t) * 0.6), visible: t < 0.5 }));
+      for (let i = 0; i < 40; i++) {
+        const a = i * 2.4;
+        const up = 0.5 + (i % 5) * 0.18;
+        prop(goldenNote(0.3 + (i % 3) * 0.08, 0), (t) => {
+          const u = t - 0.5 - (i % 8) * 0.05;
+          return { x: stand.x + Math.cos(a) * u * (3 + (i % 4)), y: stand.y + 0.5 + u * u * 1.6 * up + u * 3 * up, z: stand.z + Math.sin(a) * u * (3 + (i % 4)), ry: t * 4 + i, visible: u > 0 && u < 4.5 };
+        });
+      }
+      for (const [i, f] of front.entries()) hero(i, () => ({ x: f.x, y: 1, z: f.z, yaw: Math.PI, emote: 'cheer', anim: ANIM.idle }));
+    },
+    fx(t) {
+      once(home, 'pop', t, 0.5, () => {
+        renderer.effects.bang(stand.x, stand.y, stand.z);
+        renderer.effects.sparkles(stand.x, stand.y, stand.z, 120);
+        renderer.gig?.cheer(true);
+      });
+    },
+    camera: keys([
+      { t: 0, pos: [R.x + 1.5, R.y + 1.6, R.z + 5.5], look: [R.x, R.y + 4.5, R.z + 1.5], fov: 60 },
+      { t: 7, pos: [R.x + 1, R.y + 0.6, R.z + 6.2], look: [R.x, R.y + 12, R.z - 1], fov: 66 },
+    ]),
+  });
+
+  // 3. The whole island singing, a stage at a time.
+  const CAMS = [
+    [[16 - 10, 3, 30], [16 - 4, 8, 24], [16, 4, 12]],
+    [[16 + 14, 3, 25], [16 + 8, 5, 27], [16, 6, 12]],
+    [[16, 6, 31], [16 - 6, 8.5, 26], [16, 5, 13]],
+    [[16 + 12, 6, 28], [16 - 12, 7, 28], [16, 7, 12]],
+  ];
+  const sing = MELODY_CHAPTERS.slice(0, 4).map((ch, i) => {
+    const { bpm } = SINGING[i];
+    const [p0, p1, look] = CAMS[i];
+    const shot = r.add({
+      name: `sing${i}`,
+      dur: 2.8,
+      fixed: true,
+      world: isle(MELODY_FROM + i),
+      bloom: MELODY_BLOOM[i],
+      cut: i === 0 ? 'fade' : 'cut',
+      gig: concert(bpm, 1),
+      setup(s) {
+        const lead = bandleader(ch.boss, (t) => ({ x: R.x, y: R.y + Math.abs(Math.sin(beatOf(t, bpm) * Math.PI)) * 0.25, z: R.z, yaw: Math.sin(t * 2) * 0.2, calling: true, phase: beatOf(t, bpm) }));
+        s.tall = lead.model.top * lead.base;
+        // (Its Golden Note home again, into the bandleader's hands.)
+        prop(goldenNote(0.9), (t) => ({ x: R.x, y: R.y + s.tall + 6 - ease(t / 0.8) * 5, z: R.z + 1, ry: t * 3, visible: t < 0.8 }));
+      },
+      fx(t) {
+        once(shot, 'home', t, 0.8, () => {
+          renderer.effects.sparkles(R.x, R.y + shot.tall + 1, R.z + 1, 60);
+          renderer.gig?.cheer(true);
+        });
+        if (Math.random() < 0.25) renderer.effects.notes(R.x + (Math.random() - 0.5) * 16, 3 + Math.random() * 2, 12 + Math.random() * 4);
+      },
+      camera: keys([
+        { t: 0, pos: p0, look, fov: 52 },
+        { t: 2.8, pos: p1, look, fov: 50 },
+      ]),
+    });
+    return shot;
+  });
+  r.say('teller', 'And the whole island sang: the waves, the trees, the bandstands and the moon — and everybody on it, all together!', sing[0].start + 0.4);
+
+  // 4. Everyone on the dance floor of Disco Moon, the bandleaders friends now.
+  // (The isle's own tune, as quick as the films play it: score.js BPM.)
+  const PARTY = 96;
+  const AROUND = { bongo: [10.6, 17.2, 0.45], hoot: [7.9, 15.4, 0.6], oompah: [21.4, 17.2, -0.45], static: [24.1, 15.4, -0.6] };
+  const party = r.add({
+    name: 'party',
+    dur: 10,
+    world: moon,
+    cut: 'flash',
+    speak: 0.6,
+    lines: [
+      ['bongo', 'Ha ha ha! Nobody ever drummed me back before!', { pan: -0.3 }],
+      ['static', 'Bzzt! Best… party… ever!', { gap: 0.3, pan: 0.3 }],
+      ['humdrum', 'From the top, everybody — all together!', { gap: 0.3 }],
+      ['teller', 'Thank you, heroes of Melody Isle!', { gap: 0.6 }],
+    ],
+    gig: concert(PARTY, 1),
+    setup() {
+      voiced(bandleader('humdrum', (t) => ({ x: R.x, y: R.y, z: R.z, yaw: Math.sin(t * 1.2) * 0.12, calling: true, phase: beatOf(t, PARTY) })), 'humdrum', 0.6);
+      for (const [key, [x, z, yaw]] of Object.entries(AROUND)) {
+        voiced(bandleader(key, (t) => ({ x, y: 1 + Math.abs(Math.sin(beatOf(t, PARTY) * Math.PI)) * 0.2, z, yaw: yaw + Math.sin(t * 2 + x) * 0.15, scale: 0.58, calling: true, phase: beatOf(t, PARTY) })), key, 0.7);
+      }
+      for (const [i, f] of front.entries()) hero(i, () => ({ x: f.x, y: 1, z: f.z, yaw: 0, emote: i === 1 ? 'cheer' : 'dance', anim: ANIM.idle }));
+    },
+    fx(t) {
+      if (t < 0.1) renderer.effects.confetti(16, 6, 17, 160, 1.6);
+      if (Math.random() < 0.08) renderer.effects.firework(16 - 22 + Math.random() * 44, 16 + Math.random() * 10, -6 + Math.random() * 14);
+      once(party, `cheer${Math.floor(t / 2.4)}`, t, Math.floor(t / 2.4) * 2.4, () => renderer.gig?.cheer(true));
+    },
+    camera: keys([
+      { t: 0, pos: [16, 4, 30], look: [16, 4.2, 13], fov: 52 },
+      { t: 10, pos: [16 + 3.5, 6.5, 26.5], look: [16, 5, 11], fov: 54 },
+    ]),
+  });
+
+  // 5. The credits, round the stage of Bongo Beach.
+  const credits = r.add({
+    name: 'credits',
+    dur: 14,
+    world: beach,
+    cut: 'fade',
+    gig: concert(80, 0.5),
+    setup() {
+      bandleader('bongo', (t) => ({ x: R.x, y: R.y, z: R.z, yaw: Math.sin(t * 0.8) * 0.15, calling: true, phase: beatOf(t, 80) }));
+    },
+    fx() {
+      if (Math.random() < 0.12) renderer.effects.notes(16 + (Math.random() - 0.5) * 16, 3 + Math.random() * 2, 12 + Math.random() * 4);
+    },
+    camera: orbit([16, 3, 12], 27, 9, -0.75, 0.55, 14, 50),
+  });
+  const leads = MELODY_CHAPTERS.map((ch) => {
+    const lead = ch.songs.at(-1);
+    return `${lead.icon} ${lead.name}`;
+  });
+  r.over(roll(credits.start + 0.3, 13.5, ['#Melody Isle', 'Episode 9', '', '#Starring', 'You and your friends', '', '#and', ...leads, '', '#The five Golden Notes', ...MELODY_CHAPTERS.map((ch) => `${ch.icon} ${ch.name}`), '', '#Music', 'The bands of Melody Isle', '', '#Voices', 'Kokoro', '', '#Made in Kids World', 'Thank you for playing!']));
+
+  // 6. Lord Humdrum, playing every day now — and never on his own.
+  const finale = r.add({
+    name: 'finale',
+    dur: 8,
+    world: hall,
+    cut: 'fade',
+    out: 'fade',
+    speak: 0.5,
+    lines: [['teller', 'And Lord Humdrum? He plays every single day now — and never on his own.']],
+    hold: 2.8,
+    marks: (s) => ({ title: s.said[0].end + 0.3 }),
+    gig: concert(112, 0.7),
+    setup() {
+      matteHall();
+      bandleader('humdrum', (t) => ({ x: R.x, y: R.y, z: R.z, yaw: Math.sin(t * 1.2) * 0.1, calling: true, phase: beatOf(t, 112) }));
+      bandleader('hoot', (t) => ({ x: 12.3, y: 1, z: 13.2, yaw: 0.5, scale: 0.6, calling: true, phase: beatOf(t, 112) }));
+      bandleader('bongo', (t) => ({ x: 19.7, y: 1, z: 13.2, yaw: -0.5, scale: 0.6, calling: true, phase: beatOf(t, 112) }));
+      for (const [i, f] of front.entries()) hero(i, () => ({ x: f.x, y: 1, z: f.z, yaw: Math.PI, emote: 'dance', anim: ANIM.idle }));
+    },
+    camera: keys([
+      // (Hoot and Bongo playing along at his feet…)
+      { t: 0, pos: [R.x + 1.2, R.y - 0.2, R.z + 13], look: [R.x, R.y + 2.2, R.z], fov: 58 },
+      // (…then up and back: he ends up below the title card.)
+      { t: 8, pos: [R.x + 1, R.y + 5, R.z + 20], look: [R.x, R.y + 4.5, R.z], fov: 56 },
+    ]),
+  });
+  const title = finale.start + finale.marks(finale).title;
+  r.over(titleCard(title, finale.start + finale.dur - title - 0.2, 'A new journey begins!', 'Come back to Adventure Isle!', { size: 70 }));
+  return r.done({ poster: party.start + 5 });
+}
+
+export const films = { intro, ending, intro2, ending2, intro3, ending3, intro4, ending4, intro5, ending5, intro6, ending6, intro7, ending7, intro8, ending8, intro9, ending9 };

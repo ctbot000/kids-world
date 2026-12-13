@@ -525,8 +525,9 @@ function instrument(key, i) {
 
 // ------------------------------------------------ the bosses
 
-// Each chapter's boss, up at the back: { group, size, animate }.
-function makeBoss(key) {
+// Each chapter's boss, up at the back: { group, size, animate }. (Also on
+// their own in Melody Isle's films: scripts/films/stage.js bandleader.)
+export function makeBoss(key) {
   const group = new THREE.Group();
   // (top: how tall it stands, before size.)
   const out = { group, size: 1.35, animate: null, critter: null, top: 4 };

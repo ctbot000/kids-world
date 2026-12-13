@@ -284,7 +284,7 @@ export const EPISODES = [
     token: { one: 'Golden Note', many: 'Golden Notes', icon: '🎵' },
     // (Its own colours: it has no soul weapon to take them from yet.)
     ticket: { icon: '🎟️', name: 'Concert Ticket', color: '#ff7ac8', glow: '#ffe45e' },
-    films: { intro: 'intro9', ending: 'ending9', endingMs: 0, made: false },
+    films: { intro: 'intro9', ending: 'ending9', endingMs: 68000 },
     again: (journey) =>
       `Journey ${journey}! Lord Humdrum got up one morning with a terrible tune stuck in his head, and he was so cross about it that he rolled up every note on Melody Isle all over again — and this time his helpers have been practising.`,
   },

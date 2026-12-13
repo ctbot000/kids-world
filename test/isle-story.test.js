@@ -150,7 +150,7 @@ test('the story has a chapter for every Star Shard and every colour of the rainb
   assert.ok(EPISODES[6].villain === 'Count Inkblot' && EPISODES[6].token.icon === '💖');
   // The ninth: concerts, no island to walk about, each chapter four songs to
   // play in time, the last its boss's (test/gig.test.js has the rest); each
-  // wins back a Golden Note. Its films are not made yet: none is played.
+  // wins back a Golden Note.
   assert.deepEqual(EPISODES.map((ep) => Boolean(ep.gig)), [false, false, false, false, false, false, false, false, true]);
   const gig = CHAPTERS.filter((c) => c.episode === 9);
   assert.deepEqual(gig.map((c) => c.key), ['bongo', 'whistle', 'oompah', 'disco', 'humdrum']);
@@ -159,11 +159,11 @@ test('the story has a chapter for every Star Shard and every colour of the rainb
     assert.deepEqual(ch.songs.map((n) => Boolean(n.boss)), [false, false, false, true], `${ch.key}: the boss's song last`);
     for (const n of ch.songs) assert.ok(n.name && n.icon && n.song && n.hint, `${ch.key}: ${n.name}`);
   }
-  assert.ok(EPISODES[8].villain === 'Lord Humdrum' && EPISODES[8].token.icon === '🎵' && EPISODES[8].films.made === false);
+  assert.ok(EPISODES[8].villain === 'Lord Humdrum' && EPISODES[8].token.icon === '🎵' && EPISODES[8].films.intro === 'intro9');
   for (const ch of CHAPTERS.filter((c) => c.episode === 3)) assert.ok(ch.theme.startsWith('wild') && ch.guards.every((k) => ['snapper', 'fox', 'boar', 'wolf'].includes(k)), ch.key);
   assert.ok(EPISODES[3].villain === 'Jinx the Magpie' && EPISODES[3].token.icon === '🔔');
   for (const ep of EPISODES) {
-    assert.ok(ep.icon && ep.villain && ep.token.one && ep.token.many && (ep.films.made === false || ep.films.endingMs > 10000), ep.key);
+    assert.ok(ep.icon && ep.villain && ep.token.one && ep.token.many && ep.films.made !== false && ep.films.endingMs > 10000, ep.key);
     assert.match(ep.again(3), /^Journey 3! /);
     assert.ok(ep.again(2).includes(ep.villain));
   }

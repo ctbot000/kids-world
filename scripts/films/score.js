@@ -6,7 +6,11 @@
 // score(name, secs) → a WAV file, as base64.
 //
 // The tune is the isle's own: a theme in D major that the films come back
-// to, and King Grumble's sly little bassoon tune in D minor.
+// to, and King Grumble's sly little bassoon tune in D minor. Melody Isle's
+// films have its bands in them too: its songs played on the game's own
+// instruments (gig/synth.js), as they are on its stages.
+import { GigSynth } from '/js/gig/synth.js';
+import { arrange } from '/js/shared/gig/band.js';
 
 const RATE = 48000;
 const NOTES = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
@@ -16,6 +20,8 @@ function hz(note) {
   const semis = NOTES[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + (Number(m[3]) - 4) * 12;
   return 440 * 2 ** (semis / 12);
 }
+// A note's number (MIDI), as Melody Isle's bands play them: 'A4' is 69.
+const midi = (note) => Math.round(69 + 12 * Math.log2(hz(note) / 440));
 // Chords as notes, low to high.
 const CHORDS = {
   D: ['D3', 'A3', 'D4', 'F#4'],
@@ -290,6 +296,74 @@ class Band {
     for (let k = 0; k < 6; k++) this.hiss(t + k * 0.05, dur, { type: 'bandpass', f: 900 + k * 180, q: 4, gain, attack: 0.3, release: 1, verb: 0.4 });
   }
 
+  // The music running down and stopping, as a record does: a chord sliding
+  // down to nothing.
+  windDown(t, dur = 1.1, gain = 0.06) {
+    const ac = this.ac;
+    for (const n of ['D4', 'F#4', 'A4']) {
+      const o = ac.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(hz(n), t);
+      o.frequency.exponentialRampToValueAtTime(hz(n) / 8, t + dur);
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(2400, t);
+      lp.frequency.exponentialRampToValueAtTime(200, t + dur);
+      const g = ac.createGain();
+      g.gain.setValueAtTime(gain / 3, t);
+      g.gain.linearRampToValueAtTime(0, t + dur);
+      o.connect(lp).connect(g);
+      this.send(g, 0.2);
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    }
+  }
+
+  // A band of Melody Isle (gig/synth.js: the game's own instruments, in a
+  // style's room), playing into the mix like the rest, as loud as gain;
+  // fading out over the last `fade` seconds before `end`, when it says.
+  gigBand(style, gain = GIG_LOUD, { end = null, fade = 0 } = {}) {
+    const bus = this.ac.createGain();
+    bus.gain.value = gain;
+    if (end !== null && fade > 0) {
+      bus.gain.setValueAtTime(gain, Math.max(0, end - fade));
+      bus.gain.linearRampToValueAtTime(0.0001, end);
+    }
+    bus.connect(this.out);
+    return new GigSynth({ ctx: this.ac, master: bus, sfxLevel: 1, musicLevel: 1 }, style);
+  }
+
+  // A song of Melody Isle (shared/gig/songs.js) as its band plays it in the
+  // game (band.js), from `from` to `to` ms into it, put at t in the film:
+  // gain, fade (seconds, at the end), swap (one instrument for another:
+  // { flute: 'organ' }), drums (false: none), style (whose room).
+  gigSong(key, t, { from = 0, to = Infinity, gain = GIG_LOUD, fade = 0.2, swap = {}, drums = true, style = null } = {}) {
+    const song = arrange(key);
+    const end = Math.min(to, song.ms);
+    const synth = this.gigBand(style ?? song.song.style, gain, { end: t + (end - from) / 1000, fade });
+    for (const e of song.events) {
+      if (e.t < from || e.t >= end) continue;
+      const at = t + (e.t - from) / 1000;
+      if (e.part === 'drum') {
+        if (drums) synth.drum(e.n, at, e.v);
+      } else synth.note(swap[e.voice] ?? e.voice, e.n, at, Math.min(e.d, end - e.t) / 1000, e.v);
+    }
+    return t + (end - from) / 1000;
+  }
+
+  // One of the films' tunes ([note, beats] pairs) on an instrument of Melody
+  // Isle's bands (synth, from gigBand; voice: one of its instruments), from t
+  // at bpm.
+  gigTune(synth, t, bpm, notes, voice, v = 0.85, shift = 0) {
+    const beat = 60 / bpm;
+    let at = t;
+    for (const [n, beats] of notes) {
+      if (n) synth.note(voice, midi(n) + shift, at, beats * beat * 0.92, v);
+      at += beats * beat;
+    }
+    return at;
+  }
+
   // A tune: [note, beats] pairs from t at bpm, played by voice (a method).
   tune(t, bpm, notes, voice, gain) {
     const beat = 60 / bpm;
@@ -402,6 +476,8 @@ class Band {
 
 // How loud the music and sound are under the words.
 const DUCK = 0.42;
+// How loud Melody Isle's bands are, against the films' own orchestra.
+const GIG_LOUD = 0.3;
 
 // Where things are in a film (stage.js cuesOf), for its music to go by: c(name)
 // → { at, end, dur, m } of the shot of that name (c(i): the i-th; m: the
@@ -1319,10 +1395,128 @@ function ending7(b, c) {
   for (const [i, n] of ['C4', 'E4', 'G4', 'C5'].entries()) b.pluck(title + i * 0.16, hz(n), { gain: 0.09, decay: 1.6, type: 'triangle', bell: true, verb: 0.45 });
 }
 
+// Melody Isle (the ninth episode): its bands playing its own songs, as on its
+// stages. Lord Humdrum's tune is his symphony's first call (songs.js humdrum),
+// slow and grand.
+const HUMDRUM = [['D3', 1], ['A3', 1], ['F3', 1], ['D3', 1], ['C#3', 0.5], ['D3', 0.5], ['E3', 0.5], ['C#3', 0.5], ['D3', 2]];
+// Each bandleader's own song, from its first call (on its own instrument:
+// band.js BOSS_VOICE), and where the tune of a song starts (after the
+// count-in and the band's two bars on its own).
+const BANDLEADER_SONGS = ['bongo', 'hoot', 'oompah', 'static'];
+const tuneAt = (key) => arrange(key).parts[0].t;
+// Ode to Joy on the great organ: Lord Humdrum's new tune.
+const ORGAN = { swap: { flute: 'organ', upright: 'pedal', guitar: 'choir' }, drums: false, style: 'organ' };
+
+function intro9(b, c) {
+  const tickets = c('tickets');
+  const quiet = c('quiet');
+  const hum = c('humdrum');
+  const band = c.all('band');
+  const last = c('last');
+  const stage = c('stage');
+  const play = c('play');
+  // The Lost Kingdom in the sun: the isle's theme on a flute, a sneeze, and
+  // the tickets twinkling out of the hoard.
+  b.bed(0, tickets.end, BPM, ['D', 'G', 'A', 'D'], 0.024, { attack: 1.2, release: 1.2 });
+  b.tune(0.8, BPM, THEME.slice(0, 8), 'flute', 0.06);
+  b.sea(0, tickets.end + 0.5, 0.03);
+  b.pop(tickets.m.achoo, 0.2);
+  b.whoosh(tickets.m.achoo, 0.05, 0.5);
+  for (let i = 0; i < 3; i++) {
+    b.whoosh(tickets.m.give + i * 0.3, 0.04, 1.2, (i - 1) * 0.4);
+    b.sparkle(tickets.m.give + i * 0.3 + 0.2, 5, 0.035);
+  }
+  // Melody Isle: its steel band, starting up… and running down to nothing.
+  const hush = quiet.m.hush;
+  b.sea(quiet.at, hush - quiet.at + 0.4, 0.05);
+  b.gigSong('twinkle', quiet.at, { from: tuneAt('twinkle'), to: tuneAt('twinkle') + (hush - quiet.at + 0.25) * 1000, fade: 0.35 });
+  b.windDown(hush - 0.1, 1.1, 0.05);
+  b.hiss(hush + 0.8, quiet.end - hush, { type: 'bandpass', f: 420, q: 0.5, gain: 0.012, attack: 1.6, release: 1.4, verb: 0.4 });
+  // Lord Humdrum at his organ: his tune, low and grand; the music rolled up
+  // round him, and away.
+  const roll = hum.m.roll;
+  const organ = b.gigBand('organ', GIG_LOUD * 0.8);
+  organ.note('pedal', midi('D2'), hum.at, hum.dur, 0.7);
+  for (const n of ['D3', 'F3', 'A3']) organ.note('organ', midi(n), hum.at + 0.1, roll - hum.at, 0.5);
+  b.gigTune(organ, hum.at + 0.4, 84, HUMDRUM.slice(0, 4), 'organ', 0.75, 12);
+  b.timpaniRoll(roll, 1.2, 'D2', 0.18);
+  for (let k = 0; k < 6; k++) b.whoosh(roll + k * 0.16, 0.05, 0.7, (k % 2) - 0.5);
+  b.crash(roll + 1.3, 0.12, 3);
+  b.sparkle(roll + 1.3, 12, 0.05);
+  b.bed(roll + 1.3, hum.end, 70, ['Dm', 'Bb', 'A'], 0.026, { attack: 0.6, release: 1 });
+  for (let k = 0; k < 5; k++) b.whoosh(roll + 1.8 + k * 0.2, 0.05, 0.9, (k % 2) - 0.5);
+  // His four bandleaders, each with a bit of its own song.
+  for (const [i, h] of band.entries()) b.gigSong(BANDLEADER_SONGS[i], h.at, { from: tuneAt(BANDLEADER_SONGS[i]), to: tuneAt(BANDLEADER_SONGS[i]) + h.dur * 1000, fade: 0.15 });
+  // The last one, with him: his tune again.
+  const organ2 = b.gigBand('organ', GIG_LOUD * 0.8);
+  organ2.note('pedal', midi('D2'), last.at, last.dur, 0.7);
+  b.gigTune(organ2, last.at + 0.3, 84, HUMDRUM, 'organ', 0.75, 12);
+  b.timpaniRoll(last.end - 1, 0.9, 'D2', 0.16);
+  // The stage of Bongo Beach, and you on it: the sea, and hope.
+  b.sea(stage.at, stage.dur, 0.035);
+  b.swell(stage.at, 2.2, 0.07);
+  b.bed(stage.at + 0.4, stage.end, BPM, ['Bm', 'G', 'A'], 0.022, { attack: 0.8, release: 0.8 });
+  b.twinkle(stage.at + 0.4, stage.end - 0.2, BPM, ['Bm', 'G', 'A'], 0.03);
+  // And play: Twinkle, Twinkle, as the steel band plays it, the notes coming
+  // down to the line in time (films.js noteRoad, from the same place), and
+  // the title.
+  b.gigSong('twinkle', play.at, { from: 2500, to: 2500 + play.dur * 1000, fade: 1.6 });
+  const title = play.m.title;
+  b.crash(title, 0.12, 3);
+  b.sparkle(title, 10, 0.04);
+  b.cheer(title, 3, 0.03);
+}
+
+function ending9(b, c) {
+  const encore = c('encore');
+  const home = c('home');
+  const sing = c.all('sing');
+  const party = c('party');
+  const credits = c('credits');
+  const fin = c('finale');
+  // The hall quiet a while; then the great organ, playing as it never has.
+  const play = encore.m.play;
+  b.strings(encore.at, play - encore.at + 0.5, ['A4', 'D5'], 0.012, { attack: 1.6, release: 1.2 });
+  const joy = tuneAt('joy');
+  b.gigSong('joy', play, { ...ORGAN, from: joy, to: joy + (home.end - play) * 1000, fade: 0.8 });
+  b.swell(play - 1.2, 1.2, 0.05);
+  // The last Golden Note popping open, and every note flying home.
+  const pop = home.m.pop;
+  b.pop(pop, 0.3);
+  b.crash(pop, 0.14, 3.5);
+  b.sparkle(pop, 24, 0.06);
+  for (let k = 0; k < 8; k++) b.whoosh(pop + 0.2 + k * 0.25, 0.045, 0.9, (k % 2) - 0.5);
+  b.choir(pop + 0.2, home.end - pop - 0.2, ['D4', 'A4', 'D5'], 0.02);
+  b.cheer(pop + 0.1, 3, 0.03);
+  // The whole island singing: each stage its own song.
+  const songs = ['bridge', 'jacques', 'saints', 'boogie'];
+  for (const [i, s] of sing.entries()) b.gigSong(songs[i], s.at, { from: tuneAt(songs[i]), to: tuneAt(songs[i]) + s.dur * 1000 + 120, fade: 0.12 });
+  for (const s of sing) b.sparkle(s.at + 0.8, 6, 0.035);
+  // Everyone on Disco Moon: the isle's theme, by every band at once.
+  b.beat(party.at, BPM, Math.floor(party.dur / BAR), 0.2);
+  b.bed(party.at, party.end, BPM, THEME_CHORDS.slice(0, 4), 0.026, { attack: 0.05, release: 0.4 });
+  const steel = b.gigBand('calypso', GIG_LOUD * 0.9, { end: party.end, fade: 0.6 });
+  b.gigTune(steel, party.at, BPM, THEME.slice(0, 14), 'steel', 0.85);
+  const brass = b.gigBand('march', GIG_LOUD * 0.6, { end: party.end, fade: 0.6 });
+  b.gigTune(brass, party.at, BPM, THEME.slice(0, 14), 'brass', 0.7, -12);
+  for (let t = party.at + 0.4; t < party.end - 0.5; t += 1.1) b.firework(t, 0.08);
+  b.cheer(party.at + 0.2, 6.5, 0.03);
+  // The credits, gently: the isle's theme on Professor Hoot's ocarina.
+  b.bed(credits.at, credits.end, 80, ['D', 'Bm', 'G', 'A', 'D'], 0.025, { attack: 1, release: 1.4 });
+  b.twinkle(credits.at, credits.end, 80, ['D', 'Bm', 'G', 'A', 'D'], 0.035);
+  const hoot = b.gigBand('folk', GIG_LOUD * 0.8, { end: credits.end, fade: 1 });
+  b.gigTune(hoot, credits.at + 1.2, 80, THEME.slice(0, 14), 'ocarina', 0.8);
+  // Lord Humdrum playing every day: Ode to Joy on his organ, softly; the title.
+  const title = fin.m.title;
+  b.gigSong('joy', fin.at + 0.2, { ...ORGAN, from: joy, to: joy + (title - fin.at) * 1000, gain: GIG_LOUD * 0.7, fade: 1.2 });
+  b.strings(title - 0.4, fin.end - title + 0.4, ['D3', 'A3', 'F#4'], 0.035, { attack: 0.4, release: 1.6 });
+  for (const [i, n] of ['D4', 'F#4', 'A4', 'D5'].entries()) b.pluck(title + i * 0.16, hz(n), { gain: 0.09, decay: 1.6, type: 'triangle', bell: true, verb: 0.45 });
+}
+
 export async function score(name, secs, cues) {
   const b = new Band(secs);
   const c = cueBook(cues);
-  ({ intro, ending, intro2, ending2, intro3, ending3, intro4, ending4, intro5, ending5, intro6, ending6, intro7, ending7, intro8, ending8 }[name] ?? ending)(b, c);
+  ({ intro, ending, intro2, ending2, intro3, ending3, intro4, ending4, intro5, ending5, intro6, ending6, intro7, ending7, intro8, ending8, intro9, ending9 }[name] ?? ending)(b, c);
   await b.voices(cues.lines);
   return b.render();
 }

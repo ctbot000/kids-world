@@ -6,6 +6,7 @@
 import * as THREE from '/vendor/three.module.js';
 import { buildAtlas } from '/js/render/atlas.js';
 import { ANIM } from '/js/render/avatar.js';
+import { makeBoss as makeBandleader } from '/js/render/gig/view.js';
 import { Renderer } from '/js/render/renderer.js';
 import { NightLight } from '/js/render/nod/dress.js';
 import { makeFright } from '/js/render/nod/frights.js';
@@ -89,6 +90,16 @@ function bookState(shot, t) {
   return shot.book ? { ...base, ...shot.book(t) } : base;
 }
 
+// How the concert is going in a shot on a stage of Melody Isle, t seconds in
+// (as gig-game.js viewState has it, for render/gig/view.js): the band quiet
+// and nothing playing — or as the shot says (gig(t)).
+function gigState(shot, t) {
+  return { t: t * 1000, phase: 0, bpm: 100, playing: false, calling: false, energy: 0, ...shot.gig?.(t) };
+}
+
+// Each bloom pass's own strength, as the renderer made it.
+const bloomOf = new WeakMap();
+
 let current = null;
 function useWorld(world) {
   if (current === world) return;
@@ -117,6 +128,13 @@ const haloTexture = (() => {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 })();
+
+// A golden glow, size across, to put round something bright.
+export function halo(size = 1) {
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTexture, color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  glow.scale.setScalar(size);
+  return glow;
+}
 
 export function star(size = 1, color = '#ffd84d') {
   const shape = new THREE.Shape();
@@ -155,7 +173,8 @@ function clearActors() {
     else if (a.kind === 'fright') {
       a.model.dispose();
       a.obj.removeFromParent();
-    } else a.obj.removeFromParent();
+    } else if (a.kind === 'bandleader') a.model.group.removeFromParent();
+    else a.obj.removeFromParent();
   }
   actors = [];
 }
@@ -198,6 +217,17 @@ export function fright(kind, act) {
   obj.add(model.group);
   renderer.entities.add(obj);
   const a = { kind: 'fright', model, obj, act };
+  actors.push(a);
+  return a;
+}
+
+// One of the bandleaders of Melody Isle (key: bongo, hoot, oompah, static or
+// humdrum), as its stage has it (render/gig/view.js), act(t, dt) → { x, y, z,
+// yaw, scale, calling (playing its part), phase (of the beat, 0 to 1), visible }.
+export function bandleader(key, act) {
+  const model = makeBandleader(key);
+  renderer.entities.add(model.group);
+  const a = { kind: 'bandleader', model, act, base: model.size };
   actors.push(a);
   return a;
 }
@@ -280,6 +310,18 @@ function stepActors(t, dt, night) {
       if (a.voice) bob(a.obj, k, s.scale ?? 1);
       a.model.update(dt, { state: s.state ?? 'idle', k: s.k ?? 0, run: s.run ?? 0, kind: s.kind ?? null, look: null, open: s.open ?? null, speed: s.speed ?? 0, alt, come: 1, hearts: 3, max: 3, more: s.more ?? [], act: null });
       a.model.shadow.visible = false;
+    } else if (a.kind === 'bandleader') {
+      const m = a.model;
+      const g = m.group;
+      const size = (s.scale ?? 1) * a.base;
+      g.visible = s.visible !== false;
+      g.position.set(s.x, s.y, s.z);
+      g.rotation.set(0, s.yaw ?? 0, 0);
+      g.scale.setScalar(size);
+      m.critter?.update(dt, s.state ?? 'idle', false);
+      m.animate?.(t, { calling: Boolean(s.calling) }, s.phase ?? (t * 1.6) % 1);
+      if (a.voice) bob(g, k, size);
+      if (k > 0.01) g.position.y += 0.12 * k * size;
     } else if (a.kind === 'critter') {
       const m = a.model;
       m.group.position.set(s.x, s.y, s.z);
@@ -453,6 +495,9 @@ export async function frame(t) {
     renderer.bossFx = renderer.bossFx.filter((f) => (f.dispose?.(), false));
     useWorld(shot.world.world);
     await vistaReady();
+    // (On a stage of Melody Isle the film puts its bandleaders where it
+    // likes, as actors: the stage's own stays out of the way.)
+    if (renderer.gig) renderer.gig.boss.group.visible = false;
     shotIndex = i;
     renderer.sky.setWeather(shot.weather ?? 'clear');
     shot.setup?.(shot);
@@ -475,7 +520,13 @@ export async function frame(t) {
   renderer.camera.updateProjectionMatrix();
   focus.set(...cam.look);
   const up = cam.up ?? [0, 1, 0];
-  renderer.frame(dt, { time, weather: shot.weather ?? 'clear', focus, tornado: null, satIn: 0, up: { x: up[0], y: up[1], z: up[2] }, lit: shot.lit ?? 0, asleep: () => false, zones: shot.zones?.(local) ?? [], ...(renderer.book ? { book: bookState(shot, acting), freeCamera: true } : {}) });
+  // How much bright things glow (a shot's bloom: 1 as the game has it).
+  const glow = renderer.bloomPass;
+  if (glow) {
+    if (!bloomOf.has(glow)) bloomOf.set(glow, glow.strength);
+    glow.strength = bloomOf.get(glow) * (shot.bloom ?? 1);
+  }
+  renderer.frame(dt, { time, weather: shot.weather ?? 'clear', focus, tornado: null, satIn: 0, up: { x: up[0], y: up[1], z: up[2] }, lit: shot.lit ?? 0, asleep: () => false, zones: shot.zones?.(local) ?? [], ...(renderer.book ? { book: bookState(shot, acting), freeCamera: true } : {}), ...(renderer.gig ? { gig: gigState(shot, acting), freeCamera: true } : {}) });
   ctx.drawImage(renderer.vistaOn && renderer.vistaReady ? renderer.vista.canvas : canvas, 0, 0, W, H);
   // Coming in: a fade from black, or a flash of white.
   const into = local < 0.6 ? 1 - local / 0.6 : 0;

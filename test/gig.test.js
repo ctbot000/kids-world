@@ -27,7 +27,7 @@ const gigs = CHAPTERS.filter((c) => c.episode === 9).map((_, i) => chapterOf(FIR
 
 test('the ninth episode is five concerts, four songs each, the last its boss’s, harder each stage', () => {
   const ep = EPISODES[8];
-  assert.ok(ep.gig && ep.n === 9 && ep.villain === 'Lord Humdrum' && ep.token.icon === '🎵' && ep.films.made === false);
+  assert.ok(ep.gig && ep.n === 9 && ep.villain === 'Lord Humdrum' && ep.token.icon === '🎵' && ep.films.ending === 'ending9');
   assert.equal(stagesOf(9), 5);
   assert.deepEqual(gigs.map((c) => c.key), Object.keys(CHAPTER_SONGS));
   for (const [i, ch] of gigs.entries()) {
