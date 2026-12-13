@@ -3520,6 +3520,10 @@ test('the 💎 Diamond Hammer: for 20 💎 diamonds out of the basket in the sho
   await until(host, () => !document.getElementById('btn-attack').hidden && document.getElementById('btn-attack').offsetWidth > 0);
   await host.click('#btn-attack');
   await until(host, (id) => !window.kidsWorld.session.link.room.monsters.get(id), blob);
+  // What the blob dropped, gone: a coin of it landing within reach of you, or
+  // flying to you by itself (after LOOT_LIFE_MS, on a slow machine), would
+  // add to the coins the fix is counted in below.
+  await host.evaluate(() => (window.kidsWorld.session.link.room.loot.list.length = 0));
   await until(host, (id) => window.kidsWorld.session.link.room.monsters.get(id)?.hearts === 27, big);
   await until(host, () => window.kidsWorld.profile.data.gear.wear.diamondhammer === 1);
   // Your friend sees the swing, with the hammer in your hand.
@@ -3539,9 +3543,11 @@ test('the 💎 Diamond Hammer: for 20 💎 diamonds out of the basket in the sho
   await clickButton(host, '🛒 Shop', '#modal');
   await until(host, () => document.querySelector('#modal h2')?.textContent.includes('Shop'));
   await until(host, () => [...document.querySelectorAll('#modal button')].some((b) => b.textContent === '🔧 Fix (149/150) 🪙 4'));
+  const coins = () => host.evaluate(() => window.kidsWorld.profile.data.coins);
+  const before = await coins();
   await clickButton(host, '🔧 Fix (149/150)', '#modal');
   await until(host, () => !window.kidsWorld.profile.data.gear.wear.diamondhammer);
-  assert.equal(await host.evaluate(() => window.kidsWorld.profile.data.coins), 4996, 'fixed with coins, as any weapon');
+  assert.equal(await coins(), before - 4, 'fixed with coins, as any weapon');
   await toasted(host, 'Your Diamond Hammer is as good as new!');
   await until(host, () => ![...document.querySelectorAll('#modal button')].some((b) => b.textContent.startsWith('🔧 Fix')));
   assert.deepEqual(errors, []);
@@ -3607,9 +3613,12 @@ test('a 🦇 Sky Bat flies too high to bop: the 🎯 Pebble Slingshot from the s
   await until(guest, (pid) => window.kidsWorld.game.players.get(pid)?.avatar?.weaponKind === 'slingshot', hostPid);
   // Its cross-hairs, over your head.
   await until(host, () => !document.getElementById('crosshair').hidden && document.getElementById('crosshair').style.top === '35%');
-  // A Sky Bat high over the clearing, held still there, and told of as it comes.
+  // A Sky Bat high over the clearing, held still there, and told of as it
+  // comes: as the first, though a wild one may have come by before the
+  // clearing (while your friend came) and been told of then.
   const bat = await host.evaluate(({ x, y, z }) => {
     const room = window.kidsWorld.session.link.room;
+    window.kidsWorld.game.toldKinds?.clear();
     const m = room.monsters.add(room.world, x + 3.5, y + 5.5, z - 6.5, { kind: 'skybat' });
     m.held = true;
     return m.id;
@@ -3875,10 +3884,13 @@ test('the 🎈 Balloon Blob, 🪼 Sky Jelly and 🛸 Saucer Blob in a real page:
     }, 100);
   });
   await until(page, () => window.kidsWorld.game.critters.size === 0);
-  // Each up over the clearing, held still there for now, drawn as itself and told of.
+  // Each up over the clearing, held still there for now, drawn as itself and
+  // told of (as the first of its kind, though a wild one may have come by
+  // before the clearing and been told of then).
   const ids = await page.evaluate(() => {
     const room = window.kidsWorld.session.link.room;
     const { x, y, z } = window.spot;
+    window.kidsWorld.game.toldKinds?.clear();
     window.flyers = {};
     for (const [kind, dx] of [['balloon', -5], ['jelly', 0], ['saucer', 5]]) {
       const m = room.monsters.add(room.world, x + dx, y + 6, z - 9, { kind });

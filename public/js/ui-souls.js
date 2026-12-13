@@ -84,10 +84,11 @@ class SoulScreen {
     this.began = performance.now();
     // What was won only just now, by what is to be shown (a sticker, a level), is
     // told of over it as it comes to its end: nobody would see it under this.
+    // (Won in this same turn, however long it took, or a moment before.)
     this.told = false;
     this.later = [];
     for (const el of document.querySelectorAll('#toasts .sticker')) {
-      if (!el.told || this.began - el.told.at > 900) continue;
+      if (!el.told || (el.told.turn !== ui.turnNow && this.began - el.told.at > 900)) continue;
       this.later.push(el.told.what);
       el.remove();
     }

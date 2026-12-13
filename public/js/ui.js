@@ -429,10 +429,22 @@ export class UI {
       return;
     }
     const el = h('div', { class: `toast ${kind}` }, h('span', { class: 'icon' }, icon), h('span', {}, text));
-    el.told = { what: [icon, text, kind], at: performance.now() };
+    el.told = { what: [icon, text, kind], at: performance.now(), turn: this.turn() };
     $('toasts').append(el);
     while ($('toasts').children.length > 4) $('toasts').firstElementChild.remove();
     setTimeout(() => el.remove(), 4100);
+  }
+
+  // The page's turn at work now (one event handled, one frame drawn): the
+  // same object till it is over. What came up in the same turn came of the
+  // same thing, however long a busy machine took over it (ui-souls.js: a
+  // sticker won by what a show shows is told of over it).
+  turn() {
+    if (!this.turnNow) {
+      this.turnNow = {};
+      queueMicrotask(() => (this.turnNow = null));
+    }
+    return this.turnNow;
   }
 
   // A reward for something you did, over where you did it: a popped
