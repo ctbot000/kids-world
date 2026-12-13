@@ -417,21 +417,25 @@ async function makeIsland(page, { online, theme = 'Sunny Island', size = '', nam
 
 // Turns the camera until the top face of one of the cells is in plain view,
 // trying them in turn (islands are random, and a tree crown, a hill or an
-// animal can be in the way), and returns that cell and where it is on screen.
+// animal can be in the way), and returns that cell and where it is on screen;
+// failing that, `misses`: what the pointer met instead, each way round.
 // With `itself`, the cell itself instead, low down in it: what stands there
-// (a seashell, a flower), for a click to reach it and nothing round it.
-function inView(page, cells, { itself = false } = {}) {
-  return page.evaluate((cells, itself) => {
+// (a seashell, a flower), for a click to reach it and nothing round it; with
+// `point` as well, that point in it ([x, y, z]), for something small off its
+// middle (a micro brick), which a ray at the middle passes by from most sides.
+function inView(page, cells, { itself = false, point = null } = {}) {
+  return page.evaluate((cells, itself, point) => {
     const kw = window.kidsWorld;
     const r = kw.renderer;
     const g = kw.game;
+    const misses = [];
     for (const c of cells) {
       for (let k = 0; k < 16; k++) {
         r.view.yaw = (k * Math.PI) / 8;
         r.view.pitch = k < 8 ? 1.1 : 0.8;
         r.view.dist = 7;
         kw.step(1 / 60, 40);
-        const p = r.project(c.x + 0.5, itself ? c.y + 0.25 : c.y + 1, c.z + 0.5);
+        const p = point ? r.project(...point) : r.project(c.x + 0.5, itself ? c.y + 0.25 : c.y + 1, c.z + 0.5);
         const rect = r.canvas.getBoundingClientRect();
         const ndc = { x: (p.x / rect.width) * 2 - 1, y: -(p.y / rect.height) * 2 + 1 };
         const aim = g.aim(ndc);
@@ -439,14 +443,16 @@ function inView(page, cells, { itself = false } = {}) {
         // The top of the cell itself, or a flower or tuft of grass standing on it.
         const onTop = h && h.x === c.x && h.z === c.z && (itself ? h.y === c.y : (h.y === c.y && h.ny === 1) || (h.y === c.y + 1 && g.world.get(h.x, h.y, h.z) >= 50 && g.world.get(h.x, h.y, h.z) < 70));
         // ...and nothing on top of it on screen (the hotbar, a button).
-        const clear = document.elementFromPoint(rect.left + p.x, rect.top + p.y) === r.canvas;
-        if (onTop && clear) {
+        const on = document.elementFromPoint(rect.left + p.x, rect.top + p.y);
+        if (onTop && on === r.canvas) {
           return { cell: c, at: { x: rect.left + p.x, y: rect.top + p.y } };
         }
+        const met = h ? `${g.world.get(h.x, h.y, h.z)} at ${h.x},${h.y},${h.z}` : aim?.kind === 'critter' ? `a ${g.critters.get(aim.id)?.type}` : (aim?.kind ?? 'nothing');
+        misses.push(`${k}: ${onTop ? `under ${on?.id || on?.className || on?.tagName}` : met}`);
       }
     }
-    return null;
-  }, cells, itself);
+    return { misses };
+  }, cells, itself, point);
 }
 
 // A spot on open ground a few steps from where the player stands, and the
@@ -484,15 +490,16 @@ async function spotNear(page, dx, dz, { bare = false } = {}) {
     [...TREE_PART],
   );
   const seen = await inView(page, cells);
-  assert.ok(seen, `one of ${cells.length} spots of open ground near ${dx}, ${dz} can be seen, on island seed ${seed}`);
+  assert.ok(seen.at, `one of ${cells.length} spots of open ground near ${dx}, ${dz} can be seen, on island seed ${seed}`);
   return seen;
 }
 
 // Where the top face of a cell is on screen, once the camera has turned to
-// see it (or, with `itself`, the cell itself: inView).
+// see it (or, with `itself`, the cell itself: inView). A failure names the
+// island's seed, to replay it.
 async function aimAt(page, cell, opts) {
   const seen = await inView(page, [cell], opts);
-  assert.ok(seen, `cell ${JSON.stringify(cell)} can be seen`);
+  if (!seen.at) assert.fail(`cell ${JSON.stringify(cell)}${opts?.point ? ` at ${JSON.stringify(opts.point)}` : ''} can be seen, on island seed ${await page.evaluate(() => window.kidsWorld.game.world.seed)}; met instead, each way round: ${seen.misses.join('; ')}`);
   return seen.at;
 }
 
@@ -12503,9 +12510,16 @@ test('🔬 Micro Bricks from the toy box build with micro bricks: a click puts o
   await settled(1);
   assert.equal(await blockAt(page, above), 449, 'a block of micro bricks on top');
   assert.equal(await page.evaluate(() => [...window.kidsWorld.game.world.micro.values()][0].find(Boolean)), 17, 'black');
-  // Big: a 4 by 4 plate where the pointer is, on what is there.
+  // Big: a 4 by 4 plate where the pointer is, on what is there: aimed at the
+  // top of the micro brick put down, a corner off the middle of its block.
   await page.click('#toolopts button[aria-label="Big"]');
-  const again = await aimAt(page, above, { itself: true });
+  const brick = await page.evaluate(async (c) => {
+    const { MICRO_N: N } = await import('/js/shared/micro.js');
+    const w = window.kidsWorld.game.world;
+    const n = w.micro.get(w.index(c.x, c.y, c.z)).findIndex(Boolean);
+    return [c.x + ((n % N) + 0.5) / N, c.y + ((Math.floor(n / N) % N) + 1) / N, c.z + (Math.floor(n / N / N) + 0.5) / N];
+  }, above);
+  const again = await aimAt(page, above, { itself: true, point: brick });
   await page.mouse.click(again.x, again.y);
   await until(page, () => [...window.kidsWorld.game.world.micro.values()].reduce((n, g) => n + g.filter(Boolean).length, 0) > 1);
   const big = await bricks();
