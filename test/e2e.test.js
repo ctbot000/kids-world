@@ -2711,14 +2711,14 @@ test('a popped monster drops treasure: out of it for everyone to see, lying ther
     loot: window.kidsWorld.profile.data.stats.loot,
     pill: [...document.querySelectorAll('.float-loot')].map((el) => el.textContent),
     purse: document.getElementById('purse').hidden ? null : document.getElementById('purse').textContent,
-    sounds: window.sounds,
     island: window.kidsWorld.session.link.room.loot.list.length,
   }));
   assert.equal(after.coins, before.coins + coins, 'every coin of it');
   assert.equal(after.loot, before.loot + lying.things.length, 'counted');
   assert.equal(after.island, 0, 'none of it left on the island');
   assert.ok(after.pill.some((t) => t.includes('🪙') && t.includes(`+${coins}`)), `the pill over your head: ${after.pill}`);
-  assert.ok(after.sounds.includes('coin'));
+  // (Its sounds come one after another, a moment apart: game.js lootShown.)
+  await until(page, () => window.sounds.includes('coin'));
   await until(page, (n) => document.getElementById('purse').textContent === `🪙 ${n}`, after.coins);
   // A heart dropped by another, with some HP gone: HP back as you pick it up.
   await page.evaluate(() => {
