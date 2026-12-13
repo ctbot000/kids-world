@@ -4132,6 +4132,11 @@ test('the beasts in a real page: each one drawn and told of, a Mimic a chest unt
   await force('hydra', 0, { dist: 5 });
   await until(page, (kind) => [...window.kidsWorld.game.monsters.values()].some((e) => e.kind === kind && e.fireColors), 'hydra');
   await force('rex', 2, { hearts: 10, dist: 5 });
+  // Its roar (move 2; turn is 3 once it starts) heard, and over before the
+  // bump below. (It roars as it chases you too, so the sound can come first;
+  // and a roar landing after the HP is mended there takes 20 of it, the bump
+  // the other 80, and you are sent home with all of it again.)
+  await until(page, () => window.fighter.turn === 3 && !window.fighter.move);
   await until(page, () => window.seen.sounds.includes('roar'));
   // Rumble Rex's bump: a real one, knocking you back. (Mended after.)
   const hurt = await page.evaluate(async () => {
@@ -4151,10 +4156,18 @@ test('the beasts in a real page: each one drawn and told of, a Mimic a chest unt
       if (msg.big && msg.pid === kw.game.pid) window.bigBump = msg;
       return bumped(msg);
     };
+    // (Every HP the page takes from here on, for the assert to show.)
+    const setHp = kw.game.setHp.bind(kw.game);
+    window.hpTaken = [];
+    kw.game.setHp = (msg) => {
+      window.hpTaken.push({ ...msg, ms: Math.round(performance.now()) });
+      return setHp(msg);
+    };
     return p.maxHp;
   });
   await until(page, () => window.bigBump);
-  assert.equal(await page.evaluate(() => window.kidsWorld.game.hp), Math.max(0, hurt - BEASTS.rex.bump * BUMP_HP));
+  const bumpedHp = await page.evaluate(() => ({ hp: window.kidsWorld.game.hp, bump: window.bigBump, taken: window.hpTaken, fighter: { kind: window.fighter.kind, plan: window.fighter.plan, hearts: window.fighter.hearts } }));
+  assert.equal(bumpedHp.hp, Math.max(0, hurt - BEASTS.rex.bump * BUMP_HP), `Rumble Rex's bump took its HP: ${JSON.stringify(bumpedHp)}`);
   // In the collection: its name and its stats, with a picture of the real thing.
   await page.evaluate(() => {
     const kw = window.kidsWorld;
