@@ -327,6 +327,20 @@ export const SOUL_SWINGS = {
       { at: 1, w: 0, wL: 0 },
     ],
   },
+  // Encore: swung up high over the head in both hands, leaning right back
+  // like a rock star at the end of a song, and smashed down in front — the
+  // power chord — crouched low with a big step.
+  guitar: {
+    secs: 0.62,
+    strike: 0.5,
+    keys: [
+      { at: 0, w: 0, wL: 0 },
+      { at: 0.32, w: 1, wL: 1, fwd: -3.1, raise: 0.3, elbow: 0.35, wrist: -0.5, fwdL: -2.9, raiseL: 0.2, elbowL: 0.4, twist: 0.22, lean: -0.24, nod: -0.24, dip: 0.02 },
+      { at: 0.5, w: 1, wL: 1, fwd: -0.85, raise: -0.25, elbow: 0.1, wrist: 1.5, fwdL: -0.8, raiseL: -0.45, elbowL: 0.12, twist: -0.2, lean: 0.4, step: 0.5, dip: -0.12, nod: 0.22 },
+      { at: 0.72, w: 1, wL: 1, fwd: -0.75, raise: -0.25, elbow: 0.12, wrist: 1.55, fwdL: -0.72, raiseL: -0.45, elbowL: 0.14, twist: -0.2, lean: 0.36, step: 0.5, dip: -0.11, nod: 0.18 },
+      { at: 1, w: 0, wL: 0 },
+    ],
+  },
 };
 // The swing of whatever is in hand, by its key in a look (none: a fist).
 export const swingOf = (kind) => SWINGS[kind] ?? SOUL_SWINGS[soulWeapon(kind)?.form] ?? SWINGS.punch;

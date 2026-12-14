@@ -4468,8 +4468,10 @@ export class Game extends EventTarget {
     const t = this.chestAt ?? this.chestTarget;
     if (!t || !this.hasKeyFor(t)) return;
     // (In the Land of Nod, by its spot: nod/chests-view.js; in a story of the
-    // Storybook, by its spot too: book/book-game.js.)
+    // Storybook, by its spot too: book/book-game.js; and on a stage of Melody
+    // Isle: gig/gig-game.js.)
     if (t.nod !== undefined) this.send({ t: 'nod', op: 'chest', i: t.nod });
+    else if (t.gig !== undefined) this.send({ t: 'gig', op: 'chest', i: t.gig });
     else if (t.book !== undefined) {
       this.sendMove(true);
       this.send({ t: 'book', op: 'chest', i: t.book });

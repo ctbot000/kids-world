@@ -229,7 +229,7 @@ test('a fake one wakes for whoever comes up beside it; found out, the next comes
   assert.deepEqual(chests.step(w, now + CHEST_AGAIN_MS[1] * 3), [], 'and none more when there are to be none');
 });
 
-test('an island of bricks has a fake golden chest wherever monsters are about, but not the Wild Isle or the Golden Bells (a dream or a story keeps its own among its chests: nod.test.js, book.test.js)', () => {
+test('an island of bricks has a fake golden chest wherever monsters are about, but not the Wild Isle or the Golden Bells (a dream or a story keeps its own among its chests: nod.test.js, book.test.js; Melody Isle’s stages have only real ones: gig.test.js)', () => {
   for (const [i, ch] of CHAPTERS.entries()) {
     const adv = new AdventureSim({ stage: i + 1 });
     const episode = ch.episode ?? 1;

@@ -15,9 +15,15 @@
 // The island's clock here: ms since it began, every page keeping in step
 // with it (room.js sends it twice a second). A song starts at a time on it;
 // pages tell the island how each note went, and it adds them up.
+//
+// And its treasure chests, as every island of the isle has (treasure.js): a
+// few standing about the boards, one of them golden, kept as a dream's are
+// (nod/chests.js), each opened with a key from a quiz — the stage won or not.
+// Its golden one holds a part of Melody Isle's soul weapon (souls.js).
 import { arrange } from './band.js';
 import { chart } from './chart.js';
 import { MISS, WORTH } from './judge.js';
+import { DreamChests } from '../nod/chests.js';
 
 // How far each chapter's music meter has to get (tier: its place in the
 // episode), a little further on each journey after the first.
@@ -42,12 +48,25 @@ const BEATEN_MS = 3500;
 // behind, as a rule: its clock is the island's as it got it).
 const AHEAD_MS = 700;
 
+// Where its treasure chests may stand, in the world (isle-maps.js concert: the
+// stage's middle at 16, 16, its boards 1 up, as render/gig/view.js builds it):
+// at its four corners, clear of the road the notes come down and of where
+// everybody plays; each facing the audience. How many stand there at once.
+export const GIG_CHEST_SPOTS = [
+  [-9, 3.2],
+  [9, 3.2],
+  [-8.6, -5.4],
+  [8.6, -5.4],
+].map(([x, z]) => ({ x: 16 + x, y: 1, z: 16 + z, up: { x: 0, y: 1, z: 0 }, dir: { x: 0, y: 0, z: 1 } }));
+export const GIG_CHESTS_OUT = 3;
+
 export class Gig {
   // key: the chapter's (isle-story.js, songs.js CHAPTER_SONGS); story: the
   // chapter; tier: its place in the episode (1-5: how hard its charts are);
   // journey: how many times round the story; done: the songs got right
-  // before (over a restart), by their ids (from 1; the boss's last).
-  constructor({ key, story, tier = 1, journey = 1, done = [] }) {
+  // before (over a restart), by their ids (from 1; the boss's last); seed:
+  // where its chests turn up.
+  constructor({ key, story, tier = 1, journey = 1, done = [], seed = 1 }) {
     this.key = key;
     this.story = story;
     this.tier = Math.max(1, Math.min(5, tier | 0));
@@ -69,6 +88,7 @@ export class Gig {
     this.crowd = 1;
     this.dealt = 0;
     this.beatenAt = 0;
+    this.chests = new DreamChests(GIG_CHEST_SPOTS, seed, { out: GIG_CHESTS_OUT });
     this.restore(done);
   }
 
@@ -127,6 +147,8 @@ export class Gig {
     this.epoch ??= now;
     const clock = (this.clock = now - this.epoch);
     const out = { fx: [], cleared: null, won: false, over: null };
+    // (Its chests come and go whatever else is going on, the stage won too.)
+    if (this.chests.step(now)) out.fx.push({ k: 'chests', c: this.chests.pack() });
     if (this.won) return out;
     const here = people.length;
     switch (this.state) {
@@ -265,6 +287,14 @@ export class Gig {
     return { misses, worth, down };
   }
 
+  // A treasure chest (by its spot, i) opened with a key, at now (the room's
+  // time, as step has it): it, or null when there is none there to open.
+  // (Everybody on the stage can reach every one of them.)
+  openChest(i, now) {
+    const spot = Number.isInteger(i) ? this.chests.spots[i] : null;
+    return spot ? this.chests.open(spot, i, now) : null;
+  }
+
   // Someone out of HP in the boss's song: a heart back on it.
   heal(n = 1) {
     if (!this.isBoss || this.state !== 'play') return false;
@@ -289,6 +319,7 @@ export class Gig {
       done: this.doneIds(),
       ...(this.isBoss ? { hearts: this.hearts } : {}),
       live: this.live(),
+      chests: this.chests.pack(),
     };
   }
 

@@ -35,7 +35,7 @@ export function ticketCard(n) {
 export function ticketShow(ui, n, then) {
   const ep = episodeOf(n);
   const w = soulOf(ep.key);
-  const look = { n, name: ep.ticket.name, icon: ep.ticket.icon, title: ep.title, epIcon: ep.icon, color: ep.ticket.color ?? w?.color ?? '#ffd84d', glow: ep.ticket.glow ?? w?.glow ?? '#8fd8ff', prism: ep.key === 'rainbow' };
+  const look = { n, name: ep.ticket.name, icon: ep.ticket.icon, title: ep.title, epIcon: ep.icon, color: w?.color ?? '#ffd84d', glow: w?.glow ?? '#8fd8ff', prism: ep.key === 'rainbow' };
   screen(ui, `${ep.ticket.name}: admit one to Episode ${n}, ${ep.title}`, {
     kind: 'prize',
     spot: true,

@@ -37,6 +37,7 @@ const hoop = (R, r, n = 36, m = 10, arc = TAU) => new THREE.TorusGeometry(R, r, 
 const gem = (r, d = 0) => new THREE.IcosahedronGeometry(r, d);
 const lathe = (pts, n = 32) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), n);
 const capsule = (r, l, n = 10) => new THREE.CapsuleGeometry(r, l, 4, n);
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 
 // A flat shape cut from points, thick, its edges bevelled: a blade.
 function cut(points, thick = 0.04, bevel = 0.014, curve = false) {
@@ -113,6 +114,13 @@ const fade = (axis, from, to, ...colors) => (x, y, z) => {
   const i = Math.min(colors.length - 2, Math.floor(s));
   return col.set(colors[i]).lerp(col2.set(colors[i + 1]), s - i);
 };
+// Paint running from one colour to the next out from a middle, in rings: a
+// sunburst.
+const burst = (cx, cy, rx, ry, ...colors) => (x, y) => {
+  const s = Math.min(1, Math.hypot((x - cx) / rx, (y - cy) / ry)) * (colors.length - 1);
+  const i = Math.min(colors.length - 2, Math.floor(s));
+  return col.set(colors[i]).lerp(col2.set(colors[i + 1]), s - i);
+};
 const hue = (h, s = 0.9, l = 0.55) => `#${new THREE.Color().setHSL(h, s, l, THREE.SRGBColorSpace).getHexString()}`;
 
 // ---------------------------------------------------------------- the parts
@@ -143,6 +151,45 @@ function starWing(side, tones) {
   }
   out.push(['metal', ball(0.042, 14, 10), side < 0 ? STAR.gold : '#c9d2ea', at(side * 0.062, 0.2, 0)]);
   return out;
+}
+
+// Encore, a pink rock guitar in a sunburst, gold and brass on it, held by its
+// neck: its shell of a headstock below the hand, its body up at the end.
+const ROCK = {
+  pink: '#ff7ac8',
+  sun: '#ffe45e',
+  gold: '#ffcf5a',
+  brass: '#e8ac3e',
+  wood: '#e0a868',
+  board: '#5a3226',
+  shell: '#fff0e4',
+  coral: '#ff9ab0',
+};
+// Its body, round from where the neck goes in: a short horn and a long one
+// either side of the neck, the waist, the big round end.
+const GUITAR = [[0.035, 0.62], [0.07, 0.6], [0.1, 0.53], [0.135, 0.5], [0.175, 0.55], [0.2, 0.65], [0.185, 0.8], [0.25, 0.95], [0.272, 1.08], [0.225, 1.22], [0.1, 1.29], [0, 1.3], [-0.12, 1.28], [-0.23, 1.2], [-0.272, 1.06], [-0.25, 0.94], [-0.19, 0.8], [-0.215, 0.66], [-0.2, 0.5], [-0.17, 0.4], [-0.15, 0.38], [-0.12, 0.42], [-0.09, 0.52], [-0.06, 0.6], [-0.035, 0.62]];
+// Where its frets are, up from the nut, as far apart as a real guitar's.
+const FRETS = Array.from({ length: 12 }, (_, i) => -0.2 + 1.56 * (1 - 2 ** (-(i + 1) / 12)));
+// Its four strings, from the nut to the bridge: [x at one, x at the other].
+const STRINGS = [[-0.018, -0.03], [-0.006, -0.01], [0.006, 0.01], [0.018, 0.03]];
+// A crescent moon, a unit across, its horns to +x.
+function moonPts() {
+  const pts = [];
+  for (let i = 0; i <= 18; i++) pts.push([Math.cos(0.85 + i * 0.255), Math.sin(0.85 + i * 0.255)]);
+  for (let i = 18; i >= 0; i--) pts.push([0.36 + Math.cos(1.1 + i * 0.227) * 0.74, Math.sin(1.1 + i * 0.227) * 0.74]);
+  return pts;
+}
+// A golden note, its head a jewel, the size of a hand: on the body's face (z
+// its way out of it).
+function noteOn(x, y, z) {
+  const back = z < 0;
+  const m = (px, py, pz = 0, s = 1, rz = 0) => new THREE.Matrix4().multiplyMatrices(at(x, y, z, 1, 0, back ? Math.PI : 0), at(px, py, pz, s, 0, 0, rz));
+  return [
+    ['gem', ball(0.034, 16, 12), '#ff4fa8', m(0, 0, 0.004, [1.35, 0.95, 0.5], -0.35)],
+    ['metal', hoop(0.036, 0.008, 28, 7), ROCK.gold, m(0, 0, 0, [1.33, 0.93, 1], -0.35)],
+    ['metal', rod(0.008, 0.007, 0.17, 8), ROCK.gold, m(0.042, 0.088, 0)],
+    ['metal', cut([[0, 0], [0.035, -0.025], [0.06, -0.06], [0.055, -0.11], [0.05, -0.075], [0.03, -0.05], [0, -0.04]], 0.012, 0.004, true), ROCK.gold, m(0.042, 0.172, 0)],
+  ];
 }
 
 const PARTS = {
@@ -613,6 +660,92 @@ const PARTS = {
       ];
     },
   ],
+  melody: [
+    // Bongo Beach Headstock: a scallop shell, fanning out below the hand, its
+    // tuning pegs little conch shells, a starfish on its face.
+    () => {
+      const fan = Array.from({ length: 49 }, (_, i) => {
+        const a = Math.PI * (0.36 + (i / 48) * 0.28);
+        const r = 0.27 + 0.012 * Math.cos((i * TAU) / 8);
+        return [Math.cos(a) * r, Math.sin(a) * r];
+      });
+      const out = [['gloss', cut([[0, 0], ...fan], 0.03, 0.008), fade('y', -0.46, -0.19, ROCK.coral, ROCK.shell), at(0, -0.19, 0, 1, 0, 0, Math.PI)]];
+      for (let j = 0; j < 7; j++) {
+        const a = Math.PI * (0.38 + j * 0.04);
+        for (const z of [0.017, -0.017]) out.push(['gloss', taper([[0, -0.21, z], [-Math.cos(a) * 0.255, -0.19 - Math.sin(a) * 0.255, z]], [0.003, 0.006], { seg: 6, round: 5 }), '#ffc0b0']);
+      }
+      for (const s of [1, -1]) {
+        for (const r of [0.11, 0.17, 0.23]) {
+          const x = s * (0.426 * r + 0.004);
+          const y = -0.19 - 0.905 * r;
+          out.push(['metal', rod(0.006, 0.006, 0.03, 8), ROCK.gold, along(x + s * 0.012, y, 0, [s, 0, 0])]);
+          out.push(['gloss', lathe([[0, 0], [0.016, 0.006], [0.02, 0.02], [0.016, 0.038], [0.009, 0.052], [0, 0.064]], 14), fade('x', 0, s * 0.3, ROCK.shell, '#ffb0c0'), along(x + s * 0.026, y, 0, [s, 0.25, 0])]);
+          out.push(['satin', hoop(0.017, 0.003, 18, 5).rotateX(Math.PI / 2), ROCK.coral, along(x + s * 0.04, y + 0.004, 0, [s, 0.25, 0])]);
+        }
+      }
+      out.push(['satin', cut(starPts(5, 0.032, 0.013), 0.008, 0.003), '#ff8a5a', at(0, -0.37, 0.019)]);
+      return out;
+    },
+    // Whistling Wood Neck: of pale wood from the Whistling Woods, a dark
+    // fingerboard on it, set with little pearly feathers.
+    () => {
+      const out = [
+        ['satin', taper([[0, -0.21, 0], [0, 0.2, 0], [0, 0.66, 0]], [0.029, 0.03, 0.032], { seg: 20, round: 14 }), fade('y', -0.21, 0.66, ROCK.wood, '#f0c48a'), at(0, 0, 0, [1, 1, 0.8])],
+        ['satin', box(0.056, 0.82, 0.012), ROCK.board, at(0, 0.21, 0.025)],
+      ];
+      for (const n of [3, 5, 7, 9]) out.push(['gem', cut(feather(0.042, 0.013), 0.004, 0.0015, true), '#e8fff4', at(0, (FRETS[n - 2] + FRETS[n - 1]) / 2 - 0.021, 0.032)]);
+      for (const x of [-0.012, 0.012]) out.push(['gem', cut(feather(0.04, 0.011), 0.004, 0.0015, true), '#e8fff4', at(x, (FRETS[10] + FRETS[11]) / 2 - 0.02, 0.032)]);
+      return out;
+    },
+    // Oompah Brass Frets: the frets and the nut, of the brass band's brass,
+    // its knobs on the body as round as a trumpet's buttons, and where it
+    // plugs in at its side a little trumpet's bell.
+    () => [
+      ...FRETS.map((y) => ['metal', rod(0.005, 0.005, 0.056, 6), ROCK.brass, at(0, y, 0.031, 1, 0, 0, Math.PI / 2)]),
+      ['metal', lathe([[0.007, 0], [0.009, 0.03], [0.014, 0.056], [0.028, 0.075], [0.04, 0.082], [0.036, 0.085], [0.02, 0.07], [0.01, 0.05], [0.004, 0.02]], 20), ROCK.brass, along(0.255, 1.0, 0, [1, -0.35, 0])],
+      ['metal', box(0.058, 0.012, 0.016), ROCK.brass, at(0, -0.204, 0.031)],
+      ...[[0.13, 1.17], [0.19, 1.11], [0.22, 1.03]].flatMap(([x, y]) => [
+        ['metal', rod(0.019, 0.019, 0.03, 16), ROCK.brass, at(x, y, 0.05, 1, Math.PI / 2)],
+        ['metal', hoop(0.021, 0.004, 20, 5), ROCK.gold, at(x, y, 0.04)],
+        ['gloss', ball(0.016, 12, 8), '#fff6ee', at(x, y, 0.066, [1, 1, 0.55])],
+      ]),
+      ['metal', ball(0.016, 10, 8), ROCK.brass, at(0, 1.325, 0)],
+    ],
+    // Disco Moon Body: a pink sunburst, a crescent moon on it covered in
+    // mirrors, as the Disco Moon's great ball is.
+    () => {
+      const moon = moonPts();
+      const out = [
+        ['gloss', cut(GUITAR, 0.05, 0.014, true), (x, y, z) => col.set(Math.abs(z) > 0.037 ? ROCK.pink : '#b02a7e')],
+        // (The burst painted on, round on either face: a flat cut shape has no
+        // points but round its edge to paint.)
+        ...[1, -1].map((s) => ['gloss', new THREE.RingGeometry(0.0005, 1, 48, 8), burst(0, 1.0, 0.2, 0.24, '#ffe66e', '#ffc0b0', ROCK.pink), at(0, 1.0, s * 0.0405, [0.2, 0.24, 1], 0, s < 0 ? Math.PI : 0)]),
+        ['satin', cut(moon, 0.006, 0.002), '#3a2a66', at(0.13, 0.94, 0.042, [0.09, 0.09, 1])],
+      ];
+      const tiles = ['#f4ecff', '#ffd6f2', '#d8e8ff', '#fff6c8'];
+      for (let gx = -1; gx <= 1; gx += 0.22) {
+        for (let gy = -1; gy <= 1; gy += 0.22) {
+          if (Math.hypot(gx, gy) > 0.9 || Math.hypot(gx - 0.36, gy) < 0.84) continue;
+          out.push(['gem', box(0.017, 0.017, 0.005), tiles[Math.round((gx + gy) * 9) & 3], at(0.13 + gx * 0.09, 0.94 + gy * 0.09, 0.047, 1, 0, 0, 0.12)]);
+        }
+      }
+      return out;
+    },
+    // Humdrum Hall Strings: four strings, glowing for all the music they kept
+    // in, over two pickups to a golden bridge.
+    () => [
+      ...STRINGS.map(([a, b]) => ['glow', taper([[a, -0.2, 0.04], [b, 1.045, 0.062]], [0.0034, 0.0034], { seg: 2, round: 5 }), '#fff4c0']),
+      ...[0.72, 0.86].flatMap((y) => [
+        ['satin', box(0.075, 0.032, 0.014), '#2a2234', at(0, y, 0.046)],
+        ...STRINGS.map(([a, b]) => ['metal', ball(0.005, 8, 6), '#e4e4f0', at(a + (b - a) * ((y + 0.2) / 1.245), y, 0.054)]),
+      ]),
+      ['metal', box(0.085, 0.022, 0.026), ROCK.gold, at(0, 1.045, 0.052)],
+      ['metal', box(0.07, 0.008, 0.008), '#fff1c0', at(0, 1.04, 0.066)],
+    ],
+    // Golden Note Jewel: a golden note, its head a jewel, on either face of the
+    // body.
+    () => [...noteOn(-0.15, 0.9, 0.044), ...noteOn(-0.15, 0.9, -0.044)],
+  ],
 };
 
 // Lullaby's blade and its spine, turned a little round the pole, so that neither
@@ -823,8 +956,8 @@ export function soulBody(key, kit = gameKit()) {
 }
 
 // How far up each weapon shoots from, and how far up the emblems go round it.
-const TIPS = { star: 1.45, rainbow: 0.42, wild: 1.2, bells: 0.8, toon: 1.3, nod: 1.1, book: 1.42, kingdom: 1.74 };
-const MIDDLE = { star: 0.75, rainbow: 0.42, wild: 0.75, bells: 0.8, toon: 0.85, nod: 0.95, book: 0.8, kingdom: 0.7 };
+const TIPS = { star: 1.45, rainbow: 0.42, wild: 1.2, bells: 0.8, toon: 1.3, nod: 1.1, book: 1.42, kingdom: 1.74, melody: 1.3 };
+const MIDDLE = { star: 0.75, rainbow: 0.42, wild: 0.75, bells: 0.8, toon: 0.85, nod: 0.95, book: 0.8, kingdom: 0.7, melody: 0.85 };
 
 // The little emblem of each soul, going round a weapon it has been combined into.
 const EMBLEMS = {
@@ -851,6 +984,12 @@ const EMBLEMS = {
   kingdom: () => [
     ['glow', cut([[0, 1], [0.6, 0.15], [0.42, -0.62], [0, -1], [-0.42, -0.62], [-0.6, 0.15]], 0.3, 0.1), '#4fd6ff'],
     ['glow', cut(starPts(6, 0.42, 0.2), 0.34, 0.04), '#ffe9a8', at(0, 0.05, 0)],
+  ],
+  // A note.
+  melody: () => [
+    ['glow', ball(0.42, 14, 10), '#ff9ad8', at(-0.3, -0.62, 0, [1.3, 0.9, 0.55], 0, 0, 0.4)],
+    ['glow', rod(0.1, 0.1, 1.55, 8), '#ff9ad8', at(0.2, 0.1, 0)],
+    ['glow', cut([[0, 0], [0.42, -0.25], [0.6, -0.62], [0.5, -0.9], [0.48, -0.62], [0.3, -0.42], [0, -0.36]], 0.24, 0.06, true), '#ffe45e', at(0.2, 0.88, 0)],
   ],
 };
 
@@ -899,6 +1038,7 @@ const GLOWS = {
   nod: [[0, 1.08, 0, 0.6], [0.4, 1.02, 0.2, 0.6], [-0.185, 0.79, 0, 0.4]],
   book: [[0, 0.95, 0, 0.55], [-0.14, 0.62, -0.05, 0.42], [0, 0.2, 0.09, 0.36]],
   kingdom: [[0, 1.46, 0, 0.62], [0, 0.86, 0, 0.36], [0.06, 0.06, 0, 0.32]],
+  melody: [[0, 0.98, 0, 0.75], [-0.15, 0.92, 0.05, 0.34]],
 };
 
 // A soul weapon whole, as it is in someone's hand: its form, the emblems of the
@@ -932,7 +1072,7 @@ export function soulModel(spec, kit = gameKit(), { glow = true } = {}) {
     return { m, e, i };
   });
   const mid = MIDDLE[key];
-  const r = key === 'rainbow' ? 0.56 : key === 'bells' ? 0.42 : 0.34;
+  const r = key === 'rainbow' ? 0.56 : key === 'bells' || key === 'melody' ? 0.42 : 0.34;
   g.userData.tick = (t) => {
     for (const { m, e, i } of moons) {
       const a = t * 2.1 + (i / moons.length) * TAU;

@@ -239,6 +239,22 @@ const KINDS = {
       [new THREE.CylinderGeometry(0.04, 0.2, 0.8, 6), null, where(-0.3, 0.32, -0.08, 1, -0.2, 0, 0.5)],
     ]),
   }),
+  // A stack of two loudspeakers, their cones facing in, rings of light round
+  // them.
+  speaker: () => ({
+    plain: painted([
+      [box(1.35, 1.25, 1.0, 0.1), '#2a2430', where(0, 0.63, 0)],
+      [box(1.15, 1.0, 0.9, 0.1), '#2a2430', where(0, 1.76, 0)],
+    ]),
+    gloss: painted([
+      [lathe([[0.44, 0], [0.4, 0.05], [0.22, 0.15], [0.09, 0.2], [0, 0.2]], 26), '#3c3448', where(0, 0.63, 0.5, 1, up)],
+      [ball(0.11, 12, 8), '#ff7ac8', where(0, 0.63, 0.34)],
+      [lathe([[0.32, 0], [0.29, 0.04], [0.15, 0.11], [0, 0.14]], 22), '#3c3448', where(0, 1.76, 0.45, 1, up)],
+      [ball(0.08, 12, 8), '#ffe45e', where(0, 1.76, 0.33)],
+    ]),
+    metal: painted([...[-1, 1].flatMap((sx) => [-1, 1].map((sy) => [ball(0.07, 8, 6), '#c9c4d6', where(sx * 0.6, 0.63 + sy * 0.55, 0.47)]))]),
+    glow: painted([[tube(0.45, 0.028, 30, 6), '#ff7ac8', where(0, 0.63, 0.51)], [tube(0.33, 0.024, 26, 6), '#ffe45e', where(0, 1.76, 0.46)]]),
+  }),
   // A wax crayon stood on its end.
   crayon: () => ({
     soft: painted([

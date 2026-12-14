@@ -72,4 +72,11 @@ export const MOODS = {
     light: { key: '#ffe6c4', sky: '#c9b8e8', earth: '#8a6a5a', rim: '#ffd27a', rimK: 0.55, haze: '#e8908a', hazeK: 0.0026, sun: 1.45, hemi: 0.85 },
     motes: ['#ffe9a8', '#9fe8ff'],
   },
+  // A concert night: a plum sky with pink and gold spotlights across it, every
+  // star out.
+  soulmelody: {
+    sky: { top: '#0c0624', mid: '#3a1466', low: '#ff5ab4', foldA: '#ff7ac8', foldB: '#ffe45e', fold: 0.65, stars: 2, orb: { dir: [-0.35, 0.45, -0.82], color: '#ffd6f2', size: 0.12, kind: 2 } },
+    light: { key: '#ffe6f2', sky: '#b9a0ff', earth: '#5a3a6a', rim: '#ff9ad8', rimK: 0.55, haze: '#2a1050', hazeK: 0.003, sun: 1.35, hemi: 0.85 },
+    motes: ['#ff9ad8', '#ffe45e'],
+  },
 };

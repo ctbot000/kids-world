@@ -60,6 +60,18 @@ const SWINGS = {
     for (const [i, n] of [74, 79, 83].entries()) s.tone(NOTE(n) * r(), { at: 0.1 + i * 0.05, decay: 0.45, gain: 0.045 * g, type: 'triangle' });
     s.tone(110, { decay: 0.35, gain: 0.14 * g, slide: 70 });
   },
+  // A power chord on a fuzzy electric guitar, a cymbal crashing on it and a
+  // kick drum under it.
+  melody: (s, g) => {
+    const k = r();
+    s.noise(0.1, { type: 'bandpass', freq: 1200, sweep: 600, q: 1.4, gain: 0.16 * g });
+    for (const [n, v] of [[40, 0.07], [47, 0.06], [52, 0.05], [59, 0.025]]) {
+      s.tone(NOTE(n) * k, { at: 0.03, decay: 0.75, gain: v * g, type: 'sawtooth', vibrato: 5 });
+      s.tone(NOTE(n) * k * 1.007, { at: 0.03, decay: 0.6, gain: v * 0.5 * g, type: 'square' });
+    }
+    s.noise(0.7, { at: 0.03, type: 'highpass', freq: 6000, sweep: 3500, gain: 0.12 * g });
+    s.tone(110, { at: 0.03, decay: 0.3, gain: 0.26 * g, slide: 48 });
+  },
 };
 
 // A chord of a choir: notes, for long, how loud.
@@ -233,6 +245,7 @@ const DUELS = {
   nod: { root: 54, tempo: 138 },
   book: { root: 55, tempo: 150 },
   kingdom: { root: 56, tempo: 156 },
+  melody: { root: 58, tempo: 170 },
 };
 const CHORDS = [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]];
 const TUNES = [
@@ -263,4 +276,4 @@ export function duelBeat(s, beat, at, { soul, rage = 0 }) {
 
 // What a blow of a soul weapon's sounds like, as one of the toy weapons' does
 // (sound.js whack), by the soul its form is of.
-export const SOUL_WHACKS = { star: 'galaxyblade', rainbow: 'rainbowray', wild: 'lavablade', bells: 'hammer', toon: 'punchglove', nod: 'galaxyblade', book: 'galaxyblade', kingdom: 'thunderspear' };
+export const SOUL_WHACKS = { star: 'galaxyblade', rainbow: 'rainbowray', wild: 'lavablade', bells: 'hammer', toon: 'punchglove', nod: 'galaxyblade', book: 'galaxyblade', kingdom: 'thunderspear', melody: 'hammer' };

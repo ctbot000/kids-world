@@ -13,10 +13,11 @@
 // the same, silently.
 import { bossSays } from '../boss-voice.js';
 import { ANIM } from '../render/avatar.js';
+import { CHEST_TAKE_MS } from '../render/chest-model.js';
 import { advanceTime } from '../shared/env.js';
 import { arrange } from '../shared/gig/band.js';
 import { chart } from '../shared/gig/chart.js';
-import { BOSS_HEARTS, LEAD_MS } from '../shared/gig/gig.js';
+import { BOSS_HEARTS, GIG_CHEST_SPOTS, LEAD_MS } from '../shared/gig/gig.js';
 import { MISS, Tally } from '../shared/gig/judge.js';
 import { SONGS } from '../shared/gig/songs.js';
 import { Lanes } from './lanes.js';
@@ -64,7 +65,13 @@ export class GigGame {
     this.dizzyUntil = 0;
     this.flip = new Map();
     this.downAt = 0;
-    this.lanes = new Lanes({ onPad: (lane, down, ts) => (down ? this.press(lane, ts) : this.release(lane, ts)), onGo: () => this.go() });
+    this.lanes = new Lanes({ onPad: (lane, down, ts) => (down ? this.press(lane, ts) : this.release(lane, ts)), onGo: () => this.go(), onChest: () => this.chestTry() });
+    // Its treasure chests, as the island says they stand: { gold, open } by
+    // their spots (shared/gig/gig.js GIG_CHEST_SPOTS); and what the panel's
+    // button for them says, as it was last shown.
+    this.chests = new Map();
+    this.chestSaid = '';
+    this.chestRows(info.chests, true);
     // What the rest of the game asks of anyone's body: standing on the stage.
     const at = this.view?.spot(0, 1) ?? { x: 16, y: 2, z: 16, yaw: 0 };
     this.body = { x: at.x, y: at.y, z: at.z, vx: 0, vy: 0, vz: 0, flying: false, inWater: false, inLava: false, headInWater: false, onGround: true };
@@ -80,6 +87,7 @@ export class GigGame {
     this.synth = null;
     this.lanes.dispose();
     this.g.sound.hushMusic(false);
+    if (this.g.chestAt?.gig !== undefined) this.g.chestAt = null;
   }
 
   // ------------------------------------------------ the island's clock
@@ -257,6 +265,12 @@ export class GigGame {
         if (Number.isInteger(msg.hearts)) this.hearts = msg.hearts;
         this.view?.bossHeal();
         break;
+      case 'chests':
+        this.chestRows(msg.c);
+        break;
+      case 'chest':
+        this.chestOpened(msg);
+        break;
       default:
         break;
     }
@@ -360,6 +374,94 @@ export class GigGame {
     }
   }
 
+  // ------------------------------------------------ treasure chests
+
+  // Where they are, as the island says: [spot, golden, open] each. quiet: as
+  // you arrive.
+  chestRows(rows, quiet = false) {
+    const list = Array.isArray(rows) ? rows.filter((r) => Array.isArray(r) && GIG_CHEST_SPOTS[r[0]]).slice(0, GIG_CHEST_SPOTS.length) : [];
+    this.chests = new Map(list.map(([i, gold, open]) => [i, { gold: gold === 1, open: open === 1 }]));
+    const fresh = this.view?.chests(list) ?? [];
+    if (quiet) return;
+    for (const i of fresh) {
+      const top = this.view.chestTop(i);
+      this.g.renderer.effects.sparkles(top.x, top.y, top.z, 14, ['#ffd84d', '#fff3b0', '#ffffff']);
+    }
+  }
+
+  // The one the chest button opens: the golden one, with a golden key for it;
+  // else a wooden one, with a key; else (no key that fits) the golden one or
+  // any, for the window to say how to come by a key. [spot, chest], or null
+  // with none shut.
+  chestFor() {
+    const { keys, gkeys } = this.g.profile.data;
+    const shut = [...this.chests].filter(([, c]) => !c.open);
+    const gold = shut.find(([, c]) => c.gold);
+    const wood = shut.find(([, c]) => !c.gold);
+    return (gkeys > 0 && gold) || (keys > 0 && wood) || gold || wood || null;
+  }
+
+  // The chest button: that one tried, as Q by a chest on an island is (game.js
+  // useChest): opened with the key it takes, or a window saying how to come by
+  // one (and offering a key quiz waiting for you).
+  chestTry() {
+    const g = this.g;
+    if (g.watching) return;
+    g.sound.unlock();
+    const pick = this.chestFor();
+    if (!pick) return;
+    const [i, c] = pick;
+    const spot = GIG_CHEST_SPOTS[i];
+    g.chestTarget = { gig: i, x: spot.x, y: spot.y, z: spot.z, open: false, gold: c.gold };
+    g.useChest();
+    g.chestTarget = null;
+  }
+
+  // Somebody opened one: its lid flies up, its treasure bursts out and flies to
+  // them, and if it was you, the treasure is yours.
+  chestOpened(m) {
+    const g = this.g;
+    const c = this.chests.get(m.i);
+    const spot = GIG_CHEST_SPOTS[m.i];
+    if (!c || !spot || c.open) return;
+    c.open = true;
+    this.view?.openChest(m.i);
+    g.treasureBurst(spot.x, spot.y, spot.z, c.gold);
+    const gig = this;
+    setTimeout(() => {
+      if (g.gig === gig) g.treasureTaken(spot.x, spot.y, spot.z, m.pid, c.gold);
+    }, CHEST_TAKE_MS);
+    if (m.pid === g.pid) g.chestWon(c.gold, this.view?.chestTop(m.i) ?? { x: spot.x, y: spot.y + 1, z: spot.z });
+  }
+
+  // What the chest button says while no song is on — whether the key it
+  // takes is yours, and how many of each you have — or null with no chest
+  // shut on the stage (or a song on).
+  chestRow() {
+    if (this.state === 'play' && !this.play?.ended) return null;
+    const pick = this.chestFor();
+    if (!pick) return null;
+    const { keys, gkeys } = this.g.profile.data;
+    const { gold } = pick[1];
+    const fits = gold ? gkeys > 0 : keys > 0;
+    return {
+      label: fits ? (gold ? '👑 Open the golden chest!' : '🧰 Open a treasure chest') : `🔒 ${gold ? 'The golden chest' : 'A treasure chest'}`,
+      have: `🔑 ${keys}  👑 ${gkeys}`,
+      can: !this.g.watching,
+      gold: fits && gold,
+    };
+  }
+
+  // The chest button shown as it should be now (each frame: keys come from
+  // quizzes whenever they are answered).
+  chestPanel() {
+    const row = this.chestRow();
+    const said = row ? `${row.label}|${row.have}|${row.can}` : '';
+    if (said === this.chestSaid) return;
+    this.chestSaid = said;
+    this.lanes.showChest(row);
+  }
+
   // ▶ and how the last song went.
   panel() {
     if (this.g.adventure?.won) {
@@ -396,6 +498,7 @@ export class GigGame {
       const label = this.goLabel(this.songs[this.cur - 1]);
       if (this.lanes.goText.textContent !== label) this.lanes.goText.textContent = label;
     }
+    this.chestPanel();
     this.pose(dt);
     this.hidePets();
     this.lanes.draw(this.drawState());

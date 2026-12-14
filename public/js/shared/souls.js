@@ -1,8 +1,9 @@
-// The soul weapons of Adventure Isle: seven weapons no shop sells, one for each
+// The soul weapons of Adventure Isle: nine weapons no shop sells, one for each
 // episode of the isle's story (isle-story.js), each with a soul of its own.
 //
 // A soul weapon lies in pieces, all of them different, in the golden chests of
-// its episode's stages (treasure.js): a golden chest holds one for whoever opens
+// its episode's stages (treasure.js; on Melody Isle's concert stages, the chests
+// standing about the boards: gig/gig.js): a golden chest holds one for whoever opens
 // it — any of them, so now and then one they have already — but only the first
 // golden chest they open on each island (a stage of one game), so it takes going
 // through the episode more than once to find them all (drawPart). Very rarely a
@@ -13,7 +14,7 @@
 //
 // Two soul weapons that are yours can be combined at the forge into one of both
 // souls, mightier than either (fuse) — and that with a third, and so on until all
-// seven are one. It keeps the form of the first and strikes with every soul in it.
+// nine are one. It keeps the form of the first and strikes with every soul in it.
 // Nothing is lost by it: any can be taken apart again (split).
 //
 // Parts to spare can be swapped with a friend on the isle (trades.js, tradeParts).
@@ -234,6 +235,31 @@ export const SOULS = [
     wide: 1.2,
     daze: 900,
   },
+  {
+    key: 'melody',
+    episode: 9,
+    icon: '🎸',
+    name: 'Encore',
+    title: 'the Rock Guitar',
+    form: 'guitar',
+    color: '#ff7ac8',
+    glow: '#ffe45e',
+    parts: [
+      { icon: '🐚', name: 'Bongo Beach Headstock' },
+      { icon: '🪶', name: 'Whistling Wood Neck' },
+      { icon: '🎺', name: 'Oompah Brass Frets' },
+      { icon: '🪩', name: 'Disco Moon Body' },
+      { icon: '🎻', name: 'Humdrum Hall Strings' },
+      { icon: '🎵', name: 'Golden Note Jewel' },
+    ],
+    soul: { name: 'Lyra', title: 'the Lyrebird', lines: ['Who is playing me? Then dance to my song — if you can keep up!', 'I can sing any sound in the world. Can you sing it back?', 'The grand finale! Every sound there is, all at once!'], yields: 'Bravo! What a song we make together. Play me, and I shall sing for you.' },
+    does: 'Every smash plays a power chord: a ring of sound bursts out all round you, a blast of notes rolls on straight ahead — and whoever it leaves standing is left spinning to the beat a moment.',
+    sweep: 1.5,
+    round: 2.4,
+    line: 5.4,
+    wide: 1,
+    daze: 1100,
+  },
 ];
 
 export const SOUL_KEYS = SOULS.map((w) => w.key);
@@ -256,7 +282,7 @@ export function soulsIn(id) {
 export const idOf = (souls) => soulsIn(souls.join('+'))?.join('+') ?? '';
 
 // What two weapons are called as one; with three souls or more it goes by how
-// many, and with all eight it has a name of its own.
+// many, and with all nine it has a name of its own.
 const PAIRS = {
   'star+rainbow': 'Starbow',
   'star+wild': 'Wildstar',
@@ -286,14 +312,22 @@ const PAIRS = {
   'toon+kingdom': 'Sunstroke',
   'nod+kingdom': 'Twilight',
   'book+kingdom': 'Dragon Tale',
+  'star+melody': 'Rockstar',
+  'rainbow+melody': 'Rainbow Riff',
+  'wild+melody': 'Wildsong',
+  'bells+melody': 'Jingle Rock',
+  'toon+melody': 'Toontune',
+  'nod+melody': 'Rock-a-bye',
+  'book+melody': 'Songbook',
+  'kingdom+melody': 'Dawn Chorus',
 };
 export const EVERHEART = 'Everheart';
-const HOW_MANY = { 3: 'Three-Soul', 4: 'Four-Soul', 5: 'Five-Soul', 6: 'Six-Soul', 7: 'Seven-Soul' };
+const HOW_MANY = { 3: 'Three-Soul', 4: 'Four-Soul', 5: 'Five-Soul', 6: 'Six-Soul', 7: 'Seven-Soul', 8: 'Eight-Soul' };
 
 // Hearts off a monster with each blow, and how many times over a boss feels
 // it, by how many souls are in it.
-export const SOUL_POWER = [13, 16, 19, 22, 25, 30, 35, 40];
-export const SOUL_KING = [9, 10, 11, 12, 13, 15, 17, 19];
+export const SOUL_POWER = [13, 16, 19, 22, 25, 30, 35, 40, 45];
+export const SOUL_KING = [9, 10, 11, 12, 13, 15, 17, 19, 21];
 // Each more soul in it carries every strike this much further, and leaps on to
 // one monster more.
 const FURTHER = 0.25;
@@ -330,7 +364,7 @@ function makeSpec(souls) {
   const chain = all.some((w) => w.chain) ? Math.max(...all.map((w) => w.chain ?? 0)) + n - 1 : 0;
   const daze = Math.max(0, ...all.map((w) => w.daze ?? 0));
   const name = n === 1 ? base.name : n === SOUL_KEYS.length ? EVERHEART : n === 2 ? PAIRS[sorted.join('+')] : `${HOW_MANY[n]} ${base.name}`;
-  const title = n === 1 ? base.title : n === SOUL_KEYS.length ? 'all eight souls in one' : `${base.title} with the ${n === 2 ? 'soul' : 'souls'} of ${listed(all.slice(1).map((w) => w.name))}`;
+  const title = n === 1 ? base.title : n === SOUL_KEYS.length ? 'all nine souls in one' : `${base.title} with the ${n === 2 ? 'soul' : 'souls'} of ${listed(all.slice(1).map((w) => w.name))}`;
   return Object.freeze({
     key: `${SOUL_KEY}${souls.join('+')}`,
     id: souls.join('+'),
@@ -367,6 +401,7 @@ const SHORT = {
   nod: 'a moon that sends them to sleep',
   book: 'THE END for whatever it leaves nearly beaten',
   kingdom: 'a jet of dawn-fire that dazzles',
+  melody: 'a power chord that sets them spinning',
 };
 
 // "a", "a and b", "a, b and c".

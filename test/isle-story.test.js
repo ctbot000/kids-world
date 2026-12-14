@@ -353,7 +353,7 @@ test('an episode after the first needs its ticket, which the episode before it g
   assert.deepEqual(ticketOf(6), { icon: '🛏️', name: 'Cloud Pillow' });
   assert.deepEqual(ticketOf(7), { icon: '📕', name: 'Bedtime Storybook' });
   assert.deepEqual(ticketOf(8), { icon: '🔭', name: 'Explorer’s Spyglass' });
-  assert.deepEqual(ticketOf(9), { icon: '🎟️', name: 'Concert Ticket', color: '#ff7ac8', glow: '#ffe45e' });
+  assert.deepEqual(ticketOf(9), { icon: '🎟️', name: 'Concert Ticket' });
   for (const ep of EPISODES.slice(1)) assert.ok(ep.ticket?.icon && ep.ticket.name, `episode ${ep.n}`);
   // What is counted: the times you were there as each episode was told to
   // its end, kept with everything else the isle's own world of you counts.

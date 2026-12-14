@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { arrange, STYLES } from '../public/js/shared/gig/band.js';
 import { chart, LANES, TIERS } from '../public/js/shared/gig/chart.js';
-import { BOSS_HEARTS, Gig, goalOf, LEAD_MS, REST_MS, WAIT_MS } from '../public/js/shared/gig/gig.js';
+import { BOSS_HEARTS, Gig, GIG_CHEST_SPOTS, GIG_CHESTS_OUT, goalOf, LEAD_MS, REST_MS, WAIT_MS } from '../public/js/shared/gig/gig.js';
 import { gigKey, gigTheme, isGigKey } from '../public/js/shared/gig/index.js';
 import { gradeOf, MISS, Tally, WINDOWS, WORTH } from '../public/js/shared/gig/judge.js';
 import { noteName, parseChord, parseChords, parseTune } from '../public/js/shared/gig/notes.js';
@@ -17,6 +17,8 @@ import { CHAPTER_SONGS, SONGS } from '../public/js/shared/gig/songs.js';
 import { buildIsle } from '../public/js/shared/isle-maps.js';
 import { chapterOf, CHAPTERS, EPISODES, firstStage, stagesOf } from '../public/js/shared/isle-story.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
+import { soulOfEpisode } from '../public/js/shared/souls.js';
+import { CHEST_AGAIN_MS, CHEST_OPEN_MS } from '../public/js/shared/treasure.js';
 import { normalizeMeta } from '../public/js/shared/world.js';
 
 const FIRST = firstStage(9);
@@ -383,7 +385,7 @@ test('a stage on the island: everyone told as songs are called, its clock twice 
   const room = gigRoom(FIRST, time);
   const { gig } = room.adventure;
   assert.ok(gig && room.adventure.active);
-  assert.equal(room.adventure.fakesHere, false, 'no treasure on a stage');
+  assert.equal(room.adventure.fakesHere, false, 'no fake chests on a stage');
   const a = join(room);
   assert.ok(a.pid, 'in, with the Concert Ticket');
   const info = a.last('welcome').adventure.gig;
@@ -459,4 +461,74 @@ test('in the boss’s song each note missed is a knock off your HP: out of it, y
   // A moment later, back on their feet with their HP.
   run(room, time, 4500);
   assert.ok(me.hp > 0, `${me.hp}`);
+});
+
+test('treasure chests stand about each stage, as on every island of the isle: three at once, one golden, opened by anyone with a key, the stage won or not — and the golden one has a part of Encore in it', () => {
+  assert.equal(soulOfEpisode(9).name, 'Encore');
+  // At the stage's corners, clear of the road the notes come down and of
+  // where everyone plays (render/gig/view.js), and of each other.
+  for (const s of GIG_CHEST_SPOTS) assert.ok(Math.abs(s.x - 16) > 7 && s.y === 1, `${s.x}, ${s.z}`);
+  const time = { t: 3_000_000 };
+  const room = gigRoom(FIRST + 1, time);
+  const { gig } = room.adventure;
+  const a = join(room);
+  const b = join(room, 'Keen Owl');
+  const rows = a.last('welcome').adventure.gig.chests;
+  assert.equal(rows.length, GIG_CHESTS_OUT);
+  assert.equal(new Set(rows.map(([i]) => i)).size, GIG_CHESTS_OUT, 'each at a spot of its own');
+  assert.deepEqual(rows.map(([, gold]) => gold).sort(), [0, 0, 1], 'one of them golden');
+  assert.ok(rows.every(([, , open]) => open === 0));
+  // Laid out the same for the same game, and not for another.
+  assert.deepEqual(gigRoom(FIRST + 1, { t: 1 }).adventure.gig.chests.pack(), gig.chests.pack());
+  // Opened with a key: everyone sees it, and who opened it.
+  const [gold] = rows.find(([, g]) => g === 1);
+  room.receive(a, { t: 'gig', op: 'chest', i: gold });
+  for (const c of [a, b]) assert.deepEqual(c.fx('chest'), [{ t: 'gx', k: 'chest', i: gold, pid: a.pid }]);
+  // Never twice, nor one not there.
+  const none = GIG_CHEST_SPOTS.map((_, i) => i).find((i) => !rows.some(([j]) => j === i));
+  for (const i of [gold, none, 7, -1, 'x', null]) room.receive(b, { t: 'gig', op: 'chest', i });
+  assert.equal(a.fx('chest').length, 1);
+  // A part of Encore rising out of it, for everyone to see — and while its
+  // opener looks at it, no note missed in the boss's song knocks them.
+  room.receive(a, { t: 'soul', op: 'part', w: 'melody', i: 3 });
+  assert.deepEqual([a.last('soul').op, a.last('soul').w, a.last('soul').i, a.last('soul').pid], ['part', 'melody', 3, a.pid]);
+  room.receive(b, { t: 'soul', op: 'part', w: 'melody', i: 1 });
+  assert.equal(a.all('soul').length, 1, 'not out of a chest they did not open');
+  // Shown open a while, then gone; another turns up at another spot later,
+  // golden as there is no other.
+  run(room, time, CHEST_OPEN_MS + 500);
+  assert.deepEqual(a.fx('chests').at(-1).c.length, GIG_CHESTS_OUT - 1);
+  run(room, time, CHEST_AGAIN_MS[1] + 1000);
+  const again = a.fx('chests').at(-1).c;
+  assert.equal(again.length, GIG_CHESTS_OUT);
+  assert.equal(again.filter(([, g]) => g === 1).length, 1);
+  // The stage won: its chests are still there to open.
+  gig.restore([1, 2, 3, 4]);
+  room.adventure.win(room.monsters);
+  assert.ok(room.adventure.won);
+  const [left] = again.find(([, , open]) => !open);
+  room.receive(b, { t: 'gig', op: 'chest', i: left });
+  assert.deepEqual(a.fx('chest').at(-1), { t: 'gx', k: 'chest', i: left, pid: b.pid });
+});
+
+test('nothing knocks anyone in the boss’s song while they look at a part of a soul weapon out of a chest there', () => {
+  const time = { t: 4_000_000 };
+  const room = gigRoom(FIRST + 4, time);
+  const { gig } = room.adventure;
+  gig.restore([1, 2, 3]);
+  const a = join(room);
+  const me = room.players.get(a.pid);
+  run(room, time, 300);
+  room.receive(a, { t: 'gig', op: 'go' });
+  const due = () => gig.chart.items.map((_, k) => k).filter((k) => gig.chart.items[k].t < time.t - gig.epoch - gig.start);
+  while (due().length < 2) run(room, time, 500);
+  // (A chest opened between songs, say, and its part still being looked at.)
+  const [i] = gig.chests.pack()[0];
+  room.receive(a, { t: 'gig', op: 'chest', i });
+  room.receive(a, { t: 'soul', op: 'part', w: 'melody', i: 0 });
+  room.receive(a, { t: 'gig', op: 'hit', s: 4, at: gig.start, n: [[due()[0], MISS]], c: 0 });
+  assert.equal(me.hp, 100, 'looking at their part');
+  run(room, time, 10_000);
+  room.receive(a, { t: 'gig', op: 'hit', s: 4, at: gig.start, n: [[due().at(-1), MISS]], c: 0 });
+  assert.ok(me.hp < 100, 'and after it, as ever');
 });

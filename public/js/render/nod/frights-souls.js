@@ -1,12 +1,12 @@
 // The souls of the soul weapons as they look (shared/souls.js), each on its own
 // little world (shared/nod/duel.js) with the weapon it is the soul of: Astra the Star
 // Knight, Iris the Rainbow Serpent, Rowan the Wild Wolf, Carillon the Bell Giant,
-// Scrawl the Living Doodle, Nocturne the Moon Owl, Folio the Paper Phoenix and Sola the Dawn Dragon. Frights like the others
+// Scrawl the Living Doodle, Nocturne the Moon Owl, Folio the Paper Phoenix, Sola the Dawn Dragon and Lyra the Lyrebird. Frights like the others
 // (frights.js has how each is told it is), made of something like light: its edges
 // shine.
 import * as THREE from '../../../vendor/three.module.js';
 import { SOULS } from '../../shared/souls.js';
-import { soulBody } from '../soul-models.js';
+import { soulBody, taper } from '../soul-models.js';
 import { addFrightModels, ball, cap, cone, ease, Fright, joint, lathe, piece, rod, tube } from './frights.js';
 import { along, finishOf, where } from './kit.js';
 import { Plume, sculpted } from './sculpt.js';
@@ -1026,6 +1026,111 @@ class Sola extends Soul {
   }
 }
 
+// ---------------------------------------------------------------- Lyra
+
+// Lyra, the Lyrebird: a bird who can sing any sound there is, plum and pink,
+// her great tail a lyre of gold with strings of light across it, the guitar
+// she is the soul of slung across her. Round her stage she struts, dancing to
+// her own song as she stands.
+const LYRE = [[0.05, 0, 0], [0.36, 0.42, 0], [0.42, 0.92, 0], [0.28, 1.36, 0], [0.4, 1.68, 0.04], [0.52, 1.74, 0.08]];
+class Lyra extends Soul {
+  constructor() {
+    super('melody', { height: 2.6, radius: 1.05 });
+    const b = joint(this.body, 0, 0.95, 0);
+    this.bird = b;
+    this.skin(b, 'lyra-body', () => sculpted(
+      [
+        { a: [0, 0.3, 0], r: 0.48, s: [0.88, 0.95, 1.15] },
+        { a: [0, 0.25, -0.38], r: 0.34, s: [0.85, 0.85, 1.1] },
+        { a: [0, 0.6, 0.28], b: [0, 0.98, 0.42], r: 0.17, r1: 0.13 },
+        { a: [0, 1.08, 0.46], r: 0.19, s: [0.9, 0.92, 1.12] },
+      ],
+      { k: 0.2, cell: 0.06, paint: fade(-0.2, 1.25, '#6a2466', '#ff8fd0') },
+    ));
+    // Her head: a golden beak that opens to sing, eyes of light, a crest.
+    this.head = joint(b, 0, 1.08, 0.46);
+    piece(this.head, 'gloss', [[cone(0.06, 0.22, 10), '#ffcf5a', where(0, 0.0, 0.25, [1, 1, 0.7], Math.PI / 2)]]);
+    this.jaw = joint(this.head, 0, -0.04, 0.14);
+    piece(this.jaw, 'gloss', [[cone(0.045, 0.16, 10), '#e8a83a', where(0, 0, 0.08, [1, 1, 0.6], Math.PI / 2)]]);
+    this.eyes = this.gaze(this.head, { x: 0.1, y: 0.06, z: 0.14, r: 0.055, tall: 1.1, slope: 0.3, color: '#fff3c0' });
+    piece(this.head, 'spirit', [0, 1, 2].map((i) => [featherGeo(0.3 + (i % 2) * 0.08, 0.06), i % 2 ? '#ffe45e' : '#ff7ac8', along((i - 1) * 0.05, 0.14, -0.06, [(i - 1) * 0.3, 1, -0.7])]));
+    // Long strong legs.
+    this.legs = [-1, 1].map((side) => {
+      const leg = joint(b, side * 0.16, 0.05, 0.02);
+      piece(leg, 'gloss', [
+        [cap(0.055, 0.62, 10), '#c98a3a', where(0, -0.45, 0)],
+        ...[-0.5, 0, 0.5].map((a) => [cap(0.032, 0.16, 8), '#c98a3a', along(Math.sin(a) * 0.08, -0.93, Math.cos(a) * 0.08 + 0.04, [Math.sin(a), 0, Math.cos(a)])]),
+      ]);
+      return { leg, side };
+    });
+    // Short wings, folded at her sides; the one by the guitar strums it.
+    this.wings = [-1, 1].map((side) => {
+      const w = joint(b, side * 0.4, 0.45, -0.02);
+      piece(w, 'spirit', Array.from({ length: 5 }, (_, i) => [featherGeo(0.55 + i * 0.06, 0.12), i % 2 ? '#8a2f80' : '#c24a9c', along(side * 0.02, 0, -i * 0.04, [side * 0.25, -0.55, -1])]));
+      return { w, side };
+    });
+    // Her tail: a lyre of two golden feathers, notched, a yoke across the top
+    // and strings of light down from it.
+    this.tail = joint(b, 0, 0.28, -0.62);
+    const notched = (x, y) => c1.copy(a1.set('#ffcf5a')).lerp(b1.set('#d9772f'), 0.5 + 0.5 * Math.sin(y * 16));
+    piece(this.tail, 'gloss', [
+      ...[-1, 1].map((sd) => [taper(LYRE.map(([x, y, z]) => [sd * x, y, z]), [0.07, 0.065, 0.06, 0.05, 0.04, 0.02], { seg: 40, round: 9 }), notched]),
+      [rod(0.03, 0.03, 0.6, 8), '#ffcf5a', where(0, 1.36, 0, 1, 0, 0, Math.PI / 2)],
+      [ball(0.14, 14, 10), '#e8a83a', where(0, 0.16, 0, [1.4, 0.6, 0.7])],
+    ]);
+    piece(this.tail, 'glow', [-1, 1].map((sd) => [ball(0.06, 10, 8), '#ffe45e', where(sd * 0.52, 1.74, 0.08)]));
+    this.strings = joint(this.tail);
+    piece(this.strings, 'glow', [-0.2, -0.1, 0, 0.1, 0.2].map((x) => {
+      const lo = [x * 0.7, 0.2];
+      const hi = [x, 1.36];
+      const l = Math.hypot(hi[0] - lo[0], hi[1] - lo[1]);
+      return [rod(0.012, 0.012, l, 5), '#fff0c0', along((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, 0, [hi[0] - lo[0], hi[1] - lo[1], 0])];
+    }));
+    this.plume(this.tail, [[0, 0.4, -0.05], [0, 0.9, -0.08], [0, 1.3, -0.1]], { n: 36, size: 0.3, drift: [0, 0.3, -0.5], spread: 0.3, hot: '#ffe9f4', cold: '#ff5ab4', glow: 0.6, body: 0.25 });
+    // The guitar she is the soul of, slung across her front.
+    const guitar = weaponOf('melody', 0.95);
+    guitar.rotation.z = -2.5;
+    guitar.position.set(-0.37, 0.91, 0.62);
+    b.add(guitar);
+  }
+
+  pose(dt, s) {
+    const t = this.time;
+    const wind = s.state === 'wind' ? (s.k ?? 0) : 0;
+    const act = s.state === 'act';
+    const down = Boolean(s.open);
+    const rush = act && (s.kind === 'lunge' || s.kind === 'charge');
+    const sing = (wind > 0 || act) && (s.kind === 'shot' || s.kind === 'wave' || s.kind === 'lob' || s.kind === 'spots' || s.kind === 'call');
+    // Strutting along; and standing, dancing to her own song.
+    const pace = Math.min(1, (s.speed ?? 0) * 0.25);
+    const beat = t * 6.4;
+    for (const { leg, side } of this.legs) {
+      const walk = down ? 0 : Math.sin(this.step * 2.2 + (side > 0 ? 0 : Math.PI)) * 0.55 * pace;
+      const dance = down || pace > 0.3 ? 0 : Math.max(0, Math.sin(beat + (side > 0 ? 0 : Math.PI))) * 0.3;
+      leg.rotation.x = ease(leg.rotation.x, walk - dance + (rush ? -0.5 : 0), 18, dt);
+    }
+    const bob = down ? -0.35 : pace > 0.3 ? Math.abs(Math.sin(this.step * 2.2)) * 0.08 : Math.abs(Math.sin(beat)) * 0.1;
+    this.bird.position.y = ease(this.bird.position.y, 0.95 + bob - wind * 0.08, 14, dt);
+    this.bird.rotation.x = ease(this.bird.rotation.x, down ? 0.3 : rush ? 0.6 : wind * -0.2, 10, dt);
+    this.bird.rotation.z = down || pace > 0.3 ? 0 : Math.sin(beat * 0.5) * 0.08;
+    // Her lyre up and spread as she sings, swaying to the beat.
+    this.tail.rotation.x = ease(this.tail.rotation.x, down ? 0.4 : sing ? -0.05 : rush ? 0.5 : -0.45, 8, dt);
+    this.tail.rotation.z = Math.sin(t * 2.4) * (sing ? 0.04 : 0.12);
+    this.tail.scale.setScalar(ease(this.tail.scale.x, sing ? 1.12 : 1, 8, dt));
+    this.strings.scale.x = 1 + (sing ? Math.sin(t * 60) * 0.04 : 0);
+    this.head.rotation.x = ease(this.head.rotation.x, down ? 0.4 : sing ? -0.55 : rush ? 0.3 : Math.sin(beat) * 0.12, 12, dt);
+    this.head.rotation.z = down ? Math.sin(t * 6) * 0.25 : 0;
+    this.jaw.rotation.x = ease(this.jaw.rotation.x, sing ? 0.5 + Math.sin(t * 24) * 0.15 : down ? 0.3 : 0.05, 14, dt);
+    for (const { w, side } of this.wings) {
+      const strum = side > 0 && sing ? Math.sin(t * 30) * 0.5 : 0;
+      w.rotation.x = ease(w.rotation.x, strum + (rush ? -0.6 : 0), 20, dt);
+      w.rotation.z = ease(w.rotation.z, side * (down ? -0.5 : rush ? 0.6 : 0.08), 10, dt);
+    }
+    this.look(this.eyes, s);
+    this.smoke(s, down ? 0.4 : 1);
+  }
+}
+
 // ---------------------------------------------------------------- their helpers
 
 // Little ones some of them call: a spark of the same light.
@@ -1059,7 +1164,7 @@ class Wisp extends Fright {
   }
 }
 
-const MODELS = { star: Astra, rainbow: Iris, wild: Rowan, bells: Carillon, toon: Scrawl, nod: Nocturne, book: Folio, kingdom: Sola };
+const MODELS = { star: Astra, rainbow: Iris, wild: Rowan, bells: Carillon, toon: Scrawl, nod: Nocturne, book: Folio, kingdom: Sola, melody: Lyra };
 addFrightModels({
   ...Object.fromEntries(Object.entries(MODELS).map(([k, M]) => [`soul${k}`, M])),
   wispstar: class extends Wisp { constructor() { super('#5a7bff', '#fff3a0'); } },
@@ -1068,6 +1173,7 @@ addFrightModels({
   wispnod: class extends Wisp { constructor() { super('#7a5cf0', '#ffe9a8'); } },
   wispbook: class extends Wisp { constructor() { super('#f6ecd4', '#4f7dff'); } },
   wispkingdom: class extends Wisp { constructor() { super('#ffd27a', '#4fd6ff'); } },
+  wispmelody: class extends Wisp { constructor() { super('#ff7ac8', '#ffe45e'); } },
 });
 
 // A soul as a model by itself, for the stage (render/soul-shows.js): it has group,

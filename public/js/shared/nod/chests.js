@@ -4,7 +4,8 @@
 // hideChests), away from where its nightmares are; opened, one shows its gold a
 // while and goes, and another turns up at another spot later. The host keeps
 // them; a page is told where they are, and draws them (nod/chests-view.js).
-// (A story of the Storybook keeps its chests with these too: book/tale.js.)
+// (A story of the Storybook keeps its chests with these too: book/tale.js; and
+// a stage of Melody Isle, fewer of them, on its boards: gig/gig.js.)
 //
 // And, until the dream (or the story) is over, one golden chest more that is
 // no such thing, and one wooden chest more: a Golden Mimic and a Wooden Mimic
@@ -22,15 +23,17 @@ export const CHESTS_OUT = 5;
 
 export class DreamChests {
   // spots: where one may stand, { x, y, z, up } each. fakes: whether a fake
-  // golden one and a fake wooden one are among them (till dropFakes).
-  constructor(spots, seed = 1, { fakes = false } = {}) {
+  // golden one and a fake wooden one are among them (till dropFakes). out:
+  // how many are out at once, if not CHESTS_OUT.
+  constructor(spots, seed = 1, { fakes = false, out = CHESTS_OUT } = {}) {
     this.spots = spots;
+    this.out = Math.min(out, spots.length);
     this.rng = new Rng(seed);
     // { i (which spot), gold, fake, openedAt (0: still locked) } each.
     this.list = [];
     // When the next one turns up (0: not counting yet).
     this.next = 0;
-    for (let k = 0; k < Math.min(CHESTS_OUT, spots.length); k++) this.put();
+    for (let k = 0; k < this.out; k++) this.put();
     // The fake ones, golden then wooden: each kind from randomness of its own,
     // after the rest, so they are where they always were (and the golden one
     // where it was before there were wooden ones); when the next of each turns
@@ -69,7 +72,7 @@ export class DreamChests {
     this.list = this.list.filter((c) => !c.openedAt || now - c.openedAt < CHEST_OPEN_MS);
     let changed = this.list.length !== was;
     const real = this.list.filter((c) => !c.fake).length;
-    if (real >= Math.min(CHESTS_OUT, this.spots.length)) this.next = 0;
+    if (real >= this.out) this.next = 0;
     else if (!this.next) this.next = now + this.rng.range(...CHEST_AGAIN_MS);
     else if (now >= this.next) {
       this.put();

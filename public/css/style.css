@@ -9848,6 +9848,50 @@ body.gig #minimap {
   line-height: 1.35;
 }
 
+/* The treasure chests on the stage: a button for the one your key opens. */
+.gig-chest-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gig-chest-row[hidden] {
+  display: none;
+}
+
+.gig-chest {
+  border: none;
+  border-radius: 999px;
+  padding: 9px 16px;
+  background: linear-gradient(#ffcf7a, #e8913a);
+  color: #3a1d00;
+  font-weight: 800;
+  font-size: 1rem;
+  box-shadow: 0 3px 0 #a85a1a, 0 5px 12px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+}
+
+.gig-chest.gold {
+  background: linear-gradient(#fff3a0, #ffc93a);
+  box-shadow: 0 3px 0 #b88a12, 0 0 16px rgba(255, 220, 90, 0.75);
+}
+
+.gig-chest:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #a85a1a;
+}
+
+.gig-chest:disabled {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+.gig-keys {
+  font-size: 0.9rem;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
 .gig-pads {
   position: fixed;
   left: 0;

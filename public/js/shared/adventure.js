@@ -677,7 +677,7 @@ export class AdventureSim {
     if (this.tale && won) this.tale.restore(this.tale.all.map((n) => n.id));
     // A stage of Melody Isle, on a chapter told in its songs (the ninth
     // episode's: gig/gig.js), played in time to music: no island either.
-    this.gig = this.story.songs ? new Gig({ key: this.story.key, story: this.story, tier: this.story.n, journey: this.journey }) : null;
+    this.gig = this.story.songs ? new Gig({ key: this.story.key, story: this.story, tier: this.story.n, journey: this.journey, seed: (seed ^ 0x5bd1e995) >>> 0 }) : null;
     if (this.gig && won) this.gig.restore(this.gig.all.map((n) => n.id));
   }
 

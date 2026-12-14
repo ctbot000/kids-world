@@ -47,6 +47,7 @@ const SOLIDS = {
   starpost: (s, k) => [new Post(at(s, -0.3), at(s, 1.7 * k), 0.14 * k)],
   prism: (s, k) => [new Post(at(s, -0.3), at(s, 1.3 * k), 0.32 * k, 0.1 * k)],
   crayon: (s, k) => [new Post(at(s, -0.4), at(s, 1.7 * k), 0.28 * k, 0.24 * k)],
+  speaker: (s, k) => [new Post(at(s, -0.5), at(s, 2.4 * k), 0.72 * k, 0.62 * k)],
 };
 
 export class Maker {

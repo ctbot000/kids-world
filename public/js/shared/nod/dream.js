@@ -13,8 +13,10 @@ import { Frights, mightOf } from './foes.js';
 import './bosses.js';
 import './soul-foes.js';
 import { MIMIC_LONELY_MS, MIMIC_NEAR, NOD_FAKE_NEAR, NOD_MIMIC, NOD_WOOD_MIMIC, nodMimicOf } from './mimic.js';
-// (The eighth soul weapon's soul, after every other fright: soul-foes-dawn.js.)
+// (The eighth and ninth soul weapons' souls, after every other fright:
+// soul-foes-dawn.js, soul-foes-melody.js.)
 import './soul-foes-dawn.js';
+import './soul-foes-melody.js';
 import { nodWorld } from './worlds/index.js';
 
 // Somebody on its body this long sets a nightmare off; nobody there this long,

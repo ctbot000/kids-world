@@ -1,9 +1,9 @@
-// Where the souls of the soul weapons are fought (duel.js): eight little worlds,
+// Where the souls of the soul weapons are fought (duel.js): nine little worlds,
 // one to each (shared/souls.js), put together as the dreams of the Land of Nod are
 // (maker.js) — a disc of night glass, a ring, a wild hill with standing stones, a
 // great gong, a sheet of drawing paper, a bitten moon, an open storybook, a
-// mountain top at dawn — with a
-// circle of light let into each, and nothing on it but you and its soul.
+// mountain top at dawn, a record as big as a stage — with a circle of light let
+// into each, and nothing on it but you and its soul.
 import { Band, Body, Crate, Dot, Loop, Plate, v3 } from '../shape.js';
 import { Maker } from '../maker.js';
 import { SOULS, soulOf } from '../../souls.js';
@@ -119,6 +119,16 @@ const MAKE = {
     const m = begun('kingdom', body, adrift(BITS, { skin: 'pot', look: { uColor: '#6a5f58', uColor2: '#a8957a', uMoss: '#7fae4a' } }), 0xda7e, v3(0, 2, 8.5), v3(0, 2, -5));
     for (const [i, p] of round(8, 11, Math.PI / 8).entries()) m.put('menhir', m.spot('floor', v3(p.x, 2, p.z)), { k: i % 2 ? 0.9 : 1.15, keep: 1.6 });
     m.scatter('spark', 'floor', 40, { ks: [0.5, 1.1], gap: 1.5, solid: false, only: (s) => s.up.y > 0.6 });
+    return m;
+  },
+  // A record as big as a stage, out among the stars: loudspeakers stacked round
+  // it, facing in, and more records adrift in the sky.
+  melody() {
+    const body = new Body('floor', new Plate(v3(0, 0, 0), Y, 12), 1.2, { cell: 0.4, ...floor('melody', 7, 12.2, { uColor: '#16121f', uColor2: '#ff7ac8' }) });
+    const records = BITS.map(([x, y, z, r], i) => new Body(`bit${i}`, new Plate(v3(x, y, z), v3(Math.sin(i * 1.7) * 0.4, 1, Math.cos(i * 1.7) * 0.4), r * 1.2), 0.3, { cell: 0.6, skin: 'vinyl', look: { uR: r * 1.2, uLabel: ['#ff7ac8', '#ffe45e', '#9fe8ff', '#c9a0ff', '#ff9a5a'][i] } }));
+    const m = begun('melody', body, records, 0x5096, v3(0, 2, 8.5), v3(0, 2, -5));
+    for (const p of round(8, 11, Math.PI / 8)) m.put('speaker', m.facing(m.spot('floor', v3(p.x, 2, p.z)), { x: 0, y: 2.5, z: 0 }), { k: 1, keep: 1.8 });
+    m.scatter('notelet', 'floor', 36, { ks: [0.6, 1.1], gap: 1.5, solid: false, only: (s) => s.up.y > 0.6 });
     return m;
   },
 };

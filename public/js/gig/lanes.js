@@ -4,7 +4,8 @@
 // is played — with what came of it (PERFECT, GREAT, GOOD or MISS), the
 // combo, the music meter and its line, the countdown, and on a touch screen
 // four big pads to play them with. Plus the bits of the game that are not
-// notes: ▶ to start the next song, and how the last one went.
+// notes: ▶ to start the next song, how the last one went, and a button for
+// the treasure chests on the stage.
 //
 // All drawn on a canvas of its own, over the picture and under the rest of
 // the game's screen; nothing here keeps time, nor judges: it draws what it
@@ -33,10 +34,12 @@ const GRADE_COLORS = ['#ffe45e', '#7cf29c', '#7cc8ff', '#ff6b6b'];
 const DEPTH = 1.25;
 
 export class Lanes {
-  // onPad(lane, down, timeStamp): a pad pressed or let go; onGo: ▶ pressed.
-  constructor({ onPad, onGo }) {
+  // onPad(lane, down, timeStamp): a pad pressed or let go; onGo: ▶ pressed;
+  // onChest: the chest button pressed.
+  constructor({ onPad, onGo, onChest }) {
     this.onPad = onPad;
     this.onGo = onGo;
+    this.onChest = onChest;
     this.canvas = h('canvas', { class: 'gig-lanes', 'aria-hidden': 'true' });
     this.ctx = this.canvas.getContext('2d');
     const world = document.getElementById('world');
@@ -47,7 +50,12 @@ export class Lanes {
     this.goBtn.addEventListener('click', () => this.onGo?.());
     this.goText = h('div', { class: 'gig-go-text' });
     this.result = h('div', { class: 'gig-result', role: 'status' });
-    this.panel = h('div', { class: 'gig-panel', hidden: true }, this.result, h('div', { class: 'gig-go-row' }, this.goBtn, this.goText));
+    this.chestBtn = h('button', { class: 'gig-chest', type: 'button' });
+    this.chestBtn.addEventListener('click', () => this.onChest?.());
+    this.chestHave = h('span', { class: 'gig-keys muted' });
+    this.chestRow = h('div', { class: 'gig-chest-row', hidden: true }, this.chestBtn, this.chestHave);
+    this.panel = h('div', { class: 'gig-panel', hidden: true }, this.result, h('div', { class: 'gig-go-row' }, this.goBtn, this.goText), this.chestRow);
+    this.shown = { go: false, result: false, chest: false };
     this.ui = h('div', { class: 'gig-ui' }, this.panel);
     document.body.append(this.ui);
     // The pads, for fingers: one for each lane.
@@ -141,14 +149,25 @@ export class Lanes {
   // The panel: ▶ for the next song (go: { label, left (s), can }) and how
   // the last went (result: nodes), or neither.
   showPanel(go, result) {
-    const show = Boolean(go || result);
-    this.panel.hidden = !show;
-    if (!show) return;
+    Object.assign(this.shown, { go: Boolean(go), result: Boolean(result) });
+    this.panel.hidden = !(this.shown.go || this.shown.result || this.shown.chest);
     this.result.replaceChildren(...(result ?? []));
     this.result.hidden = !result;
     this.goBtn.hidden = !go?.can;
     this.goBtn.parentElement.hidden = !go;
     this.goText.replaceChildren(...(go ? [go.label] : []));
+  }
+
+  // The treasure chests' button (chest: { label, have, can, gold }), or none.
+  showChest(chest) {
+    this.shown.chest = Boolean(chest);
+    this.panel.hidden = !(this.shown.go || this.shown.result || this.shown.chest);
+    this.chestRow.hidden = !chest;
+    if (!chest) return;
+    this.chestBtn.textContent = chest.label;
+    this.chestBtn.disabled = !chest.can;
+    this.chestBtn.classList.toggle('gold', Boolean(chest.gold));
+    this.chestHave.textContent = chest.have;
   }
 
   // ------------------------------------------------ each frame

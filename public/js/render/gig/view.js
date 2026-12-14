@@ -6,10 +6,13 @@
 // swinging to the beat, its boss up at the back, and everyone playing at
 // the front, bouncing to the beat (gig/gig-game.js puts them there: spot).
 // The notes themselves are not here: they come down their road over the
-// picture (gig/lanes.js).
+// picture (gig/lanes.js). And its treasure chests at the corners of the
+// boards, where the island says they stand (shared/gig/gig.js).
 import * as THREE from '../../../vendor/three.module.js';
+import { GIG_CHEST_SPOTS } from '../../shared/gig/gig.js';
+import { chestMaterials, chestModel, openingChest } from '../chest-model.js';
 import { CritterModel } from '../critter-models.js';
-import { cone, cylinder, mesh, roundedBox, sphere, toon, torus } from '../toon.js';
+import { cone, cylinder, mesh, roundedBox, sphere, toon, torus, toyMaterial } from '../toon.js';
 
 // The middle of the stage (the world: shared/isle-maps.js concert), and how
 // high its floor is.
@@ -33,6 +36,10 @@ export const GIG_THEMES = {
 
 // Whose stage each chapter's is.
 const BOSS_OF = { bongo: 'bongo', whistle: 'hoot', oompah: 'oompah', disco: 'static', humdrum: 'humdrum' };
+// How much bigger than an island's its treasure chests are, to be seen from
+// out among the audience.
+const CHEST_BIG = 1.6;
+let chestMats = null;
 
 export class GigView {
   constructor(scene, key, { quality = 'high' } = {}) {
@@ -62,11 +69,71 @@ export class GigView {
     this.boss = makeBoss(BOSS_OF[key] ?? 'humdrum');
     this.boss.group.position.set(0, FLOOR + RISER, -6.2);
     this.group.add(this.boss.group);
+    // Its treasure chests, by their spots: { gold, open, model }.
+    this.chestsAt = new Map();
   }
 
   dispose() {
     this.group.removeFromParent();
     for (const o of this.own) o.dispose?.();
+  }
+
+  // ------------------------------------------------ treasure chests
+
+  // Where they are, as the island says: [spot, golden, open] each. Which
+  // spots have one now that had none.
+  chests(rows) {
+    const seen = new Set();
+    const fresh = [];
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const [i, gold, open] = row;
+      if (!GIG_CHEST_SPOTS[i]) continue;
+      seen.add(i);
+      const was = this.chestsAt.get(i);
+      if (was && was.gold === (gold === 1) && was.open === (open === 1)) continue;
+      was?.model.removeFromParent();
+      this.putChest(i, gold === 1, open === 1);
+      if (!was) fresh.push(i);
+    }
+    for (const [i, c] of this.chestsAt) {
+      if (seen.has(i)) continue;
+      c.model.removeFromParent();
+      this.chestsAt.delete(i);
+    }
+    return fresh;
+  }
+
+  putChest(i, gold, open) {
+    const spot = GIG_CHEST_SPOTS[i];
+    chestMats ??= chestMaterials(toyMaterial);
+    const model = chestModel(chestMats, `${gold ? 'gold' : 'treasure'}-chest${open ? '-open' : ''}`, chestCell(i));
+    // (In the view's own place: the stage's middle at its origin. Its front,
+    // -z of its own, to the audience.)
+    model.position.set(spot.x - MID.x, spot.y, spot.z - MID.z);
+    model.rotation.y = Math.PI;
+    model.scale.setScalar(CHEST_BIG);
+    model.traverse((o) => {
+      if (!o.isMesh || o.material.transparent) return;
+      o.castShadow = true;
+      o.receiveShadow = true;
+    });
+    this.group.add(model);
+    this.chestsAt.set(i, { gold, open, model });
+  }
+
+  // Somebody opened one: its opening plays, its lid flying up.
+  openChest(i) {
+    const c = this.chestsAt.get(i);
+    if (!c || c.open) return;
+    openingChest(...chestCell(i));
+    c.model.removeFromParent();
+    this.putChest(i, c.gold, true);
+  }
+
+  // The top of the chest at a spot, in the world.
+  chestTop(i) {
+    const spot = GIG_CHEST_SPOTS[i];
+    return spot ? { x: spot.x, y: spot.y + 0.75 * CHEST_BIG, z: spot.z } : null;
   }
 
   // What is made here alone (not the shared toy shapes and paints), to go
@@ -419,6 +486,9 @@ export class GigView {
       }
     }
     for (const c of this.chandeliers ?? []) c.rotation.y += dt * 0.1;
+    // The chests' lids, as one opens.
+    const now = performance.now() / 1000;
+    for (const c of this.chestsAt.values()) c.model.userData.tick?.(now);
     // The band and the crowd, bouncing.
     for (const b of this.band) {
       b.c.update(dt, 'idle', false);
@@ -524,6 +594,9 @@ function instrument(key, i) {
 }
 
 // ------------------------------------------------ the bosses
+
+// (A chest's opening is played by a cell: one of its own, which no block is in.)
+const chestCell = (i) => [i, -8000, 0];
 
 // Each chapter's boss, up at the back: { group, size, animate }. (Also on
 // their own in Melody Isle's films: scripts/films/stage.js bandleader.)

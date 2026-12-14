@@ -2,8 +2,9 @@
 // that is in it, in the island, or the sky of a dream, round whoever swung it —
 // Starfall's crescent of starlight, Prisma thrown out and back along a rainbow,
 // Wildheart's spirit wolf, Clarion's great bell, Doodle's stroke of wet paint,
-// Lullaby's moon and Fable's flourish of golden ink. And the pillar of light out of a golden chest with a part of one
-// in it (PartBeam).
+// Lullaby's moon, Fable's flourish of golden ink, Dawnbringer's dawn-fire and
+// Encore's power chord. And the pillar of light out of a golden chest with a
+// part of one in it (PartBeam).
 //
 // Each is made for its moment and gone after it: update returns false once it is
 // over (renderer.js bossFx). frame: where and which way — { p (a point, about waist
@@ -906,6 +907,99 @@ class DawnFire extends Show {
   }
 }
 
+// ---------------------------------------------------------------- Encore
+
+// Rings of sound running out over the ground, wobbling as a sound's picture
+// does.
+const CHORD_FRAG = /* glsl */ `
+  varying vec2 vUv;
+  uniform float uK;
+  uniform vec3 uA;
+  uniform vec3 uB;
+  void main() {
+    vec2 q = vUv * 2.0 - 1.0;
+    float r = length(q);
+    if (r > 1.0) discard;
+    float ang = atan(q.y, q.x);
+    float wave = 0.0;
+    float which = 0.0;
+    for (int i = 0; i < 3; i++) {
+      float at = uK * 1.3 - float(i) * 0.18;
+      float wob = 0.03 * sin(ang * 18.0 + float(i) * 2.0 + uK * 40.0) * (1.0 - uK);
+      float w = exp(-pow((r - at - wob) / 0.03, 2.0)) * step(0.0, at) * (1.0 - float(i) * 0.22);
+      wave += w;
+      which += w * float(i);
+    }
+    float a = wave * (1.0 - smoothstep(0.86, 1.0, r)) * (1.0 - smoothstep(0.7, 1.0, uK));
+    vec3 col = mix(uA, uB, clamp(which / max(wave, 0.001) * 0.5, 0.0, 1.0));
+    col = mix(col, vec3(1.0), clamp(wave - 0.6, 0.0, 0.4));
+    gl_FragColor = vec4(col * a * 1.5, min(1.0, a * 0.75));
+    #include <colorspace_fragment>
+  }
+`;
+const HOOP_FRAG = /* glsl */ `
+  varying vec2 vUv;
+  uniform float uOn;
+  uniform vec3 uA;
+  void main() {
+    float edge = 0.6 + 0.4 * sin(vUv.y * 6.2832);
+    float a = uOn * edge;
+    gl_FragColor = vec4(mix(uA, vec3(1.0), 0.25 * edge) * a * 1.4, min(1.0, a * 0.8));
+    #include <colorspace_fragment>
+  }
+`;
+const NOTE_COLORS = ['#ff7ac8', '#ffe45e', '#9fe8ff', '#c9a0ff'];
+
+// Encore's power chord: rings of sound burst out all round over the ground,
+// a blast of hoops of sound and notes rolls on straight ahead, and a pink
+// light flashes in the middle of it.
+class PowerChord extends Show {
+  constructor(scene, effects, frame, { reach = 4, far = 7, size = 1 } = {}) {
+    super(scene, frame, 0.8);
+    this.effects = effects;
+    this.far = far;
+    this.size = size;
+    this.mat = shader({ uK: { value: 0 }, uA: C('#ff7ac8'), uB: C('#ffe45e') }, CHORD_FRAG);
+    const flat = this.mesh(new THREE.PlaneGeometry(2, 2), this.mat);
+    flat.rotation.x = -Math.PI / 2;
+    flat.position.y = -0.8;
+    flat.scale.setScalar(reach * 1.15);
+    this.hoops = [0, 0.12, 0.24].map((late, i) => {
+      const m = this.mesh(new THREE.TorusGeometry(0.55, 0.07, 8, 40), shader({ uOn: { value: 0 }, uA: C(i % 2 ? '#ffe45e' : '#ff7ac8') }, HOOP_FRAG));
+      m.userData.late = late;
+      return m;
+    });
+    this.light = halo('#ff9ad8', 3 * size, 0.5);
+    this.group.add(this.light);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * TAU;
+      const p = this.at(Math.sin(a) * 0.7, -0.2, Math.cos(a) * 0.7);
+      const v = this.way(Math.sin(a) * reach * 1.4, 1 + Math.random(), Math.cos(a) * reach * 1.4);
+      effects.add('note', p.x, p.y, p.z, { vx: v.x, vy: v.y, vz: v.z, straight: true, size: 0.3, life: 0.75, drag: 2.4, spin: 2, color: NOTE_COLORS[i % NOTE_COLORS.length] });
+    }
+    this.step(0, 0);
+  }
+
+  step(k, dt) {
+    this.mat.uniforms.uK.value = k;
+    for (const m of this.hoops) {
+      const g = clamp01((k - m.userData.late) / 0.6);
+      const go = easeOut(g);
+      m.position.z = 0.6 + go * this.far;
+      m.scale.setScalar(this.size * (0.5 + 1.3 * go));
+      m.material.uniforms.uOn.value = g > 0 && g < 1 ? 1 - g * g : 0;
+    }
+    this.light.scale.setScalar(3 * this.size * (1 - k));
+    const n = dt > 0 && k < 0.6 ? Math.round(dt * 70) : 0;
+    for (let i = 0; i < n; i++) {
+      const z = 0.6 + Math.random() * easeOut(clamp01(k / 0.6)) * this.far;
+      const p = this.at((Math.random() - 0.5) * 1.2 * this.size, (Math.random() - 0.5) * this.size, z);
+      const v = this.way((Math.random() - 0.5) * 1.2, 0.6 + Math.random() * 1.2, 2 + Math.random() * 3);
+      this.effects.add(i % 3 ? 'note' : 'sparkle', p.x, p.y, p.z, { vx: v.x, vy: v.y, vz: v.z, straight: true, size: 0.22 + Math.random() * 0.16, life: 0.5 + Math.random() * 0.3, drag: 1.6, spin: 3, color: NOTE_COLORS[i % NOTE_COLORS.length] });
+    }
+  }
+}
+
 export function soulShows(scene, effects, spec, frame, { empty = true, near = 1 } = {}) {
   const out = [];
   const arm = 1.2;
@@ -942,6 +1036,9 @@ export function soulShows(scene, effects, spec, frame, { empty = true, near = 1 
         break;
       case 'kingdom':
         out.push(new DawnFire(scene, effects, frame, { far: (arm + (spec.line ?? 6)) * near, size }));
+        break;
+      case 'melody':
+        out.push(new PowerChord(scene, effects, frame, { reach: (arm + (spec.round ?? 2.4)) * near + 0.3, far: (arm + (spec.line ?? 5.4)) * near, size }));
         break;
       default:
         break;

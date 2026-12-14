@@ -3611,11 +3611,23 @@ export class Room {
   // What someone does on a stage of Melody Isle, as their page says: ▶ to
   // start the song waiting (go), or how their notes went (hit: gig.js hits).
   // Each note missed in the boss's song is a knock off their HP; out of it,
-  // they sit out a moment (and the boss gets a heart back).
+  // they sit out a moment (and the boss gets a heart back). Or one of its
+  // treasure chests (by its spot) opened with a key, the stage won or not:
+  // everyone sees it, and whoever opened it spends the key and gets what is
+  // inside (game.js chestWon) — a part of a soul weapon, too, out of a golden
+  // one (soulOp).
   gigOp(conn, p, msg) {
     const gig = this.adventure?.gig;
-    if (!gig || this.adventure.won) return;
+    if (!gig) return;
     const now = this.now();
+    if (msg.op === 'chest') {
+      const c = gig.openChest(msg.i, now);
+      if (!c) return;
+      p.chestAt = now;
+      this.broadcast({ t: 'gx', k: 'chest', i: c.i, pid: p.id });
+      return;
+    }
+    if (this.adventure.won) return;
     switch (msg.op) {
       case 'go': {
         const out = gig.go(now);
@@ -3631,7 +3643,8 @@ export class Room {
           this.broadcast({ t: 'gx', k: 'down', pid: p.id });
           break;
         }
-        if (!gig.isBoss || !got.misses || gig.state !== 'play') break;
+        // (Nothing knocks anyone looking at a part of a soul weapon: soulOp.)
+        if (!gig.isBoss || !got.misses || gig.state !== 'play' || now - (p.partAt ?? -Infinity) < PART_SAFE_MS) break;
         const n = got.misses * GIG_MISS_BUMP * (1 + Math.max(0, this.adventure.level - 18) * 0.1) * (hasPower(p.look, 'armor') ? 0.5 : 1);
         p.hp = Math.round(hpAfterBump(p.hp, n));
         p.bumpAt = now;
@@ -3879,6 +3892,7 @@ export class Room {
       const near = Array.isArray(msg.at) && msg.at.length === 3 && msg.at.every(finite) && Math.hypot(msg.at[0] - p.s[0], msg.at[1] - p.s[1], msg.at[2] - p.s[2]) < 9;
       const at = (near ? msg.at : p.s.slice(0, 3)).map((v) => +v.toFixed(2));
       p.safeUntil = Math.max(p.safeUntil ?? 0, now + PART_SAFE_MS);
+      p.partAt = now;
       this.broadcast({ t: 'soul', op: 'part', pid: p.id, w: w.key, i: msg.i, at });
     } else if ((msg.op === 'forged' || msg.op === 'won') && w) this.broadcast({ t: 'soul', op: msg.op, pid: p.id, w: w.key });
     else if (msg.op === 'fused' && soulWeapon(msg.key)?.souls.length > 1) this.broadcast({ t: 'soul', op: 'fused', pid: p.id, key: msg.key });

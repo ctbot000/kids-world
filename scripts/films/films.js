@@ -42,7 +42,8 @@ import { BATTLE_ICONS } from '/js/shared/isle-battles.js';
 import { Lanes } from '/js/gig/lanes.js';
 import { arrange } from '/js/shared/gig/band.js';
 import { chart } from '/js/shared/gig/chart.js';
-import { CHAPTERS, EPISODES, RAINBOW } from '/js/shared/isle-story.js';
+import { CHAPTERS, RAINBOW } from '/js/shared/isle-story.js';
+import { soulOf } from '/js/shared/souls.js';
 import { laneAt } from '/js/shared/nod/attacks.js';
 import { NOD_BOSSES } from '/js/shared/nod/bosses.js';
 import { add as plus, cross, flatUnit, sub, turn, unit } from '/js/shared/nod/shape.js';
@@ -3978,7 +3979,6 @@ function ending8() {
 // road the notes come down.
 const MELODY_FROM = CHAPTERS.findIndex((ch) => ch.episode === 9) + 1;
 const MELODY_CHAPTERS = CHAPTERS.filter((ch) => ch.episode === 9);
-const MELODY = EPISODES.find((ep) => ep.n === 9);
 // The riser, where a bandleader stands facing the crowd.
 const RISER = { x: 16, y: 3.4, z: 9.8 };
 // Where the i-th player stands to play (as GigView spot has it).
@@ -4038,13 +4038,13 @@ function goldenNote(size = 1, glow = 2.6) {
   return g;
 }
 
-// A Concert Ticket: a golden card with a pink stripe (the episode's ticket's
-// own colours), shining. (Plain standard materials: it is given out in the
+// A Concert Ticket: a golden card with a pink stripe (the colours of the
+// episode's soul weapon, as every ticket's are), shining. (Plain standard materials: it is given out in the
 // Lost Kingdom, drawn by its WebGPU renderer.)
 function concertTicket(size = 1) {
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.62, 0.04), new THREE.MeshStandardMaterial({ color: '#ffd23f', emissive: MELODY.ticket.glow, emissiveIntensity: 0.55, metalness: 0.4, roughness: 0.35 })));
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.64, 0.05), new THREE.MeshStandardMaterial({ color: MELODY.ticket.color, emissive: MELODY.ticket.color, emissiveIntensity: 0.45, roughness: 0.4 }));
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.62, 0.04), new THREE.MeshStandardMaterial({ color: '#ffd23f', emissive: soulOf('melody').glow, emissiveIntensity: 0.55, metalness: 0.4, roughness: 0.35 })));
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.64, 0.05), new THREE.MeshStandardMaterial({ color: soulOf('melody').color, emissive: soulOf('melody').color, emissiveIntensity: 0.45, roughness: 0.4 }));
   stripe.position.x = 0.36;
   g.add(stripe);
   g.scale.setScalar(size);

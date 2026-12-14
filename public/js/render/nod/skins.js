@@ -522,7 +522,7 @@ const satin = {
 
 // Where a weapon's soul is fought (shared/nod/worlds/souls.js): what its world is
 // made of (uKind: night glass, pearl, a wild hill, a gong, drawing paper, moondust,
-// the pages of a storybook),
+// the pages of a storybook, a record),
 // with a great circle of light let into the top of it, a star of as many points as
 // the weapon has parts.
 const rune = {
@@ -622,7 +622,7 @@ const rune = {
       bend += nSlope(p * 2.2, 0.1) * 0.25;
       rough = 0.9;
       fuzz = 0.6;
-    } else {
+    } else if (uKind < 6.5) {
       // A storybook's pages: rows of words, a fold down the middle (x = 0), the
       // edges of its leaves round the sides, and its blue cover underneath.
       float tooth = nNoise(p * 9.0);
@@ -641,6 +641,19 @@ const rune = {
       bend += nSlope(p * 4.0, 0.06) * 0.15;
       rough = 0.85;
       fuzz = 0.2;
+    } else {
+      // A record: black, its grooves catching the light as it turns, its label
+      // in the middle.
+      float rr = length(p.xz);
+      float groove = sin(rr * 26.0);
+      float track = smoothstep(0.02, 0.0, abs(fract(r * 5.0) - 0.06) - 0.02);
+      albedo = uColor * (1.0 + 0.3 * groove * (1.0 - track));
+      float fan = pow(abs(cos(a - uTime * 0.25)), 14.0) + pow(abs(cos(a - uTime * 0.25 + 0.7)), 30.0) * 0.6;
+      albedo += vec3(0.55, 0.4, 0.75) * fan * 0.14 * (0.6 + 0.4 * groove) * top;
+      float lab = smoothstep(0.21, 0.2, r) * top;
+      albedo = mix(albedo, mix(uColor2, uGlow2, smoothstep(0.02, 0.0, abs(r - 0.17) - 0.006)), lab);
+      bend += vec3(p.x, 0.0, p.z) / max(rr, 0.1) * cos(rr * 26.0) * 0.2 * (1.0 - lab) * top;
+      rough = mix(0.3, 0.6, lab);
     }
     // The circle of light.
     float k = 0.0;
@@ -661,7 +674,7 @@ const rune = {
       k = min(1.0, k) * top;
     }
     albedo = mix(albedo, line_, k * 0.35);
-    glow += line_ * k * pulse * ((uKind > 3.5 && uKind < 4.5) || uKind > 5.5 ? 0.3 : uKind > 0.5 && uKind < 1.5 ? 0.35 : 0.85);
+    glow += line_ * k * pulse * ((uKind > 3.5 && uKind < 4.5) || (uKind > 5.5 && uKind < 6.5) ? 0.3 : uKind > 0.5 && uKind < 1.5 ? 0.35 : 0.85);
   `,
 };
 
