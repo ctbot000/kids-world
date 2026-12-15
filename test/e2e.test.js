@@ -10922,33 +10922,46 @@ test('a broadcast station: Go live puts your camera and microphone on a TV on an
   const url = `http://127.0.0.1:${games.address().port}/?p2p=1&signal=${encodeURIComponent(signal)}`;
   const host = await openPlayer(url, { name: 'Happy Panda', look: { animal: 'panda' } }, fakeMedia);
   const guest = await openPlayer(url, { name: 'Brave Fox' }, null);
-  // Each on an island of their own: a broadcast station on one, a Retro TV on the other, beside the start.
+  // Each on an island of their own: a broadcast station on one, a Retro TV on
+  // the other, beside the start, on the first ground east of it as flat as
+  // two blocks side by side, at whatever height. (Candy Island is hilly: as
+  // high as the start, there may be none in 40 blocks, and a TV put that
+  // high there anyway hung out of reach above the ground, with no 📺 Watch.)
   const put = (page, id) =>
     page.evaluate((id) => {
       const kw = window.kidsWorld;
       const room = kw.session.link.room;
+      const w = room.world;
       const b = kw.game.me.body;
       const z = Math.floor(b.z);
-      const ground = room.world.top(Math.floor(b.x), z);
       let x = Math.floor(b.x) + 3;
-      while (x < Math.floor(b.x) + 40 && (room.world.top(x, z) !== ground || room.world.top(x - 1, z) !== ground)) x++;
-      room.natureCell([x, ground + 1, z], id);
+      while (x < Math.floor(b.x) + 40 && (w.top(x, z) !== w.top(x - 1, z) || w.top(x, z) < w.sea)) x++;
+      if (w.top(x, z) !== w.top(x - 1, z) || w.top(x, z) < w.sea) throw new Error(`no flat ground east of the start on island ${w.seed} (${w.theme})`);
+      const y = w.top(x, z) + 1;
+      room.natureCell([x, y, z], id);
       for (const c of [...room.critters.list]) {
         if (Math.hypot(c.x - x, c.z - z) < 16) {
           room.critters.remove(c.id);
           room.broadcast({ t: 'cdel', id: c.id, by: 0 });
         }
       }
-      return { x, y: ground + 1, z, id };
+      return { x, y, z, id };
     }, id);
+  // Where the station and the TV were put, for a failure's message.
+  const spots = {};
   try {
     await makeIsland(host, { online: false, theme: 'Flat Land' });
     await makeIsland(guest, { online: false, theme: 'Candy Island' });
     await until(host, () => window.kidsWorld.keeper.state === 'ready');
     await until(guest, () => window.kidsWorld.keeper.state === 'ready');
     assert.notEqual(await host.evaluate(() => window.kidsWorld.game.code), await guest.evaluate(() => window.kidsWorld.game.code));
-    const at = await put(host, BROADCAST_STATION);
-    const tvAt = await put(guest, RETRO_TV);
+    // Toasts go in a few seconds, sooner than a busy computer may look for them.
+    await guest.evaluate(() => {
+      window.toasted = [];
+      new MutationObserver(() => window.toasted.push(document.getElementById('toasts').textContent)).observe(document.getElementById('toasts'), { childList: true });
+    });
+    const at = (spots.station = await put(host, BROADCAST_STATION));
+    const tvAt = (spots.tv = await put(guest, RETRO_TV));
     const standBy = (page, at) =>
       page.evaluate((at) => {
         const kw = window.kidsWorld;
@@ -10978,7 +10991,7 @@ test('a broadcast station: Go live puts your camera and microphone on a TV on an
     assert.equal(await host.evaluate(() => window.kidsWorld.ui.sound.hushed), true, 'no island music under the show');
 
     // The friend on the other island is told, and the TV has the 📹 On Air channel, with the camera's picture and sound.
-    await until(guest, () => document.querySelectorAll('.tv-channel').length === 6 && [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Happy Panda is on air')));
+    await until(guest, () => document.querySelectorAll('.tv-channel').length === 6 && window.toasted.some((t) => t.includes('Happy Panda is on air')));
     await guest.keyboard.press('6');
     await until(guest, () => document.querySelector('video.tv-live')?.videoWidth > 0, undefined, 45000 * SLOW);
     assert.match(await guest.$eval('.tv-name', (el) => el.textContent), /^6 · 📹 On Air: Happy Panda$/);
@@ -11027,6 +11040,69 @@ test('a broadcast station: Go live puts your camera and microphone on a TV on an
     await until(guest, () => document.querySelectorAll('.tv-channel').length === 5);
     assert.equal(await host.evaluate(() => window.kidsWorld.ui.sound.hushed), false, 'and the music back');
     assert.deepEqual(pageErrors, []);
+  } catch (error) {
+    // How the show stood on each side, for a failure's message (one beside
+    // the TV with no 📺 Watch, the TV out of reach, took these to find). A TV
+    // gives up on a call that fails or brings no picture in 20 s (tv-live.js),
+    // saying so where the picture would be; its button needs the TV in reach
+    // and nothing before it (game.js tvTarget), the game going, and the page
+    // drawing frames.
+    const look = (page, fn, arg) => page.evaluate(fn, arg).catch((e) => `failed to look: ${e.message}`);
+    const beside = async (spot) => {
+      const g = window.kidsWorld.game;
+      const b = g.me.body;
+      // (A page drawing no frames updates neither the game nor its buttons.)
+      const frames = await new Promise((done) => {
+        let n = 0;
+        let counting = true;
+        const tick = () => counting && (n++, requestAnimationFrame(tick));
+        requestAnimationFrame(tick);
+        setTimeout(() => ((counting = false), done(n)), 1000);
+      });
+      const w = g.world;
+      // One more step of the game, by hand: what stops it, if anything does.
+      let update = 'ran';
+      try {
+        g.update(1 / 60, window.kidsWorld.input);
+      } catch (e) {
+        update = String(e.stack).slice(0, 800);
+      }
+      return {
+        framesInASecond: frames,
+        update,
+        island: { seed: w.seed, theme: w.theme, W: w.W, spawn: w.spawn },
+        block: spot && { want: spot.id, game: g.world.get(spot.x, spot.y, spot.z), room: window.kidsWorld.session?.link.room?.world.get(spot.x, spot.y, spot.z) },
+        me: [b.x, b.y, b.z].map((v) => Math.round(v * 100) / 100),
+        on: { ground: b.onGround, flying: b.flying, riding: Boolean(g.riding), aboard: Boolean(g.aboard), seat: Boolean(g.seat), dizzy: g.dizzy },
+        targets: Object.fromEntries(['tv', 'station', 'ride', 'seat', 'arcade', 'gasha', 'piano'].map((k) => [k, g[`${k}Target`] ? (g[`${k}Target`].name ?? g[`${k}Target`]) : null])),
+      };
+    };
+    const show = {
+      // (Unseen otherwise: node drops what afterEach throws for a test already failing.)
+      pageErrors: { count: pageErrors.length, first: [...new Set(pageErrors)].slice(0, 3) },
+      keeper: keeper.onAir && { name: keeper.onAir.name, station: keeper.onAir.station },
+      stationSide: await look(host, beside, spots.station),
+      tvSide: await look(guest, beside, spots.tv),
+      station: await look(host, () => ({
+        onAir: window.kidsWorld.ui.onAir,
+        status: document.querySelector('.station-status')?.textContent,
+        tag: document.querySelector('.station-tag') ? !document.querySelector('.station-tag').hidden : undefined,
+        camera: document.querySelector('video.station-camera')?.videoWidth,
+      })),
+      tv: await look(guest, () => {
+        const v = document.querySelector('video.tv-live');
+        return {
+          onAir: window.kidsWorld.ui.onAir,
+          channels: document.querySelectorAll('.tv-channel').length,
+          name: document.querySelector('.tv-name')?.textContent,
+          said: document.querySelector('.tv-said')?.textContent,
+          video: v && { ready: v.readyState, width: v.videoWidth, tracks: v.srcObject?.getTracks().map((t) => `${t.kind} ${t.readyState}`) },
+          toasted: window.toasted,
+        };
+      }),
+    };
+    error.message += `; the show: ${JSON.stringify(show)}`;
+    throw error;
   } finally {
     await host.browserContext().close();
     await guest.browserContext().close();

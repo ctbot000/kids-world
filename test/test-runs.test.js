@@ -214,8 +214,8 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false',
 
 // A project of its own with this test.mjs, an end-to-end test file (as every
 // project test.mjs runs has) and one more, committed; uses: a package one more
-// imports, which the project's own node_modules has.
-async function project({ fail = false, uses = '', flaky = false } = {}) {
+// imports, which the project's own node_modules has; files: more, by path.
+async function project({ fail = false, uses = '', flaky = false, files = {} } = {}) {
   const dir = await tempDir();
   const repo = join(dir, 'repo');
   await mkdir(join(repo, 'scripts'), { recursive: true });
@@ -226,6 +226,7 @@ async function project({ fail = false, uses = '', flaky = false } = {}) {
   await writeFile(join(repo, 'test/sums.test.js'), file('sums', fail ? 'assert.equal(1 + 1, 3)' : 'assert.equal(1 + 1, 2)'));
   // Fails the first time, in the copy of the commit it runs in, and passes when run again there.
   if (flaky) await writeFile(join(repo, 'test/flaky.test.js'), `import { existsSync, writeFileSync } from 'node:fs';\n${file('fails the first time', "{\n  if (existsSync('.flaked')) return;\n  writeFileSync('.flaked', '');\n  assert.equal('🎈 Drive', '🎂 Sing');\n}")}`);
+  for (const [path, text] of Object.entries(files)) await writeFile(join(repo, path), text);
   if (uses) {
     await writeFile(join(repo, 'test/uses.test.js'), `import two from '${uses}';\n${file('uses', 'assert.equal(two, 2)')}`);
     await writeFile(join(repo, '.gitignore'), 'node_modules/\n');
@@ -337,4 +338,88 @@ test('check.mjs keeps a flaky test, one that failed and passed when run again, w
     flakyTests.map((t) => [t.test, t.runs, t.last.job, t.last.error]),
     [['fails the first time', 1, 'test/flaky.test.js', error]],
   );
+});
+
+// How many times a test has run, in the copy of the commit its run is in.
+const RUNS = `import { appendFileSync, readFileSync } from 'node:fs';
+const runs = (name) => {
+  appendFileSync('.runs', name + '\\n');
+  return readFileSync('.runs', 'utf8').split('\\n').filter((line) => line === name).length;
+};
+`;
+
+test('check.mjs runs only the failed tests again: one that fails again shows what it failed with both times, one that passes then is kept as flaky though its file failed, and a file that failed as a whole runs again whole', async () => {
+  const { repo, data } = await project({
+    files: {
+      // As on 56fff76's push: one test failed, and when run again passed, but another of its file failed.
+      'test/again.test.js': `import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n${RUNS}
+test('passes', () => runs('passes'));
+test('fails the first time', () => {
+  if (runs('flaky') === 1) assert.equal('🎈 Drive', '🎂 Sing');
+});
+test('fails every time', () => assert.equal(\`run \${runs('broken')}\`, 'never'));
+`,
+      // Fails as a whole, outside its tests, the first time.
+      'test/whole.test.js': `import { after, test } from 'node:test';\n${RUNS}
+test('tidies up', () => {});
+after(() => {
+  if (runs('after') === 1) throw new Error('🧹 the tidying up failed');
+});
+`,
+    },
+  });
+  const ran = check(repo, data);
+  assert.equal(ran.status, 1, ran.stdout + ran.stderr);
+  const out = ran.stdout;
+  assert.match(out, /^↻ test\/again\.test\.js: failed after \d+ s \(exit 1\), running its 2 failed tests again:\n {2}✖ fails the first time\n {2}✖ fails every time$/m);
+  assert.match(out, /^↻ test\/whole\.test\.js: failed after \d+ s \(exit 1\), running it again:\n {2}✖ test\/whole\.test\.js$/m);
+  assert.match(out, /^✔ test\/whole\.test\.js: 1 tests, \d+ s, passing on run 2$/m);
+
+  // The failed file: what it failed with when run again, and before.
+  const failure = out.slice(out.indexOf('\n✖ test/again.test.js'), out.indexOf('Passed only when run again'));
+  assert.match(failure, /^✖ test\/again\.test\.js: failed after \d+ s \(exit 1\), on run 2$/m);
+  assert.match(failure, /^ {2}'run 2' !== 'never'$/m, 'what it failed with this time');
+  assert.match(failure, /^✔ fails the first time \(/m);
+  assert.doesNotMatch(failure, /✔ passes \(/, 'the test that passed was not run again');
+  assert.match(failure, /^Run 1 of test\/again\.test\.js had failed after \d+ s \(exit 1\):\n {2}✖ fails the first time\n {6}AssertionError/m);
+  assert.match(failure, /^ {2}✖ fails every time\n {6}AssertionError \[ERR_ASSERTION\]: Expected values to be strictly equal:\n {6}\n {6}'run 1' !== 'never'$/m, 'and what it failed with the first time');
+
+  // The tests that passed when run again are flaky, the one in the file that failed too.
+  assert.match(out, /^Passed only when run again \(flaky\):$/m);
+  assert.match(out, /^ {2}fails the first time \(test\/again\.test\.js\)\n {6}AssertionError/m);
+  assert.match(out, /^ {2}test\/whole\.test\.js \(test\/whole\.test\.js\)\n {6}Error: 🧹 the tidying up failed$/m);
+  assert.match(out, /^✖ 6 of 7 tests passed, 1 failed, in \d+ s: test\/again\.test\.js$/m);
+
+  const [run] = await new TestRuns({ dir: data }).list();
+  assert.equal(run.status, 'failed');
+  assert.deepEqual(run.failed, ['test/again.test.js']);
+  assert.deepEqual(run.counts, { tests: 7, pass: 6, fail: 1, cancelled: 0, skipped: 0 });
+  assert.deepEqual(run.flaky.toSorted(), ['fails the first time (test/again.test.js)', 'test/whole.test.js (test/whole.test.js)']);
+  const flakes = Object.fromEntries(run.flakes.map((f) => [f.test, f]));
+  assert.equal(flakes['fails the first time'].job, 'test/again.test.js');
+  assert.match(flakes['fails the first time'].error, /^\+ '🎈 Drive'\n- '🎂 Sing'$/m);
+  assert.match(flakes['test/whole.test.js'].error, /^Error: 🧹 the tidying up failed$/m);
+  assert.doesNotMatch(flakes['test/whole.test.js'].error, /kids-world-check-/, 'named from the project');
+  const again = run.jobs.find((j) => j.name === 'test/again.test.js');
+  assert.ok(again.ok === false && again.again > 0, JSON.stringify(again));
+});
+
+test('check.mjs fails a failed test that is not there to run again by its name, rather than pass it for not running', async () => {
+  const { repo, data } = await project({
+    files: {
+      'test/gone.test.js': `import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n${RUNS}
+if (runs('file') === 1) test('there only the first time', () => assert.fail('🙈'));
+test('always there', () => {});
+`,
+    },
+  });
+  const ran = check(repo, data);
+  assert.equal(ran.status, 1, ran.stdout + ran.stderr);
+  assert.match(ran.stdout, /^↻ test\/gone\.test\.js: failed after \d+ s \(exit 1\), running its failed test again:\n {2}✖ there only the first time$/m);
+  assert.match(ran.stdout, /^✖ test\/gone\.test\.js: ran 0 of the 1 tests it was to run again, not “there only the first time”, on run 2$/m);
+  assert.doesNotMatch(ran.stdout, /Passed only when run again/);
+  const [run] = await new TestRuns({ dir: data }).list();
+  assert.deepEqual(run.failed, ['test/gone.test.js']);
+  assert.deepEqual(run.counts, { tests: 5, pass: 4, fail: 1, cancelled: 0, skipped: 0 });
+  assert.deepEqual(run.flakes, []);
 });
