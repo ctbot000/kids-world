@@ -1547,21 +1547,21 @@ export class Renderer {
       cam.far = 400;
       cam.updateProjectionMatrix();
     }
-    const night = GIG_THEMES[gig.key]?.night;
+    const { night, light: lit = 1 } = GIG_THEMES[gig.key] ?? {};
     const env = this.env;
     env.day = night ? 0.3 : 1;
     env.daylight = night ? 0.45 : 1;
     this.scene.fog = null;
     this.sun.color.set(night ? '#c9b8ff' : '#fff3dc');
-    this.sun.intensity = night ? 1.5 : 2.1;
+    this.sun.intensity = (night ? 1.5 : 2.1) * lit;
     tmpV.set(-0.3, 0.8, 0.5).normalize();
     env.sunDir = tmpV.clone();
     this.aimSun({ x: 16, y: 2, z: 16 }, tmpV);
     this.hemi.position.set(0, 1, 0);
     this.hemi.color.set(night ? '#6a5aa8' : '#cfe8ff');
     this.hemi.groundColor.set(night ? '#2a1a3a' : '#e8d2a8');
-    this.hemi.intensity = night ? 1.1 : 1.25;
-    toyLight.studio.value = night ? 0.7 : 1.0;
+    this.hemi.intensity = (night ? 1.1 : 1.25) * lit;
+    toyLight.studio.value = (night ? 0.7 : 1.0) * lit;
     toyLight.rim.value = night ? 0.6 : 0.3;
     toyLight.rimColor.value.set(night ? '#c9a2ff' : '#fff6e0');
     this.effects.setUp(null);

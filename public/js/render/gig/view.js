@@ -25,11 +25,13 @@ const EYE = { x: 0, y: 4.6, z: 15.5 };
 const AIM = { x: 0, y: 3.6, z: -2 };
 
 // Each chapter's look: its sky (top and horizon), the ground, the stage, the
-// colours of its lights, whether it is night, its band and its crowd.
+// colours of its lights, whether it is night, its band and its crowd; and
+// how bright its light is (light, 1 when not given: Oompah Square's pale
+// paint glares white in the full sun, its bandleader lost in the glow).
 export const GIG_THEMES = {
   bongo: { sky: ['#4fb8ff', '#ffe2a8'], ground: '#f1d49a', stage: '#c88a4a', trim: '#7a4a22', lights: ['#ff7b54', '#ffd166', '#06d6a0', '#ff5d8f'], night: false, band: ['crab', 'turtle', 'monkey'], crowd: ['crab', 'seagull', 'turtle', 'dolphin', 'flamingo', 'monkey', 'duck', 'bunny'] },
   whistle: { sky: ['#6cc4ff', '#dff7cf'], ground: '#68b84f', stage: '#8a5a2c', trim: '#5a3a1a', lights: ['#ffd27a', '#a8ff8f', '#ff9ec8', '#8fd8ff'], night: false, band: ['bunny', 'sheep', 'duck'], crowd: ['bunny', 'sheep', 'duck', 'bird', 'chick', 'pony', 'reindeer', 'cow'] },
-  oompah: { sky: ['#86ceff', '#fff0cf'], ground: '#b9a27f', stage: '#d9c4a0', trim: '#d1352f', lights: ['#ffd23f', '#ff5d5d', '#ffffff', '#5db8ff'], night: false, band: ['penguin', 'penguin', 'penguin'], crowd: ['penguin', 'dog', 'cow', 'pony', 'sheep', 'bunny', 'duck', 'elephant'] },
+  oompah: { sky: ['#86ceff', '#fff0cf'], ground: '#b9a27f', stage: '#d9c4a0', trim: '#d1352f', lights: ['#ffd23f', '#ff5d5d', '#ffffff', '#5db8ff'], night: false, light: 0.7, band: ['penguin', 'penguin', 'penguin'], crowd: ['penguin', 'dog', 'cow', 'pony', 'sheep', 'bunny', 'duck', 'elephant'] },
   disco: { sky: ['#07042a', '#3a1470'], ground: '#a9a8bd', stage: '#1d1640', trim: '#ff4fd8', lights: ['#ff4fd8', '#4cf2ff', '#fff04c', '#7b5cff'], night: true, band: ['flamingo', 'panda', 'kangaroo'], crowd: ['panda', 'kangaroo', 'flamingo', 'zebra', 'giraffe', 'lion', 'tiger', 'hippo'] },
   humdrum: { sky: ['#140c1c', '#2b1830'], ground: '#3a2418', stage: '#5a3a26', trim: '#c9a24a', lights: ['#ffd98a', '#ff8a5c', '#c9a2ff', '#ffffff'], night: true, band: ['sheep', 'owl', 'polarbear'], crowd: ['sheep', 'polarbear', 'reindeer', 'cow', 'elephant', 'giraffe', 'rhino', 'camel'] },
 };

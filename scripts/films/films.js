@@ -3992,10 +3992,6 @@ const beatOf = (t, bpm) => (((t * bpm) / 60) % 1 + 1) % 1;
 // A concert going: the band playing to the beat, the lights and the crowd
 // as lively as `energy` (0 to 1), from `from` seconds into its song.
 const concert = (bpm, energy = 1, from = 0) => (t) => ({ playing: true, phase: beatOf(t + from, bpm), bpm, energy: typeof energy === 'function' ? energy(t) : energy });
-// How much each stage's bright things glow in the films (a shot's bloom):
-// Oompah Square is all pale paint in strong sun, so close up its glow would
-// whiten the whole picture.
-const MELODY_BLOOM = [1, 1, 0.15, 1, 1];
 const BANDLEADER_SAYS = {
   bongo: 'Boom-ba-boom! All mine!',
   hoot: 'Hoo! Silence, please!',
@@ -4296,7 +4292,6 @@ function intro9() {
       dur: 2.6,
       fixed: true,
       world: isle(MELODY_FROM + i),
-      bloom: MELODY_BLOOM[i],
       cut: i === 0 ? 'flash' : 'cut',
       speak: 0.3,
       lines: [[ch.boss, BANDLEADER_SAYS[ch.boss], { max: 2.05 }]],
@@ -4307,9 +4302,7 @@ function intro9() {
           0.7,
         );
         s.tall = lead.model.top * lead.base;
-        // (No glow round it in Oompah Square, where it would only whiten the
-        // pale houses behind.)
-        prop(goldenNote(0.8, MELODY_BLOOM[i] < 1 ? 0 : 1.6), (t) => ({ x: R.x, y: R.y + s.tall + 0.9 + Math.sin(t * 3) * 0.12, z: R.z, ry: Math.sin(t * 1.5) * 0.6 }));
+        prop(goldenNote(0.8, 1.6), (t) => ({ x: R.x, y: R.y + s.tall + 0.9 + Math.sin(t * 3) * 0.12, z: R.z, ry: Math.sin(t * 1.5) * 0.6 }));
       },
       // (Low enough to stay under the bandstand's roof in Oompah Square.)
       camera: later((s) => (t) => orbit([R.x, R.y + s.tall * 0.6, R.z], 5.5 + s.tall * 0.95, 0.4 + s.tall * 0.12, a0, a0 + 0.3, 2.6, 50)(t)),
@@ -4536,7 +4529,6 @@ function ending9() {
       dur: 2.8,
       fixed: true,
       world: isle(MELODY_FROM + i),
-      bloom: MELODY_BLOOM[i],
       cut: i === 0 ? 'fade' : 'cut',
       gig: concert(bpm, 1),
       setup(s) {

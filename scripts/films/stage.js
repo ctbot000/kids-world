@@ -97,9 +97,6 @@ function gigState(shot, t) {
   return { t: t * 1000, phase: 0, bpm: 100, playing: false, calling: false, energy: 0, ...shot.gig?.(t) };
 }
 
-// Each bloom pass's own strength, as the renderer made it.
-const bloomOf = new WeakMap();
-
 let current = null;
 function useWorld(world) {
   if (current === world) return;
@@ -516,12 +513,6 @@ export async function frame(t) {
   renderer.camera.updateProjectionMatrix();
   focus.set(...cam.look);
   const up = cam.up ?? [0, 1, 0];
-  // How much bright things glow (a shot's bloom: 1 as the game has it).
-  const glow = renderer.bloomPass;
-  if (glow) {
-    if (!bloomOf.has(glow)) bloomOf.set(glow, glow.strength);
-    glow.strength = bloomOf.get(glow) * (shot.bloom ?? 1);
-  }
   renderer.frame(dt, { time, weather: shot.weather ?? 'clear', focus, tornado: null, satIn: 0, up: { x: up[0], y: up[1], z: up[2] }, lit: shot.lit ?? 0, asleep: () => false, zones: shot.zones?.(local) ?? [], ...(renderer.book ? { book: bookState(shot, acting), freeCamera: true } : {}), ...(renderer.gig ? { gig: gigState(shot, acting), freeCamera: true } : {}) });
   ctx.drawImage(renderer.vistaOn && renderer.vistaReady ? renderer.vista.canvas : canvas, 0, 0, W, H);
   // Coming in: a fade from black, or a flash of white.
