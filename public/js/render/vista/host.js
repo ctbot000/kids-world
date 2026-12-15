@@ -145,16 +145,35 @@ export class VistaHost {
     scene.environmentIntensity = this.world.look.sky ?? 0.55;
     scene.fogNode = this.world.look.noHaze ? null : this.hazeNodeMade;
     this.renderer.toneMappingExposure = this.world.look.exposure ?? 1;
+    // (Its shadow map takes the new size by itself: three's ShadowNode.)
     if (sun?.castShadow) {
       const size = SHADOW_SIZE[this.level] ?? 1024;
-      if (sun.shadow.mapSize.x !== size) {
-        sun.shadow.mapSize.set(size, size);
-        sun.shadow.map?.dispose();
-        sun.shadow.map = null;
-      }
+      sun.shadow.mapSize.set(size, size);
     }
     this.finish ??= finishing(this.renderer, scene, camera, this.level);
+    const theirs = sun?.shadow.map;
     this.finish.pipeline.render();
+    this.giveBackShadows(sun, theirs);
+  }
+
+  // Its shaders made before its first picture (the films do, not to wait),
+  // what it cannot draw made fit first (compat.js).
+  async compile(scene, camera, sun) {
+    this.compat.apply(scene, this.world.group);
+    const theirs = sun?.shadow.map;
+    await this.renderer.compileAsync(scene, camera);
+    this.giveBackShadows(sun, theirs);
+  }
+
+  // The sun is the game's renderer's too (WebGL), and each renderer must draw
+  // its shadows into a shadow map of its own. three's ShadowNode makes this
+  // one's and leaves it in sun.shadow.map, where the game's renderer takes it
+  // for its own and draws into it; this one then makes it again under what
+  // still points at the old one: "Destroyed texture" every frame, and the
+  // whole island in shadow, once back in the kingdom after an island with
+  // shadows. So the game's own is put back each time.
+  giveBackShadows(sun, theirs) {
+    if (sun) sun.shadow.map = theirs?.isWebGLRenderTarget ? theirs : null;
   }
 
   // A picture of what is drawn now, as a PNG data URL.

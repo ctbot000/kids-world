@@ -475,11 +475,7 @@ const ease = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 async function vistaReady() {
   for (let i = 0; i < 600 && renderer.vistaOn && !renderer.vistaReady && !renderer.vistaFailed; i++) await new Promise((r) => setTimeout(r, 50));
   // (And its shaders made, the first picture drawn.)
-  if (renderer.vistaReady) {
-    // (What the WebGPU renderer cannot draw made fit first: vista/compat.js.)
-    renderer.vista.compat.apply(renderer.scene, renderer.vista.world.group);
-    await renderer.vista.renderer.compileAsync(renderer.scene, renderer.camera);
-  }
+  if (renderer.vistaReady) await renderer.vista.compile(renderer.scene, renderer.camera, renderer.sun);
 }
 
 // One frame at time t (seconds into the film), as a JPEG data URL.

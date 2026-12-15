@@ -9855,6 +9855,76 @@ test('the isle’s eighth episode, the Lost Kingdom, is drawn by its own WebGPU 
   }
 });
 
+// The Lost Kingdom's renderer (WebGPU) and the game's (WebGL) light the same
+// sun, and each must draw its shadows into a shadow map of its own: the
+// kingdom's was once left in the sun's, the game's drew into it on the next
+// island with shadows, and back in the kingdom every frame failed ("Destroyed
+// texture"), the whole island in shadow. (At the finest picture, where the two
+// shadow maps are the same size.)
+test('back in the Lost Kingdom after a stage of Melody Isle, in the same tab, its shadows are drawn as before', { skip }, async () => {
+  const games = createGameServer({ log: () => {}, publicAdventure: true });
+  await new Promise((done) => games.listen(0, '127.0.0.1', done));
+  const isle = games.publicAdventure;
+  const runOf = (episode) => {
+    const { code } = isle.newRun('Happy Panda', Date.now(), episode);
+    return isle.runs.find((r) => r.entry?.code === code);
+  };
+  const kingdom = runOf(8);
+  const stage = runOf(9);
+  // (Someone who has seen the eighth episode's ending, and both games' intros.)
+  const films = ['intro', 'ending', 'intro2', 'ending2', 'intro3', 'ending3', 'intro4', 'ending4', 'intro5', 'ending5', 'intro6', 'ending6', 'intro7', 'ending7', 'intro8', 'ending8', 'intro9', `intro8@${kingdom.id}.1`, `intro9@${stage.id}.1`];
+  const page = await openPlayer(`http://127.0.0.1:${games.address().port}/`, { name: 'Brave Fox', seenFilms: films, settings: { quality: 'high' } });
+  const gpuErrors = [];
+  page.on('console', (m) => m.type() === 'error' && m.text().includes('WebGPU') && gpuErrors.push(m.text().slice(0, 200)));
+  // Whose the sun's shadow map is (none till one is drawn): never the kingdom's.
+  const shadowMap = () =>
+    page.evaluate(() => {
+      const map = window.kidsWorld.renderer.sun.shadow.map;
+      return map ? (map.isWebGLRenderTarget ? 'the game’s' : 'the kingdom’s') : 'none';
+    });
+  const frames = (n) =>
+    page.evaluate(
+      (n) =>
+        new Promise((done) => {
+          const step = () => (--n <= 0 ? done() : requestAnimationFrame(step));
+          requestAnimationFrame(step);
+        }),
+      n,
+    );
+  const visit = async (run) => {
+    await page.evaluate((c) => window.kidsWorld.ui.handlers.visit(c), run.entry.code);
+    await until(page, (c) => window.kidsWorld.session?.started && window.kidsWorld.game?.code === c, run.entry.code, 60000 * SLOW);
+  };
+  try {
+    await clickButton(page, '⚔️ Adventure');
+    await clickButton(page, 'Adventure Isle');
+    await until(page, (c) => document.querySelector(`#modal .isle-game[data-code="${c}"]`), kingdom.entry.code);
+    await page.click(`#modal .isle-game[data-code="${kingdom.entry.code}"]`);
+    await inGame(page);
+    await until(page, () => window.kidsWorld.renderer.vistaReady || window.kidsWorld.renderer.vistaFailed, null, 60000);
+    const ready = await page.evaluate(() => window.kidsWorld.renderer.vistaReady && window.kidsWorld.renderer.sun.castShadow);
+    assert.ok(ready, 'the kingdom drawn by its own renderer, with the sun’s shadows');
+    await frames(10);
+    assert.notEqual(await shadowMap(), 'the kingdom’s');
+    // A stage of Melody Isle: the game's renderer, with the sun's shadows.
+    await visit(stage);
+    await until(page, () => window.kidsWorld.renderer.gig && !window.kidsWorld.renderer.vistaOn);
+    await frames(10);
+    assert.equal(await shadowMap(), 'the game’s');
+    // Back in the kingdom.
+    await visit(kingdom);
+    await until(page, () => window.kidsWorld.renderer.vistaReady, null, 60000);
+    gpuErrors.length = 0;
+    await frames(20);
+    assert.deepEqual(gpuErrors, []);
+    assert.equal(await shadowMap(), 'the game’s');
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await page.browserContext().close();
+    await games.shutdown();
+  }
+});
+
 // The sixth episode, the Land of Nod (shared/nod/): no island and not one block,
 // but a sky of little worlds (render/nod/), each with a down of its own. The card
 // and the story tell of its nightmares; you walk right round a world and the
