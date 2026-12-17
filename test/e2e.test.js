@@ -1668,9 +1668,13 @@ test('a moving walkway carries you along its belt as you stand still and off at 
     // Clear ground for it, and past its end.
     for (let i = -1; i < 7; i++) for (let h = 0; h < 3; h++) if (room.world.get(x + i, y + h, z)) room.natureCell([x + i, y + h, z], 0);
     for (let i = 0; i < 4; i++) room.natureCell([x + i, y, z], B.turnedTo(B.WALKWAY, 2));
+    // No animals: one standing just past the end pushes you back onto the
+    // belt each time it carries you off, round and round (a pony there
+    // keeps you riding at x + 3.8).
+    for (const c of [...room.critters.list]) room.critters.remove(c.id);
     return { x, y, z };
   });
-  await until(page, (c) => window.kidsWorld.game.world.get(c.x + 3, c.y, c.z) !== 0, foot);
+  await until(page, (c) => window.kidsWorld.game.world.get(c.x + 3, c.y, c.z) !== 0 && window.kidsWorld.game.critters.size === 0, foot);
   await page.evaluate((c) => Object.assign(window.kidsWorld.game.me.body, { x: c.x + 0.1, y: c.y, z: c.z + 0.5, vx: 0, vy: 0, vz: 0 }), foot);
   await page.evaluate(() => window.kidsWorld.step(1 / 60, 20));
   const on = await page.evaluate(() => ({ riding: Boolean(window.kidsWorld.game.escalator), x: window.kidsWorld.game.me.body.x }));
@@ -7161,6 +7165,10 @@ test('Adventure Isle with a friend: a camp’s monster popped with X from up clo
     await until(guest, (id) => window.kidsWorld.game.adventure.camps.get(id).freed && window.kidsWorld.isle.data.stats.freed === 1, c.id);
     assert.equal(await host.evaluate(() => window.kidsWorld.isle.data.stats.freed), 1);
     await until(host, () => document.querySelector('#hearts .camps')?.textContent === '🚩 1/3');
+    // No key quiz for the camp coming up: its window opens by itself 4.5 s after
+    // the camp is freed, and takes the click meant for the friend when getting
+    // to that click is that slow (as on a busy machine).
+    for (const page of [host, guest]) await page.evaluate(() => (window.kidsWorld.game.keyOffers.length = 0));
     // The guest out of hearts, knocked back towards the middle of the camp to sit dizzy there,
     // and the host, beside them, taps them to help them up (through the flowers of the camp freed).
     await stand(guest, 2.5, 0);
