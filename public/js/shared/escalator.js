@@ -21,7 +21,7 @@
 // walkway, none of it) plus the escalator's `rise`, and on a walkway's belt
 // `lift` more.
 import { BLOCKS } from './blocks.js';
-import { bodyOverlapsSolid, MOVE } from './physics.js';
+import { bodyOverlapsSolid, MOVE, pushOut } from './physics.js';
 
 // How fast the steps go: blocks a second along, and as many up (or down).
 export const ESCALATOR_SPEED = 1.8;
@@ -136,20 +136,24 @@ export function boardEscalator(world, b, fromY = b.y) {
 const approach = (v, target, rate) => (v < target ? Math.min(target, v + rate) : Math.max(target, v - rate));
 
 // Whether a body standing at a along escalator e (on the floor, past an
-// end) would be in a block.
-function blocked(world, b, e, a) {
+// end) would be in a block, or in someone standing there (others, as
+// physics.js keepApart has them).
+function blocked(world, b, e, a, others) {
   const at = { x: e.mid, y: feetAt(e, a), z: e.mid, radius: b.radius, height: b.height };
   if (e.alongX) at.x = a * e.s;
   else at.z = a * e.s;
-  return bodyOverlapsSolid(world, at);
+  if (bodyOverlapsSolid(world, at)) return true;
+  const { dx, dz } = pushOut(at, others);
+  return dx !== 0 || dz !== 0;
 }
 
 // Carries a body along its ride for dt seconds. walk: how fast it walks
 // along the escalator itself (blocks a second, less than 0 back down its
-// run); jump: how fast a hop goes up, if one starts now. What happened, as
+// run); jump: how fast a hop goes up, if one starts now; others: everyone
+// standing about (as physics.js keepApart has them). What happened, as
 // physics.js stepBody says it, and whether it stepped off an end (off) or
 // the steps under it are gone (gone: picked up, or flown off), to fall.
-export function stepEscalator(world, b, ride, dt, { walk = 0, jump = 0, accel = MOVE.groundAccel, gravity = MOVE.gravity } = {}) {
+export function stepEscalator(world, b, ride, dt, { walk = 0, jump = 0, accel = MOVE.groundAccel, gravity = MOVE.gravity, others = [] } = {}) {
   const events = { jumped: false, landed: 0, splashed: false, bumped: false, off: false, gone: false };
   // The steps under the feet still there, and the escalator as long as it
   // is now (built on, or a piece picked up). A body that is somewhere else
@@ -164,8 +168,10 @@ export function stepEscalator(world, b, ride, dt, { walk = 0, jump = 0, accel = 
   ride.v = approach(ride.v, ride.way * ESCALATOR_SPEED + walk, accel * dt);
   let a = ride.a + ride.v * dt;
   // At an end, out onto the floor beyond, unless something stands in the
-  // way there: then the steps keep you at the end.
-  if ((a > ride.to && blocked(world, b, ride, ride.to + STEP_OFF)) || (a < ride.from && blocked(world, b, ride, ride.from - STEP_OFF))) {
+  // way there: then the steps keep you at the end. Someone standing there
+  // too, until they go (stepping off into them, you would be pushed back
+  // out of them onto the steps, to be carried off again and again).
+  if ((a > ride.to && blocked(world, b, ride, ride.to + STEP_OFF, others)) || (a < ride.from && blocked(world, b, ride, ride.from - STEP_OFF, others))) {
     a = Math.min(ride.to, Math.max(ride.from, a));
     ride.v = 0;
   }

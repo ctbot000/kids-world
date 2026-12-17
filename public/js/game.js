@@ -9845,12 +9845,13 @@ export class Game extends EventTarget {
 
   // Carried along the escalator you are on, walking along it (the part of
   // where you head that goes along it) and hopping as you like; at its end,
-  // or with the steps gone from under you, off you go on your own.
+  // or with the steps gone from under you, off you go on your own (kept at
+  // the end while someone stands in the way there).
   rideEscalator(dt, mx, mz, jump, run, gear) {
     const move = { ...MOVE, ...gear };
     const ride = this.escalator;
     const walk = (mx * ride.dx + mz * ride.dz) * (run ? move.run : move.walk);
-    const events = stepEscalator(this.world, this.me.body, ride, dt, { walk, jump: jump ? move.jump : 0, accel: move.groundAccel, gravity: move.gravity });
+    const events = stepEscalator(this.world, this.me.body, ride, dt, { walk, jump: jump ? move.jump : 0, accel: move.groundAccel, gravity: move.gravity, others: this.standing() });
     if (events.off || events.gone) this.escalator = null;
     return events;
   }

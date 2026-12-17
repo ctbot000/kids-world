@@ -1689,6 +1689,28 @@ test('a moving walkway carries you along its belt as you stand still and off at 
   assert.ok(!end.riding && end.x > foot.x + 4.3 && end.x < foot.x + 5, `off past its end (${JSON.stringify(end)})`);
   assert.equal(end.y, foot.y, 'on the ground');
   assert.ok(end.sticker, 'a sticker for the ride');
+  // A pony standing just past its end: the belt keeps you at the end, on it
+  // only the once, until the pony goes; then off you step.
+  await page.evaluate((c) => Object.assign(window.kidsWorld.game.me.body, { x: c.x - 3, y: c.y, z: c.z + 0.5, vx: 0, vy: 0, vz: 0 }), foot);
+  const pony = await page.evaluate((c) => {
+    const p = window.kidsWorld.session.link.room.critters.add('pony', c.x + 4.5, c.y, c.z + 0.5);
+    Object.assign(p, { timer: 1e9, yaw: 0 });
+    return p.id;
+  }, foot);
+  await until(page, ({ id, x }) => Math.abs((window.kidsWorld.game.critters.get(id)?.model.group.position.x ?? 0) - x) < 0.05, { id: pony, x: foot.x + 4.5 });
+  const held = await page.evaluate((c) => {
+    const kw = window.kidsWorld;
+    const before = kw.profile.data.stats.walkways;
+    Object.assign(kw.game.me.body, { x: c.x + 0.1, y: c.y, z: c.z + 0.5, vx: 0, vy: 0, vz: 0 });
+    kw.step(1 / 60, 180);
+    return { x: kw.game.me.body.x, riding: Boolean(kw.game.escalator), rides: kw.profile.data.stats.walkways - before };
+  }, foot);
+  assert.ok(held.riding && Math.abs(held.x - (foot.x + 4)) < 0.01 && held.rides === 1, `kept at its end (${JSON.stringify(held)})`);
+  await page.evaluate((id) => window.kidsWorld.session.link.room.critters.remove(id), pony);
+  await until(page, (id) => !window.kidsWorld.game.critters.has(id), pony);
+  await page.evaluate(() => window.kidsWorld.step(1 / 60, 60));
+  const off = await page.evaluate(() => ({ x: window.kidsWorld.game.me.body.x, riding: Boolean(window.kidsWorld.game.escalator) }));
+  assert.ok(!off.riding && off.x > foot.x + 4.3 && off.x < foot.x + 5, `off once it has gone (${JSON.stringify(off)})`);
   assert.deepEqual(pageErrors, []);
   await page.browserContext().close();
 });

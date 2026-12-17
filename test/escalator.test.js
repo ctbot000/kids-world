@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import * as B from '../public/js/shared/blocks.js';
 import { BELT, boardEscalator, ESCALATOR_SPEED, escalatorOf, piecesBeside, STEP_OFF, stepEscalator } from '../public/js/shared/escalator.js';
 import { modelBoxes } from '../public/js/shared/furniture.js';
-import { bodyOverlapsSolid, makeBody, MOVE, stepBody } from '../public/js/shared/physics.js';
+import { bodyOverlapsSolid, keepApart, makeBody, MOVE, stepBody } from '../public/js/shared/physics.js';
 import { placeTemplate, stampByKey } from '../public/js/shared/stamps.js';
 import { STAT_KEYS, STICKERS } from '../public/js/shared/stickers.js';
 import { buildEdit } from '../public/js/shared/tools.js';
@@ -35,22 +35,24 @@ function withEscalator(id = B.ESCALATOR, steps = 5) {
 
 // What the game does each frame (game.js moveMe): on an escalator, its
 // steps carry the body, walking along it as the wish (mx, mz) goes; off one,
-// walking as anywhere, then onto one if the body has come onto its steps.
+// walking as anywhere, then onto one if the body has come onto its steps,
+// and if not, out of anyone it has walked into (others, standing about).
 // The ride goes on from one call to the next, kept with the body.
 const rides = new WeakMap();
-function play(w, b, input, seconds, seen = () => {}) {
+function play(w, b, input, seconds, seen = () => {}, others = []) {
   let ride = rides.get(b) ?? null;
   let rode = false;
   for (let i = 0; i < Math.round(seconds * 60); i++) {
     const fromY = b.y;
     if (ride) {
       const walk = ((input.mx ?? 0) * ride.dx + (input.mz ?? 0) * ride.dz) * MOVE.walk;
-      const events = stepEscalator(w, b, ride, 1 / 60, { walk, jump: input.jump ? MOVE.jump : 0 });
+      const events = stepEscalator(w, b, ride, 1 / 60, { walk, jump: input.jump ? MOVE.jump : 0, others });
       if (events.off || events.gone) ride = null;
     } else {
       stepBody(w, b, input, 1 / 60);
       ride = boardEscalator(w, b, fromY);
     }
+    if (!ride) keepApart(w, b, others, 'me');
     rode ||= Boolean(ride);
     seen(b, ride, i / 60);
   }
@@ -297,6 +299,27 @@ test('walking in at the foot of a moving walkway, its belt carries you along it 
   const back = makeBody(16.4, 6, 10.5);
   play(w, back, { mx: -1 }, 4);
   assert.ok(back.x < 10, `walked back against it (${back.x})`);
+});
+
+test('someone standing just past the end of a moving walkway keeps you at the end, getting on it only the once, until they go: then off you step', () => {
+  const w = withWalkway();
+  // A pony on the grass a little way past its end. Stepping off into it
+  // would push you back out of it onto the belt, to be carried off again.
+  const pony = { x: 16.5, y: 6, z: 10.5, radius: 0.42, height: 2.3, key: 'c1' };
+  const b = makeBody(10.05, 6, 10.5);
+  let boarded = 0;
+  let was = null;
+  const count = (body, ride) => {
+    if (ride && !was) boarded++;
+    was = ride;
+  };
+  const held = play(w, b, { mx: 1e-9 }, 6, count, [pony]);
+  assert.ok(held.ride, 'still on it');
+  assert.equal(boarded, 1, 'on it the once');
+  assert.ok(Math.abs(b.x - 16) < 0.01 && Math.abs(b.y - (6 + BELT)) < 0.01, `at its end (${b.x}, ${b.y})`);
+  const gone = play(w, b, { mx: 1e-9 }, 1, count);
+  assert.ok(!gone.ride && b.x > 16 + STEP_OFF - 0.01 && b.x < 17, `off past its end once the pony has gone (${b.x})`);
+  assert.equal(boarded, 1);
 });
 
 test('a moving walkway is built a piece along from its end with a tap on it, or alongside from its side; escalatorOf finds it all, on the level', () => {
