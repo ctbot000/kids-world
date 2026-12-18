@@ -354,6 +354,8 @@ export class UI {
       });
       p.addEventListener('basket', () => this.renderBasket());
       for (const type of ['count', 'change']) p.addEventListener(type, () => this.renderLevel());
+      // The 🎁 Daily reward button follows your own daily, taken or merged in.
+      if (p === this.home) for (const type of ['basket', 'change']) p.addEventListener(type, () => this.renderDaily());
       p.addEventListener('level', (e) => this.levelUp(e.detail.level));
     }
     this.renderLevel();
@@ -667,6 +669,7 @@ export class UI {
     $('hud').hidden = true;
     this.renderMe();
     this.renderLogin();
+    this.renderDaily();
     // The shared isle (server/adventure.js): its own way in, where the list
     // of open islands is — the dedicated server's, or a keeper's.
     this.renderIsle();
@@ -686,6 +689,7 @@ export class UI {
     $('btn-stickers').onclick = $('btn-level').onclick = () => this.stickersDialog();
     $('btn-shop').onclick = () => this.shopDialog();
     $('btn-backpack').onclick = () => this.backpackDialog();
+    $('btn-daily').onclick = () => this.dailyDialog();
     $('btn-ranking').onclick = () => this.rankingDialog(this.profile === this.isle ? 'isle' : 'home');
     $('btn-players').onclick = () => this.playersDialog();
     $('btn-help').onclick = () => this.helpDialog();
@@ -700,6 +704,49 @@ export class UI {
 
   renderMe() {
     $('me-name').textContent = `Hi, ${this.profile.name}!`;
+  }
+
+  // The 🎁 Daily reward button on the title screen: your own (never the
+  // isle's own world of you), saying when today's is waiting.
+  renderDaily() {
+    const button = $('btn-daily');
+    const got = this.home.dailyReward;
+    button.textContent = got ? '🎁 Daily reward' : '🎁 Come back tomorrow';
+    button.title = got ? `Your daily reward is waiting: 🪙 ${got.coins} coins!` : 'You have your daily reward for today. Come back tomorrow!';
+    button.classList.toggle('ready', Boolean(got));
+  }
+
+  // Your 🎁 daily reward (shared/daily.js): what today's is, and a button to
+  // take it.
+  dailyDialog() {
+    const p = this.home;
+    this.openModal(
+      (root) => {
+        const draw = () => {
+          const got = p.dailyReward;
+          root.replaceChildren(
+            h('div', { class: 'dialog-head' }, h('h2', {}, '🎁 Daily reward')),
+            got
+              ? h('p', { class: 'daily-take' }, got.run > 1 ? `Day ${got.run} in a row! ` : 'Your first day! ', 'Today’s reward is ', h('b', {}, `🪙 ${got.coins} coins`), got.bonus ? ` — your 🎁 bonus for a whole week in a row is in there!` : '.')
+              : h('p', { class: 'daily-take' }, 'You have your reward for today. Come back tomorrow for more!'),
+            h('p', { class: 'muted' }, 'Come back every day for 🪙 coins: 10 to start with, 2 more for each day in a row (up to 20), and every seventh day in a row a 🎁 bonus of 30 more. Miss a day, and it starts again from 10.'),
+            got
+              ? h('div', { class: 'row', style: 'justify-content:center' }, h('button', { class: 'big green', type: 'button', onclick: claim }, `🎁 Take 🪙 ${got.coins}`))
+              : null,
+          );
+        };
+        const claim = () => {
+          const got = p.claimDaily();
+          if (!got) return draw();
+          this.sound.play('fanfare');
+          this.toast('🎁', `Daily reward: 🪙 ${got.coins} coins!${got.bonus ? ' With your week’s bonus!' : ''}`);
+          this.renderDaily();
+          draw();
+        };
+        draw();
+      },
+      { narrow: true },
+    );
   }
 
   // Your level and XP (levels.js): on the title screen, and on an island on

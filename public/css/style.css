@@ -229,6 +229,23 @@ button:focus-visible {
   background: var(--sun);
 }
 
+/* The 🎁 Daily reward button on the title screen, while today’s is waiting. */
+#btn-daily.ready {
+  background: #fff3c9;
+  animation: daily-wiggle 2.4s ease-in-out infinite;
+}
+
+@keyframes daily-wiggle {
+  0%, 88%, 100% { transform: rotate(0); }
+  91% { transform: rotate(-5deg); }
+  94% { transform: rotate(5deg); }
+  97% { transform: rotate(-3deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #btn-daily.ready { animation: none; }
+}
+
 .round {
   display: inline-grid;
   place-items: center;
@@ -450,7 +467,7 @@ body.fullscreen .full-icon .leave {
   cursor: default;
 }
 
-#title.gated :is(.me-name, #btn-level, #btn-me, #btn-pet, #btn-login, #tagline, #mode-switch, .title-bottom > .big-buttons, #btn-stickers, #btn-shop, #btn-backpack, #btn-ranking, #btn-players) {
+#title.gated :is(.me-name, #btn-level, #btn-me, #btn-pet, #btn-login, #tagline, #mode-switch, .title-bottom > .big-buttons, #btn-stickers, #btn-shop, #btn-backpack, #btn-daily, #btn-ranking, #btn-players) {
   display: none !important;
 }
 

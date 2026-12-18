@@ -7,6 +7,7 @@
 // a world of its own, so what you earn and carry there stays apart from all
 // this, and never goes to the keeper.
 import { COLLECTABLES, TOY_BRICKS, GRASS, DIRT, STONE, PLANKS, GLASS, TULIP, LAMP } from './shared/blocks.js';
+import { claimDaily, cleanDaily, dailyReward } from './shared/daily.js';
 import { addToGallery, cleanGallery, removeFromGallery } from './shared/drawing.js';
 import { drawToy, GASHA_PRICE, MONSTER_FIGURES, MONSTER_PRICE, TOY_MAX, TOYS, toysFound } from './shared/gashapon.js';
 import { mergeProfiles } from './shared/keeper.js';
@@ -51,6 +52,9 @@ function clean(raw) {
     gear: cleanGear(p.gear),
     stats,
     stickers: p.stickers && typeof p.stickers === 'object' ? p.stickers : {},
+    // Your 🎁 daily reward: the day you last took it and how many days in a
+    // row (shared/daily.js).
+    daily: cleanDaily(p.daily),
     gallery: cleanGallery(p.gallery),
     tokens: p.tokens && typeof p.tokens === 'object' ? p.tokens : {},
     hotbar,
@@ -170,6 +174,23 @@ export class Profile extends EventTarget {
     this.data.coins = Math.min(COINS_MAX, this.data.coins + n);
     this.count('earned', n);
     this.shopped();
+  }
+
+  // Your 🎁 daily reward (shared/daily.js) as it waits: { run, coins,
+  // bonus }, or null when today's is taken.
+  get dailyReward() {
+    return dailyReward(this.data.daily);
+  }
+
+  // Takes your 🎁 daily reward: { run, coins, bonus }, or null when today's
+  // is taken already. The coins are earned, and this is the you changed
+  // last (mergeProfiles), so no other device of yours takes it again.
+  claimDaily() {
+    const got = claimDaily(this.data.daily);
+    if (!got) return null;
+    this.data.daily = got.daily;
+    this.earn(got.coins);
+    return got;
   }
 
   // Coins spent on a Grow Island (grow.js): its land, its blocks and the

@@ -4209,6 +4209,54 @@ test('the beasts in a real page: each one drawn and told of, a Mimic a chest unt
   await page.close();
 });
 
+test('the 🎁 daily reward is taken once a day, from the title screen', { skip }, async () => {
+  const page = await openPlayer(base + '?p2p=1', { name: 'Daily Badger' });
+  const button = () => page.evaluate(() => ({ text: document.getElementById('btn-daily').textContent, title: document.getElementById('btn-daily').title, ready: document.getElementById('btn-daily').classList.contains('ready') }));
+  const coins = () => page.evaluate(() => window.kidsWorld.profile.data.coins);
+  const modalText = () => page.evaluate(() => document.getElementById('modal-body').textContent);
+  // Waiting, the button says so; the window says what today's is.
+  assert.deepEqual(await button(), { text: '🎁 Daily reward', title: 'Your daily reward is waiting: 🪙 10 coins!', ready: true });
+  await page.click('#btn-daily');
+  assert.match(await modalText(), /Your first day! Today’s reward is 🪙 10 coins\./);
+  await clickButton(page, '🎁 Take 🪙 10', '#modal');
+  await until(page, () => window.kidsWorld.profile.data.coins === 10);
+  assert.match(await modalText(), /You have your reward for today\. Come back tomorrow for more!/);
+  assert.match(await page.evaluate(() => document.getElementById('toasts').textContent), /Daily reward: 🪙 10 coins!/);
+  // Taken: it is not again today, on this page or one opened afresh.
+  await page.keyboard.press('Escape');
+  await until(page, () => document.getElementById('modal').hidden);
+  assert.deepEqual(await button(), { text: '🎁 Come back tomorrow', title: 'You have your daily reward for today. Come back tomorrow!', ready: false });
+  assert.equal(await page.evaluate(() => window.kidsWorld.profile.claimDaily()), null);
+  assert.equal(await coins(), 10);
+  // (A page of its own in the same browser, not page.reload(): openPlayer
+  // writes its profile afresh into every page that page loads.)
+  const again = await page.browserContext().newPage();
+  again.on('pageerror', (error) => pageErrors.push(`Daily Badger again: ${error.message}`));
+  await again.setViewport({ width: 720, height: 480 });
+  await again.evaluateOnNewDocument(() => (window.kidsWorldGuests = true));
+  await again.goto(base + '?p2p=1');
+  await again.waitForFunction(() => window.kidsWorld?.ui, { timeout: 60000 * SLOW });
+  assert.deepEqual(await again.evaluate(() => [window.kidsWorld.profile.data.coins, document.getElementById('btn-daily').classList.contains('ready')]), [10, false]);
+  await again.close();
+  // Taken yesterday, six days in a row: the seventh day brings the bonus.
+  await page.evaluate(() => {
+    const p = window.kidsWorld.profile;
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    p.update({ daily: { day: `${String(d.getFullYear()).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, run: 6 } });
+  });
+  await until(page, () => document.getElementById('btn-daily').classList.contains('ready'));
+  await page.click('#btn-daily');
+  assert.match(await modalText(), /Day 7 in a row! Today’s reward is 🪙 50 coins — your 🎁 bonus for a whole week in a row is in there!/);
+  await clickButton(page, '🎁 Take 🪙 50', '#modal');
+  await until(page, () => window.kidsWorld.profile.data.coins === 60);
+  assert.equal(await page.evaluate(() => window.kidsWorld.profile.data.daily.run), 7);
+  await page.keyboard.press('Escape');
+  await until(page, () => document.getElementById('modal').hidden);
+  assert.deepEqual(pageErrors, []);
+  await page.close();
+});
+
 test('the shop sells, the 🎒 backpack is where you put things on and take them off', { skip }, async () => {
   const page = await openPlayer(base + '?p2p=1', { name: 'Tidy Badger' });
   // On the title, the backpack turns you round to see how you look, and
@@ -6087,7 +6135,7 @@ test('nobody plays without a login: the title screen has only the way to log in,
   const alone = await openPlayer(`${base}?p2p=1&code=ABCDEF`, { name: 'Sunny Otter' }, noGuests);
   try {
     await until(alone, () => !document.getElementById('login-gate').hidden);
-    for (const id of ['btn-new', 'btn-visit', 'btn-mine', 'btn-stickers', 'btn-shop', 'btn-backpack', 'btn-me', 'me-name']) assert.equal(await visible(alone, id), false, id);
+    for (const id of ['btn-new', 'btn-visit', 'btn-mine', 'btn-stickers', 'btn-shop', 'btn-backpack', 'btn-daily', 'btn-me', 'me-name']) assert.equal(await visible(alone, id), false, id);
     assert.equal(await visible(alone, 'gate-away'), true);
     assert.equal(await alone.$eval('#gate-login', (el) => el.disabled), true);
     assert.equal(await visible(alone, 'btn-help'), true);
