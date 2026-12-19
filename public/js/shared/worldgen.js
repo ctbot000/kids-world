@@ -173,36 +173,44 @@ export function generate({ seed = 1, theme = 'sunny', name = 'My Island', size =
   const nearMountain = (x, z, r) => mountains.some((m) => Math.hypot(x - m.x, z - m.z) < r);
   const parkLevel = sea + 4;
   const park = plaza ? { cx: Math.floor(cx), cz: Math.floor(cz), half } : null;
-  for (let x = 0; x < W; x++) {
-    for (let z = 0; z < D; z++) {
-      let h;
-      if (theme === 'flat') {
-        const border = Math.min(x, z, W - 1 - x, D - 1 - z);
-        h = border < 4 ? sea - 3 : sea + 2;
-      } else {
-        const nx = (x - cx) / (W / 2);
-        const nz = (z - cz) / (D / 2);
-        const d = Math.hypot(nx, nz) + fbm(seed + 11, x / 36, z / 36, 3) * 0.2;
-        const mask = 1 - smoothstep(0.52, 0.86, d);
-        const hills = fbm(seed + 23, x / 30, z / 30, 4);
-        let peak = 0;
-        for (const m of mountains) peak = Math.max(peak, Math.max(0, 1 - Math.hypot(x - m.x, z - m.z) / 19) ** 1.7 * m.height);
-        const mountain = peak * (0.85 + 0.3 * fbm(seed + 37, x / 9, z / 9, 2));
-        const land = sea + 2 + (2.5 + hills * 3.5) + mountain;
-        const floor = sea - 4 - (1 - mask) * 6 + fbm(seed + 41, x / 14, z / 14, 2) * 1.5;
-        h = floor + (land - floor) * smoothstep(0.02, 0.4, mask);
-        // Soft beaches: land just above the sea is pulled down to it.
-        if (h > sea && h < sea + 2.2 && mask < 0.55) h = sea + (h - sea) * 0.6;
+  // The loops over every column of the island run in functions of their
+  // own, never in generate() itself: Chrome 159's new top tier of its
+  // JavaScript compiler (Turbolev, tried on Chrome's users since December
+  // 2026) can hang for good compiling generate() in the middle of one, and
+  // the page froze as it opened (the title screen's island is made here).
+  const landHeights = () => {
+    for (let x = 0; x < W; x++) {
+      for (let z = 0; z < D; z++) {
+        let h;
+        if (theme === 'flat') {
+          const border = Math.min(x, z, W - 1 - x, D - 1 - z);
+          h = border < 4 ? sea - 3 : sea + 2;
+        } else {
+          const nx = (x - cx) / (W / 2);
+          const nz = (z - cz) / (D / 2);
+          const d = Math.hypot(nx, nz) + fbm(seed + 11, x / 36, z / 36, 3) * 0.2;
+          const mask = 1 - smoothstep(0.52, 0.86, d);
+          const hills = fbm(seed + 23, x / 30, z / 30, 4);
+          let peak = 0;
+          for (const m of mountains) peak = Math.max(peak, Math.max(0, 1 - Math.hypot(x - m.x, z - m.z) / 19) ** 1.7 * m.height);
+          const mountain = peak * (0.85 + 0.3 * fbm(seed + 37, x / 9, z / 9, 2));
+          const land = sea + 2 + (2.5 + hills * 3.5) + mountain;
+          const floor = sea - 4 - (1 - mask) * 6 + fbm(seed + 41, x / 14, z / 14, 2) * 1.5;
+          h = floor + (land - floor) * smoothstep(0.02, 0.4, mask);
+          // Soft beaches: land just above the sea is pulled down to it.
+          if (h > sea && h < sea + 2.2 && mask < 0.55) h = sea + (h - sea) * 0.6;
+        }
+        // A fun park island's park is flat, the land easing into it round it
+        // (and a racing island's race track).
+        if (plaza) {
+          const edge = Math.max(Math.abs(x + 0.5 - cx), Math.abs(z + 0.5 - cz)) - half - 1;
+          h = parkLevel + (h - parkLevel) * smoothstep(0, blend, edge);
+        }
+        heights[x * D + z] = Math.max(2, Math.min(H - 12, Math.round(h)));
       }
-      // A fun park island's park is flat, the land easing into it round it
-      // (and a racing island's race track).
-      if (plaza) {
-        const edge = Math.max(Math.abs(x + 0.5 - cx), Math.abs(z + 0.5 - cz)) - half - 1;
-        h = parkLevel + (h - parkLevel) * smoothstep(0, blend, edge);
-      }
-      heights[x * D + z] = Math.max(2, Math.min(H - 12, Math.round(h)));
     }
-  }
+  };
+  landHeights();
 
   // ---------------------------------------------------------------- ponds
   const ponds = [];
@@ -243,32 +251,36 @@ export function generate({ seed = 1, theme = 'sunny', name = 'My Island', size =
     if (h <= sea - 2) return true;
     return true;
   };
-  for (let x = 0; x < W; x++) {
-    for (let z = 0; z < D; z++) {
-      const h = hi(x, z);
-      world.set(x, 0, z, B.MAGIC_FLOOR);
-      const beach = beachAt(x, z);
-      let top = beach ? pal.beach : pal.top;
-      let under = beach ? pal.beach : pal.under;
-      if (!beach && theme !== 'flat') {
-        if (h > sea + 13 + hash2(seed, x, z) * 3) {
-          top = theme === 'candy' ? B.CANDY_CANE : theme === 'desert' ? B.SAND : B.STONE;
-          under = theme === 'candy' ? B.CHOCOLATE : theme === 'desert' ? B.SAND : B.STONE;
+  // (In a function of its own: see landHeights.)
+  const fillColumns = () => {
+    for (let x = 0; x < W; x++) {
+      for (let z = 0; z < D; z++) {
+        const h = hi(x, z);
+        world.set(x, 0, z, B.MAGIC_FLOOR);
+        const beach = beachAt(x, z);
+        let top = beach ? pal.beach : pal.top;
+        let under = beach ? pal.beach : pal.under;
+        if (!beach && theme !== 'flat') {
+          if (h > sea + 13 + hash2(seed, x, z) * 3) {
+            top = theme === 'candy' ? B.CANDY_CANE : theme === 'desert' ? B.SAND : B.STONE;
+            under = theme === 'candy' ? B.CHOCOLATE : theme === 'desert' ? B.SAND : B.STONE;
+          }
+          if (h > sea + 18 + hash2(seed + 1, x, z) * 2 && theme !== 'volcano' && theme !== 'desert') top = theme === 'candy' ? B.COTTON_CANDY : B.SNOW;
         }
-        if (h > sea + 18 + hash2(seed + 1, x, z) * 2 && theme !== 'volcano' && theme !== 'desert') top = theme === 'candy' ? B.COTTON_CANDY : B.SNOW;
+        for (let y = 1; y <= h; y++) {
+          let id = pal.deep;
+          if (y === h) id = top;
+          else if (y >= h - 3) id = under;
+          if (h < sea - 1 && y === h && hash2(seed + 3, x, z) < 0.25) id = B.PEBBLES;
+          world.set(x, y, z, id);
+        }
+        // The sea round a volcano island is lava; every other island's is water.
+        const liquid = theme === 'volcano' ? B.LAVA : B.WATER;
+        for (let y = h + 1; y <= sea; y++) world.set(x, y, z, liquid);
       }
-      for (let y = 1; y <= h; y++) {
-        let id = pal.deep;
-        if (y === h) id = top;
-        else if (y >= h - 3) id = under;
-        if (h < sea - 1 && y === h && hash2(seed + 3, x, z) < 0.25) id = B.PEBBLES;
-        world.set(x, y, z, id);
-      }
-      // The sea round a volcano island is lava; every other island's is water.
-      const liquid = theme === 'volcano' ? B.LAVA : B.WATER;
-      for (let y = h + 1; y <= sea; y++) world.set(x, y, z, liquid);
     }
-  }
+  };
+  fillColumns();
 
   for (const p of ponds) {
     for (let x = Math.floor(p.x - p.r); x <= Math.ceil(p.x + p.r); x++) {
@@ -504,14 +516,18 @@ export function generate({ seed = 1, theme = 'sunny', name = 'My Island', size =
       world.set(x, hi(x, z) + 1, z, flower);
     }
   }
-  for (let x = 1; x < W - 1; x++) {
-    for (let z = 1; z < D - 1; z++) {
-      if (!isLand(x, z) || nearSpawn(x, z, 2)) continue;
-      const r = hash2(seed + 61, x, z);
-      if (pal.grass && r < 0.06) world.set(x, hi(x, z) + 1, z, pal.grass);
-      else if (r > 0.997 && theme !== 'desert') world.set(x, hi(x, z) + 1, z, theme === 'candy' ? B.GUMDROP : B.MUSHROOM);
+  // (In a function of its own: see landHeights.)
+  const plantGrass = () => {
+    for (let x = 1; x < W - 1; x++) {
+      for (let z = 1; z < D - 1; z++) {
+        if (!isLand(x, z) || nearSpawn(x, z, 2)) continue;
+        const r = hash2(seed + 61, x, z);
+        if (pal.grass && r < 0.06) world.set(x, hi(x, z) + 1, z, pal.grass);
+        else if (r > 0.997 && theme !== 'desert') world.set(x, hi(x, z) + 1, z, theme === 'candy' ? B.GUMDROP : B.MUSHROOM);
+      }
     }
-  }
+  };
+  plantGrass();
 
   // ---------------------------------------------------------------- rocks and shells
   if (theme !== 'flat') {
