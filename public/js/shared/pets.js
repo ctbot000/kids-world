@@ -9,11 +9,11 @@
 // stop it comes to sit beside you, lies down after a while, and sleeps at
 // night. On a ride it rides along with you. A parrot (and a long-tailed
 // tit) flies round you and sits on your head when you stand still; a baby
-// dragon flies round you and lands beside you. Left far behind, or stuck,
-// a pet pops over to you. And it does tricks: whatever you do (a wave, a
-// dance), it does too. A dish with food on it (shared/dish.js) near where
-// you settle has it walking over to eat a piece, then leaving dishes alone
-// a while.
+// dragon and a baby reindeer fly round you and land beside you. Left far
+// behind, or stuck, a pet pops over to you. And it does tricks: whatever
+// you do (a wave, a dance), it does too. A dish with food on it
+// (shared/dish.js) near where you settle has it walking over to eat a
+// piece, then leaving dishes alone a while.
 //
 // Everything is timed by the steps it is given, never by the clock, so a
 // test stepping time along sees what a player would.
@@ -61,6 +61,7 @@ export const PET_INFO = {
   parrot: { radius: 0.15, height: 0.4, float: 0.2, walk: 4.6, run: 9.5, flies: true, fly: 18, hover: 1.75, perch: 'head' },
   tit: { radius: 0.12, height: 0.3, float: 0.15, walk: 4.6, run: 9.5, flies: true, fly: 18, hover: 1.6, perch: 'head' },
   dragon: { radius: 0.2, height: 0.55, float: 0.3, walk: 4.6, run: 9.5, flies: true, fly: 18, hover: 1.45, perch: 'ground' },
+  reindeer: { radius: 0.2, height: 0.58, float: 0.34, walk: 4.6, run: 9.5, flies: true, fly: 18, hover: 1.2, perch: 'ground' },
 };
 // Each dog, by how tall it stands at the shoulders.
 for (const { key, size } of DOGS) PET_INFO[key] = { radius: clamp(size * 0.42, 0.14, 0.3), height: Math.min(1.3, size * 1.35), float: size * 0.72, walk: 4.6, run: 9.5 };

@@ -17,7 +17,7 @@ import { buying, companiesHeld, marketsHeld, oldSharesPaid, selling, splitting }
 import { canForge, drawPart, forge, fuse, MELT_COINS, meltPart, partsFound, pickedSoul, SOUL_KEY, soulsIn, soulWeapon, split, takePart, tradeParts, winSoul } from './shared/souls.js';
 import { cleanGive } from './shared/trades.js';
 import { STAT_KEYS, STICKERS } from './shared/stickers.js';
-import { cleanLook, isValidName, randomLook, randomName } from './shared/words.js';
+import { cleanLook, cleanPets, isValidName, randomLook, randomName } from './shared/words.js';
 import { load, save } from './storage.js';
 
 export { STICKERS };
@@ -34,9 +34,13 @@ function clean(raw) {
   const stats = {};
   for (const k of STAT_KEYS) stats[k] = Number.isFinite(p.stats?.[k]) ? p.stats[k] : 0;
   const hotbar = Array.isArray(p.hotbar) && p.hotbar.length === DEFAULT_HOTBAR.length && p.hotbar.every(Number.isInteger) ? p.hotbar : [...DEFAULT_HOTBAR];
+  const look = p.look ? cleanLook(p.look) : randomLook();
   return {
     name: isValidName(p.name) ? p.name : randomName(),
-    look: p.look ? cleanLook(p.look) : randomLook(),
+    look,
+    // The pets you have had, each as you left it (the one with you too, from
+    // before they were kept).
+    pets: withPet(cleanPets(p.pets), look.pet),
     settings,
     basket,
     // With what any shares of the market's first, make-believe companies cost:
@@ -65,6 +69,9 @@ function clean(raw) {
     changedAt: oldSharesPaid(p.gear?.stocks) ? Date.now() : Number.isFinite(p.changedAt) && p.changedAt > 0 ? p.changedAt : 0,
   };
 }
+
+// Your pets (words.js cleanPets), with this one as it is now.
+const withPet = (pets, pet) => (pet ? { ...pets, [pet.kind]: { coat: pet.coat, name: pet.name } } : pets);
 
 // What a weapon taken out with 🎯 goes back to (Profile.handBack): the
 // choice from before it (was, aimedOut's), so far as it is still yours —
@@ -113,6 +120,7 @@ export class Profile extends EventTarget {
 
   update(changes) {
     Object.assign(this.data, changes);
+    if ('look' in changes) this.data.pets = withPet(this.data.pets, changes.look?.pet);
     if ('name' in changes || 'look' in changes) this.data.changedAt = Date.now();
     this.store();
     this.dispatchEvent(new CustomEvent('change'));

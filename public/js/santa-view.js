@@ -4,7 +4,8 @@
 // hopping down to stand beside it, turned to whoever comes up to him, talking
 // out loud (boss-voice.js shows and speaks it as it does a boss's lines), a
 // present in his hands for each of you, which opens by itself in front of you,
-// a toy hopping out of it; and up and away again at the end.
+// a toy hopping out of it (or, once, something else altogether:
+// santa-special.js); and up and away again at the end.
 //
 // The island only says where he stops and how far into his visit he is: where
 // everything is at any moment comes from that (Flight), by this page's clock.
@@ -14,9 +15,10 @@ import { compass } from './minimap.js';
 import { voiceUrl } from './shared/boss-lines.js';
 import { TOYS } from './shared/gashapon.js';
 import { XP_FOR } from './shared/levels.js';
-import { CHATS, Flight, GIFT_COINS, giftToy, HOP_DOWN, SANTA, SANTA_REACH, SANTA_SAYS, SAY_BYE, TEAM, unpackVisit } from './shared/santa.js';
+import { CHATS, Flight, GIFT_COINS, giftToy, HOP_DOWN, nearTeam, SANTA, SANTA_REACH, SANTA_SAYS, SAY_BYE, TEAM, unpackVisit } from './shared/santa.js';
 import { ANIM } from './render/avatar.js';
 import { giftModel, SantaModel } from './render/santa-model.js';
+import { placeFor, SpecialShow } from './santa-special.js';
 
 // How near he has to be for you to hear his words, his bells and his tune
 // (blocks), and to be drawn at all.
@@ -53,8 +55,10 @@ export class SantaView {
     // The visit going on ({ v, t0, flight, given }), and what is drawn of it.
     this.visit = null;
     this.model = null;
-    // Presents being opened, and the line he is saying (boss-voice.js speaking).
+    // Presents being opened (the special ones apart), and the line he is saying
+    // (boss-voice.js speaking).
     this.gifts = [];
+    this.shows = [];
     this.said = null;
   }
 
@@ -79,13 +83,16 @@ export class SantaView {
     }
     const given = (Array.isArray(row.given) ? row.given : []).filter(Number.isInteger).slice(0, 200);
     // (Still going: only where it is may have moved.)
-    if (again && this.visit?.v.n === v.n) Object.assign(this.visit, { v, flight: new Flight(v), given: new Set(given) });
+    if (again && this.visit?.v.n === v.n) {
+      Object.assign(this.visit, { v, flight: new Flight(v), given: new Set(given) });
+      for (const s of this.shows) s.skip();
+    }
     else this.begin(v, row.age, given);
     if (this.model && this.model.group.parent !== this.renderer.entities) this.renderer.entities.add(this.model.group);
   }
 
   begin(v, age, given = []) {
-    this.clear();
+    this.over();
     this.visit = { v, t0: performance.now() - age * 1000, flight: new Flight(v), given: new Set(given), told: new Set(), waved: new Map(), askedAt: -Infinity, chat: Math.floor(Math.random() * CHATS.length) };
     // (Come in the middle of it, what is past is not said again.)
     const { flight, told } = this.visit;
@@ -115,12 +122,16 @@ export class SantaView {
 
   // Someone got their present from him: for you, what is in it is yours at once
   // (and counted as you see it come to you).
-  given({ pid, toy: key }) {
+  given({ pid, toy: key, special }) {
     const g = this.g;
     const toy = TOYS.find((t) => t.key === key);
     if (!toy || !Number.isInteger(pid) || !this.visit) return;
     this.visit.given.add(pid);
     const mine = pid === g.pid;
+    if (Array.isArray(special)) {
+      this.giveSpecial(pid, mine, special);
+      return;
+    }
     const have = mine ? g.profile.giveToy(key) : 0;
     if (mine) g.profile.earn(GIFT_COINS);
     this.say(this.visit.given.size % 2 ? 'gift' : 'gift2');
@@ -141,19 +152,66 @@ export class SantaView {
     const model = giftModel(key, (this.visit.v.n + pid + this.visit.given.size) % 5);
     this.renderer.entities.add(model.group);
     const yaw = Math.atan2(at.x - x, at.z - z);
-    const hands = { x: stand.x + Math.sin(this.yaw ?? stand.yaw) * 0.45, y: stand.y + 1, z: stand.z + Math.cos(this.yaw ?? stand.yaw) * 0.45 };
-    this.gifts.push({ model, pid, toy, have, mine, t0: performance.now(), from: hands, to: { x, y, z }, yaw, open: false });
+    this.gifts.push({ model, pid, toy, have, mine, t0: performance.now(), from: this.hands(), to: { x, y, z }, yaw, open: false });
+  }
+
+  // In front of him, where a present leaves his hands.
+  hands() {
+    const { stand } = this.visit.flight;
+    const yaw = this.yaw ?? stand.yaw;
+    return { x: stand.x + Math.sin(yaw) * 0.45, y: stand.y + 1, z: stand.z + Math.cos(yaw) * 0.45 };
+  }
+
+  // The very special present, for someone who never had it: yours and counted at
+  // once, so nothing is lost by leaving in the middle of it; what came out of it is
+  // told by the window that opens after it (ui-santa.js), not before.
+  giveSpecial(pid, mine, spot) {
+    const g = this.g;
+    if (mine) {
+      g.profile.earn(GIFT_COINS);
+      g.profile.count('reindeer');
+      this.counted(XP_FOR.reindeer.xp);
+    }
+    if (!this.placeOf(pid)) return;
+    this.turnTo = pid;
+    this.model?.santa?.playEmote('cheer');
+    g.sound.play('gift-drop');
+    this.shows.push(new SpecialShow(this, pid, this.hands(), spot));
+  }
+
+  // What came out of someone's special present, now going along with them: { sim,
+  // model } as it is just now, or null (game.js syncPet).
+  takeSpecial(pid) {
+    return this.shows.find((s) => s.pid === pid)?.take() ?? null;
+  }
+
+  // They chose another pet than the one still waiting beside them: off it goes.
+  chosen(pid) {
+    const show = this.shows.find((s) => s.pid === pid);
+    if (show?.waiting) show.leave();
+  }
+
+  // Your own special present, for as long as there is something to see of it.
+  get special() {
+    return this.shows.find((s) => s.mine) ?? null;
   }
 
   // Your present's toy is yours: counted (for the stickers, with its XP), and
   // told.
   opened({ toy, have }) {
     const g = this.g;
-    const b = g.me?.body;
-    if (b && (g.profile.data.stats.santa ?? 0) < XP_FOR.santa.cap) g.emit('reward', { x: b.x, y: b.y, z: b.z, xp: XP_FOR.santa.xp });
-    g.profile.count('santa');
+    this.counted();
     g.profile.countToys();
     g.emit('toast', { icon: toy.icon, text: `Santa gave you a ${toy.name}${have === 1 ? ', a new one for your 🧸 collection' : ''}, and 🪙 ${GIFT_COINS} coins!` });
+  }
+
+  // One more present from him (more: XP for what was in it, too).
+  counted(more = 0) {
+    const g = this.g;
+    const b = g.me?.body;
+    const xp = more + ((g.profile.data.stats.santa ?? 0) < XP_FOR.santa.cap ? XP_FOR.santa.xp : 0);
+    if (b && xp) g.emit('reward', { x: b.x, y: b.y, z: b.z, xp });
+    g.profile.count('santa');
   }
 
   // ------------------------------------------------ going up to him
@@ -172,6 +230,8 @@ export class SantaView {
   beside(on) {
     const g = this.g;
     if (!this.standing || g.watching || g.riding || g.aboard || g.seat || g.dizzy || g.hooping || g.fishing || g.pianoAt) return null;
+    // (Nothing to do but watch, while your very special present opens.)
+    if (this.special && !this.special.waiting) return null;
     const { stand } = this.visit.flight;
     if (Math.hypot(on.x - stand.x, on.z - stand.z) > SANTA_REACH || Math.abs(on.y - stand.y) > 2.5) return null;
     return { kind: this.waiting ? 'gift' : 'chat', x: stand.x - 0.5, y: stand.y, z: stand.z - 0.5 };
@@ -182,8 +242,9 @@ export class SantaView {
     return t.kind === 'gift' ? ['🎁 My present', 'Get your present from Santa Claus'] : ['🎅 Talk', 'Talk to Santa Claus'];
   }
 
-  // Q, that button, or a tap on him: your present, the toy in it one you do not
-  // have yet if there is one; or, once you have it, a word with him.
+  // Q, that button, or a tap on him: your present, the very special one if you
+  // never had it, or else with a toy in it, one you do not have yet if there is
+  // one; or, once you have it, a word with him.
   use() {
     const g = this.g;
     if (!g.santaTarget) return;
@@ -191,10 +252,17 @@ export class SantaView {
     if (this.waiting) {
       if (now - this.visit.askedAt < ASK_AGAIN_MS) return;
       this.visit.askedAt = now;
-      g.send({ t: 'santa', toy: giftToy(g.profile.data.gear.toys).key });
+      g.send({ t: 'santa', toy: giftToy(g.profile.data.gear.toys).key, ...(g.profile.data.stats.reindeer > 0 ? {} : { special: placeFor(this) }) });
       return;
     }
     if (this.said && now < this.said.until) return;
+    if (g.profile.look.pet?.kind === 'reindeer' && !this.visit.told.has('deer')) {
+      this.visit.told.add('deer');
+      this.say('deer');
+      this.turnTo = g.pid;
+      this.model?.santa?.playEmote('hearts');
+      return;
+    }
     this.visit.chat = (this.visit.chat + 1) % CHATS.length;
     this.say(CHATS[this.visit.chat]);
     this.turnTo = g.pid;
@@ -274,6 +342,19 @@ export class SantaView {
     return { x: p.x, y: p.y + 0.9, z: p.z };
   }
 
+  // How far (x, z) is from his sleigh and its team, on the ground there; and how
+  // high to go there, to be over him and them.
+  byTeam(x, z) {
+    const { v, yaw, air } = this.visit?.flight ?? {};
+    return v && !air ? nearTeam(v.x, v.z, yaw, { x, z }) : Infinity;
+  }
+
+  heightOver(x, z) {
+    if (!this.standing) return -Infinity;
+    const { stand, v } = this.visit.flight;
+    return Math.max(Math.hypot(x - stand.x, z - stand.z) < 0.85 ? stand.y + 2.25 : -Infinity, this.byTeam(x, z) < 1 ? v.y + 1.95 : -Infinity);
+  }
+
   placeOf(pid) {
     const g = this.g;
     if (pid === g.pid) return g.me?.body ?? null;
@@ -284,11 +365,12 @@ export class SantaView {
 
   update(dt) {
     this.updateGifts();
+    this.shows = this.shows.filter((s) => s.update(dt));
     if (!this.visit) return;
     const age = this.age;
     const { flight } = this.visit;
     if (age >= flight.ends) {
-      this.clear();
+      this.over();
       return;
     }
     const at = flight.place(age);
@@ -451,9 +533,12 @@ export class SantaView {
     if (this.said) this.said.p = this.head();
   }
 
-  // Who he turns to: whoever he is talking to while he does, or the nearest.
+  // Who he turns to: whoever he is talking to while he does, or the nearest; or
+  // that box, once it starts moving about by itself.
   whoToFace(s) {
     const g = this.g;
+    const box = this.shows.find((o) => o.box && o.stirring);
+    if (box) return { ...box.at, far: Infinity, pid: box.pid };
     if (this.turnTo && !(this.said && performance.now() < this.said.until)) this.turnTo = null;
     let best = null;
     for (const p of g.players.values()) {
@@ -576,7 +661,15 @@ export class SantaView {
     this.tune = null;
   }
 
+  // All of it gone: you are off this island.
   clear() {
+    this.over();
+    for (const s of this.shows) s.dispose();
+    this.shows = [];
+  }
+
+  // This visit of his over.
+  over() {
     for (const s of [...this.gifts]) this.endGift(s);
     this.hush();
     this.model?.dispose();

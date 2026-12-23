@@ -90,6 +90,8 @@ export const XP_FOR = {
   presents: { xp: 3, cap: 60 },
   // Presents out of Santa Claus's own hands (santa.js).
   santa: { xp: 10, cap: 100 },
+  // The baby reindeer he gives everyone once.
+  reindeer: { xp: 20, cap: 1 },
   balloons: { xp: 0.5, cap: 30 },
   arcade: { xp: 10 },
   blobpops: { xp: 1, cap: 2000 },

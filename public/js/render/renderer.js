@@ -766,8 +766,8 @@ export class Renderer {
       if (held) thing.rotation.set(0.35, 0.5, -0.8);
       else thing.rotation.y = turn;
       // A critter's hidden parts (what it carries, a splash) left out, and the
-      // glow of a soul weapon.
-      const box = critter || stamp || held ? shownBox(thing) : new THREE.Box3().setFromObject(thing);
+      // glow of a soul weapon, or of a reindeer's nose.
+      const box = critter || stamp || held || animal?.glow ? shownBox(thing) : new THREE.Box3().setFromObject(thing);
       const mid = box.getCenter(new THREE.Vector3());
       const far = (box.getSize(new THREE.Vector3()).length() / 2 / Math.sin(THREE.MathUtils.degToRad(15))) * (stamp ? 0.78 : animal?.dog ? 0.68 : 0.82);
       camera.position.set(mid.x, mid.y + far * (stamp ? 0.55 : 0.15), mid.z + far);

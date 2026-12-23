@@ -5121,6 +5121,7 @@ test('a dog of any breed can be picked in My pet, in the coats it comes in, and 
   // Every breed there, with its picture drawn.
   const shown = await a.$$eval('#modal .choice', (cards) => cards.map((c) => c.textContent));
   for (const name of ['Corgi', 'Korean Jindo', 'Golden Retriever', 'Great Dane', 'Kitten', 'No pet']) assert.ok(shown.some((s) => s.includes(name)), `${name} in My pet`);
+  assert.ok(!shown.some((s) => s.includes('Reindeer')), 'but not the one Santa has to give you first');
   await clickButton(a, 'Corgi', '#modal');
   await clickSwitch(a, '#modal .swatch[aria-label="tricolor"]');
   await clickButton(a, 'Done', '#modal');
@@ -13328,48 +13329,70 @@ test('sea bridges between friends: the friend’s island seen live across the se
   await seal.browserContext().close();
 });
 
-test('Santa Claus: he flies in letting presents down for everyone, and once he has landed each friend gets one out of his hands, with coins and a new toy in it, and a chat', { skip }, async () => {
-  const host = await openPlayer(p2p(), { name: 'Sunny Otter' }, () => (window.kidsWorldSanta = true));
-  await makeIsland(host, { online: true, theme: 'Flat Land' });
-  const code = await host.evaluate(() => window.kidsWorld.game.code);
-  const guest = await openPlayer(p2p(`&code=${code}`), { name: 'Brave Fox' });
-  await clickButton(guest, 'go!', '#modal');
-  await inGame(guest);
-  await until(host, () => window.kidsWorld.game.players.size === 2);
-  const pages = [host, guest];
-  const toasted = (page, words) => until(page, (w) => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes(w)), words);
-  const mine = (page) => page.evaluate(() => {
-    const { coins, stats, gear, stickers } = window.kidsWorld.profile.data;
-    return { coins, santa: stats.santa ?? 0, toys: Object.values(gear.toys).reduce((a, b) => a + b, 0), found: stats.capsuletoys ?? 0, sticker: Boolean(stickers['merry-christmas']) };
-  });
-  // Nobody about to take the button beside him, and him setting off now.
+// Santa Claus setting off now for an island in the page host, with nobody there
+// whose button would come before his.
+async function santaComes(host, pages) {
   await host.evaluate(() => {
     const { room } = window.kidsWorld.session.link;
     for (const c of [...room.critters.list]) room.critters.remove(c.id);
     room.santa.due = 0;
   });
-  for (const page of pages) {
-    await toasted(page, 'Santa Claus is on his way');
-    await until(page, () => window.kidsWorld.game.critters.size === 0 && window.kidsWorld.game.santa.model?.group.visible);
-  }
+  for (const page of pages) await until(page, () => window.kidsWorld.game.critters.size === 0 && window.kidsWorld.game.santa.model?.group.visible);
+}
+
+// On to `secs` before he lands (or leaves, or is gone: to), on the island in the
+// page host and on every page.
+async function santaAt(host, pages, to, secs) {
+  const by = await host.evaluate(
+    (to, secs) => {
+      const { visit } = window.kidsWorld.session.link.room.santa;
+      const by = visit.flight[to] * 1000 - secs * 1000 - (Date.now() - visit.at);
+      visit.at -= by;
+      return by;
+    },
+    to,
+    secs,
+  );
+  for (const page of pages) await page.evaluate((by) => (window.kidsWorld.game.santa.visit.t0 -= by), by);
+}
+
+// Up to him, in front of him, so far to one side; and the button beside him.
+const upToSanta = (page, side) => page.evaluate((side) => {
+  const kw = window.kidsWorld;
+  const { stand } = kw.game.santa.visit.flight;
+  const [sin, cos] = [Math.sin(stand.yaw), Math.cos(stand.yaw)];
+  Object.assign(kw.game.me.body, { x: stand.x + sin * 1.7 - cos * side, y: stand.y + 0.05, z: stand.z + cos * 1.7 + sin * side, vx: 0, vy: 0, vz: 0, flying: false });
+  kw.game.me.yaw = stand.yaw + Math.PI;
+  kw.game.sendMove(true);
+  kw.step(1 / 60, 5);
+}, side);
+const santaButton = (page, word) => until(page, (w) => {
+  window.kidsWorld.step(1 / 60, 1);
+  const el = document.getElementById('ride');
+  return !el.hidden && el.textContent.includes(w);
+}, word);
+const toasted = (page, words) => until(page, (w) => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes(w)), words);
+
+test('Santa Claus: he flies in letting presents down for everyone, and once he has landed each friend gets one out of his hands, with coins and a new toy in it, and a chat', { skip }, async () => {
+  // (Both had his very special present before: the next test.)
+  const had = { stats: { reindeer: 1 }, pets: { reindeer: { coat: 'tan', name: 'Holly' } } };
+  const host = await openPlayer(p2p(), { name: 'Sunny Otter', ...had }, () => (window.kidsWorldSanta = true));
+  await makeIsland(host, { online: true, theme: 'Flat Land' });
+  const code = await host.evaluate(() => window.kidsWorld.game.code);
+  const guest = await openPlayer(p2p(`&code=${code}`), { name: 'Brave Fox', ...had });
+  await clickButton(guest, 'go!', '#modal');
+  await inGame(guest);
+  await until(host, () => window.kidsWorld.game.players.size === 2);
+  const pages = [host, guest];
+  const mine = (page) => page.evaluate(() => {
+    const { coins, stats, gear, stickers } = window.kidsWorld.profile.data;
+    return { coins, santa: stats.santa ?? 0, toys: Object.values(gear.toys).reduce((a, b) => a + b, 0), found: stats.capsuletoys ?? 0, sticker: Boolean(stickers['merry-christmas']) };
+  });
+  await Promise.all([santaComes(host, pages), ...pages.map((page) => toasted(page, 'Santa Claus is on his way'))]);
   // Both pages see him in the same place at the same time.
   const seen = await Promise.all(pages.map((page) => page.evaluate(() => ({ v: window.kidsWorld.game.santa.visit.v, age: window.kidsWorld.game.santa.age }))));
   assert.deepEqual(seen[0].v, seen[1].v);
-  // `secs` before he lands (or sets off again), on the island and on both pages.
-  const jump = async (to, secs) => {
-    const by = await host.evaluate(
-      (to, secs) => {
-        const { visit } = window.kidsWorld.session.link.room.santa;
-        const by = visit.flight[to] * 1000 - secs * 1000 - (Date.now() - visit.at);
-        visit.at -= by;
-        return by;
-      },
-      to,
-      secs,
-    );
-    for (const page of pages) await page.evaluate((by) => (window.kidsWorld.game.santa.visit.t0 -= by), by);
-  };
-  await jump('lands', 1);
+  await santaAt(host, pages, 'lands', 1);
   // The presents he lets down on his way, each under a parachute till it lands.
   for (const page of pages) await until(page, () => [...window.kidsWorld.game.loot.items.values()].some((o) => o.k === 'present' && o.chute));
   for (const page of pages) await until(page, () => window.kidsWorld.game.santa.standing);
@@ -13383,47 +13406,33 @@ test('Santa Claus: he flies in letting presents down for everyone, and once he h
   assert.equal(before[0].coins, before[1].coins);
 
   // Up to him, side by side in front of him.
-  const goUp = (page, side) => page.evaluate((side) => {
-    const kw = window.kidsWorld;
-    const { stand } = kw.game.santa.visit.flight;
-    const [sin, cos] = [Math.sin(stand.yaw), Math.cos(stand.yaw)];
-    Object.assign(kw.game.me.body, { x: stand.x + sin * 1.7 - cos * side, y: stand.y + 0.05, z: stand.z + cos * 1.7 + sin * side, vx: 0, vy: 0, vz: 0, flying: false });
-    kw.game.me.yaw = stand.yaw + Math.PI;
-    kw.game.sendMove(true);
-    kw.step(1 / 60, 5);
-  }, side);
-  const button = (page, word) => until(page, (w) => {
-    window.kidsWorld.step(1 / 60, 1);
-    const el = document.getElementById('ride');
-    return !el.hidden && el.textContent.includes(w);
-  }, word);
-  await goUp(host, 0.6);
-  await goUp(guest, -0.6);
-  for (const page of pages) await button(page, '🎁 My present');
+  await upToSanta(host, 0.6);
+  await upToSanta(guest, -0.6);
+  for (const page of pages) await santaButton(page, '🎁 My present');
   await host.evaluate(() => document.getElementById('ride').click());
   await until(host, () => window.kidsWorld.profile.data.stats.santa === 1);
   await toasted(host, 'Santa gave you a');
-  await button(host, '🎅 Talk');
+  await santaButton(host, '🎅 Talk');
   const got = await mine(host);
   assert.deepEqual(got, { coins: before[0].coins + 25, santa: 1, toys: 1, found: 1, sticker: true });
   // The other's is still to come: with Q.
   assert.deepEqual(await mine(guest), before[1]);
-  await button(guest, '🎁 My present');
+  await santaButton(guest, '🎁 My present');
   await guest.keyboard.press('KeyQ');
   await until(guest, () => window.kidsWorld.profile.data.stats.santa === 1);
   assert.deepEqual(await mine(guest), { coins: before[1].coins + 25, santa: 1, toys: 1, found: 1, sticker: true });
   for (const page of pages) assert.equal(await page.evaluate(() => window.kidsWorld.game.santa.visit.given.size), 2);
   // One each a visit: from then on he has a word with you, in a speech bubble.
-  await button(guest, '🎅 Talk');
+  await santaButton(guest, '🎅 Talk');
   await until(guest, () => !(window.kidsWorld.game.santa.said?.until > performance.now()));
   await guest.keyboard.press('KeyQ');
   await until(guest, () => document.querySelector('.boss-bubble[data-who="santa"] .speaker')?.textContent.includes('Santa Claus') && window.kidsWorld.game.santa.said.when.startsWith('chat'));
   assert.equal((await mine(guest)).santa, 1);
 
   // Goodbye, and off he goes, till next time.
-  await jump('leaves', 6);
+  await santaAt(host, pages, 'leaves', 6);
   for (const page of pages) await until(page, () => window.kidsWorld.game.santa.said?.when === 'bye');
-  await jump('ends', 0.3);
+  await santaAt(host, pages, 'ends', 0.3);
   for (const page of pages) await until(page, () => !window.kidsWorld.game.santa.visit && !window.kidsWorld.game.santa.model && window.kidsWorld.game.santaTarget === null);
   // (Back in a few minutes.)
   await until(host, () => {
@@ -13433,4 +13442,116 @@ test('Santa Claus: he flies in letting presents down for everyone, and once he h
   assert.deepEqual(pageErrors, []);
   await guest.browserContext().close();
   await host.browserContext().close();
+});
+
+test('Santa’s very special present: a golden box that will not keep still, the same on every page, out of which a baby reindeer flies round you to be your pet, or to wait in My pet if you stay with the one you have', { skip }, async () => {
+  const host = await openPlayer(p2p(), { name: 'Sunny Otter' }, () => (window.kidsWorldSanta = true));
+  await makeIsland(host, { online: true, theme: 'Flat Land' });
+  const code = await host.evaluate(() => window.kidsWorld.game.code);
+  const kitten = { kind: 'kitten', coat: 'gray', name: 'Mittens' };
+  const guest = await openPlayer(p2p(`&code=${code}`), { name: 'Brave Fox', look: { animal: 'bear', fur: 'brown', shirt: 2, hat: 'none', pet: kitten } });
+  await clickButton(guest, 'go!', '#modal');
+  await inGame(guest);
+  await until(host, () => window.kidsWorld.game.players.size === 2);
+  const pages = [host, guest];
+  await santaComes(host, pages);
+  await santaAt(host, pages, 'lands', -4);
+  for (const page of pages) await until(page, () => window.kidsWorld.game.santa.standing);
+  await upToSanta(host, 0.8);
+  await upToSanta(guest, -0.8);
+
+  // Someone's present, asked for with Q, from the box set down to the reindeer
+  // beside them, as every page sees it: on to `age` seconds into it.
+  const { WHEN } = await import('../public/js/santa-special.js');
+  const into = (page, age) => page.evaluate((age) => {
+    const [show] = window.kidsWorld.game.santa.shows;
+    show.t0 = performance.now() - age * 1000;
+  }, age);
+  const open = async (page) => {
+    await santaButton(page, '🎁 My present');
+    const was = await page.evaluate(() => window.kidsWorld.profile.data.coins);
+    await page.keyboard.press('KeyQ');
+    for (const p of pages) await until(p, () => window.kidsWorld.game.santa.shows[0]?.box?.group.visible);
+    // It is theirs from the first moment, and counted, whatever comes of the rest.
+    assert.deepEqual(await page.evaluate((was) => {
+      const { coins, stats, stickers } = window.kidsWorld.profile.data;
+      return [coins - was, stats.santa, stats.reindeer, Boolean(stickers['merry-christmas'])];
+    }, was), [25, 1, 1, true]);
+    const boxes = await Promise.all(pages.map((p) => p.evaluate(() => {
+      const { x, z } = window.kidsWorld.game.santa.shows[0].at;
+      return { x, z };
+    })));
+    assert.deepEqual(boxes[0], boxes[1], 'the box is in the same place for everyone');
+    // Nothing to do beside him meanwhile but watch.
+    await until(page, () => window.kidsWorld.game.santaTarget === null);
+    // The lid goes up, and somebody looks out; and down it goes again.
+    for (const p of pages) await into(p, WHEN.peeks[0] + 0.5);
+    for (const p of pages) await until(p, () => window.kidsWorld.game.santa.shows[0].deer?.group.visible);
+    // It bursts, and out it flies.
+    for (const p of pages) await into(p, WHEN.bursts);
+    for (const p of pages) await until(p, () => window.kidsWorld.game.santa.shows[0].done.has('out'));
+    for (const p of pages) await into(p, WHEN.done);
+    await until(page, () => document.querySelector('#modal:not([hidden]) .gift-pet'));
+  };
+  const reindeer = (page) => page.evaluate(() => {
+    const { look, data } = window.kidsWorld.profile;
+    return { pet: look.pet ?? null, kept: data.pets.reindeer };
+  });
+  const name = async (page, words) => {
+    const box = await page.waitForSelector('#modal .name-input');
+    await landed(page, box);
+    await box.evaluate((el) => (el.value = ''));
+    await box.type(words);
+  };
+  const hostPid = await host.evaluate(() => window.kidsWorld.game.pid);
+  const guestPid = await guest.evaluate(() => window.kidsWorld.game.pid);
+
+  // With no pet: yours at once, and all there is to say is its name.
+  await open(host);
+  assert.equal((await reindeer(host)).pet.kind, 'reindeer');
+  await name(host, 'Comet');
+  await clickButton(host, 'Hello, Comet!', '#modal');
+  assert.deepEqual(await reindeer(host), { pet: { kind: 'reindeer', coat: 'tan', name: 'Comet' }, kept: { coat: 'tan', name: 'Comet' } });
+  await toasted(host, '25 coins in the box, too!');
+  for (const page of pages) await until(page, (pid) => window.kidsWorld.game.pets.get(pid)?.name === 'Comet' && window.kidsWorld.game.santa.shows.length === 0, hostPid);
+  // Beside him with it, he knows it again.
+  await until(host, () => !(window.kidsWorld.game.santa.said?.until > performance.now()));
+  await santaButton(host, '🎅 Talk');
+  await host.keyboard.press('KeyQ');
+  await until(host, () => window.kidsWorld.game.santa.said?.when === 'deer');
+
+  // With one already: it is up to you. Staying with yours, it flies off, on
+  // everyone's page, and waits in My pet under the name you gave it.
+  await open(guest);
+  assert.deepEqual((await reindeer(guest)).pet, kitten);
+  await name(guest, 'Dot');
+  await clickButton(guest, 'Stay with Mittens', '#modal');
+  await toasted(guest, 'Dot flies ahead');
+  assert.deepEqual(await reindeer(guest), { pet: kitten, kept: { coat: 'tan', name: 'Dot' } });
+  for (const page of pages) await until(page, (pid) => window.kidsWorld.game.santa.shows.length === 0 && window.kidsWorld.game.pets.get(pid)?.name === 'Mittens', guestPid);
+  await guest.evaluate(() => window.kidsWorld.ui.petDialog());
+  await clickButton(guest, 'Baby Reindeer', '#modal');
+  assert.deepEqual((await reindeer(guest)).pet, { kind: 'reindeer', coat: 'tan', name: 'Dot' });
+  await until(host, (pid) => window.kidsWorld.game.pets.get(pid)?.name === 'Dot', guestPid);
+  await clickButton(guest, 'Kitten', '#modal');
+  assert.deepEqual((await reindeer(guest)).pet, kitten, 'and Mittens is still Mittens');
+  await clickButton(guest, 'Done', '#modal');
+  assert.deepEqual(pageErrors, []);
+  await guest.browserContext().close();
+  await host.browserContext().close();
+});
+
+test('a page closed in the middle of Santa’s very special present: what was in it comes to you on your island the next time', { skip }, async () => {
+  const page = await openPlayer(p2p(), { name: 'Sunny Otter', stats: { santa: 1, reindeer: 1 } });
+  // (Not on the title screen, where nobody would see it.)
+  assert.equal(await page.evaluate(() => document.querySelector('#modal:not([hidden]) .gift-pet')), null);
+  await makeIsland(page, { online: false, theme: 'Flat Land' });
+  await until(page, () => document.querySelector('#modal:not([hidden]) .gift-pet'));
+  await clickButton(page, 'Hello, ', '#modal');
+  await until(page, () => [...window.kidsWorld.game.pets.values()].some((p) => p.kind === 'reindeer'));
+  // Once, and never again.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 1500)));
+  assert.equal(await page.evaluate(() => document.getElementById('modal').hidden), true);
+  assert.deepEqual(pageErrors, []);
+  await page.browserContext().close();
 });

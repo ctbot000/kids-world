@@ -4,7 +4,9 @@
 // lands (dry, level, clear ground near someone, on every kind of island; up in
 // the air with none), what is in his presents, and on an island: everyone told,
 // presents let down with coins for everyone, one a visit out of his hands to
-// whoever is beside him, told to whoever comes in, and back in a few minutes.
+// whoever is beside him, told to whoever comes in, and back in a few minutes;
+// and the very special one, which everyone sees set down in the same place, near
+// whoever it is for, with room for it there.
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import * as B from '../public/js/shared/blocks.js';
@@ -13,10 +15,12 @@ import { DONE_MS } from '../public/js/shared/hideseek.js';
 import { XP_FOR } from '../public/js/shared/levels.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import { Rng } from '../public/js/shared/rng.js';
-import { AGAIN_MS, CHATS, DROP_COINS, DROP_LIFE_MS, DROPS, dropSpot, FIRST_MS, Flight, GIFT_COINS, giftToy, HIGH, hoverSpot, isGiftToy, landingSpot, LOOK_AGAIN_MS, packVisit, SANTA_REACH, SANTA_SAYS, santaSeason, SantaSim, STAY, TEAM, unpackVisit } from '../public/js/shared/santa.js';
+import { AGAIN_MS, CHATS, DROP_COINS, DROP_LIFE_MS, DROPS, dropSpot, FIRST_MS, Flight, GIFT_COINS, giftToy, HIGH, hoverSpot, isGiftToy, landingSpot, LOOK_AGAIN_MS, packVisit, SANTA_REACH, SANTA_SAYS, santaSeason, SantaSim, specialSpot, STAY, TEAM, unpackVisit } from '../public/js/shared/santa.js';
 import { STAT_KEYS, STICKERS } from '../public/js/shared/stickers.js';
 import { World } from '../public/js/shared/world.js';
 import { generate, THEMES } from '../public/js/shared/worldgen.js';
+import { DEER, placeFor, WHEN } from '../public/js/santa-special.js';
+import { cleanPet, petYours } from '../public/js/shared/words.js';
 
 // (Whatever month it is: he comes.)
 beforeEach(() => (globalThis.kidsWorldSanta = true));
@@ -289,6 +293,100 @@ test('on an island: he sets off once someone has been there a little while, lets
   assert.equal(a.santa('gift').length, 3);
 });
 
+test('the very special present: everyone hears where it is set down, beside whoever it is for; from a page that says nothing, or nonsense, of that it is an ordinary one', () => {
+  const at = { x: 40, y: 11, z: 40 };
+  assert.deepEqual(specialSpot([41.2345, 11, 39.001], at), [41.23, 11, 39]);
+  for (const nonsense of [undefined, null, true, 'here', { x: 41, y: 11, z: 39 }, [41, 11], [41, 11, 39, 0], [41, '11', 39], [Number.NaN, 11, 39], [60, 11, 40], [41, 30, 40]]) assert.equal(specialSpot(nonsense, at), null, JSON.stringify(nonsense));
+
+  const { room, tick } = meadowRoom();
+  const a = join(room);
+  const b = join(room, 'Merry Seal');
+  const c = join(room, 'Late Hen');
+  stand(room, a, 48.5, 48.5);
+  tick(FIRST_MS + 500);
+  const f = room.santa.visit.flight;
+  tick((f.lands + 2) * 1000);
+  const { x, z } = f.stand;
+  for (const p of [a, b, c]) stand(room, p, x + 1.5, z);
+  const toy = TOYS[4].key;
+  room.receive(a, { t: 'santa', toy, special: [x + 1.5, 11, z + 1.4567] });
+  room.receive(b, { t: 'santa', toy, special: [x + 40, 11, z] });
+  room.receive(c, { t: 'santa', toy });
+  const gifts = [
+    { t: 'santa', op: 'gift', pid: a.pid, toy, special: [+(x + 1.5).toFixed(2), 11, +(z + 1.4567).toFixed(2)] },
+    { t: 'santa', op: 'gift', pid: b.pid, toy },
+    { t: 'santa', op: 'gift', pid: c.pid, toy },
+  ];
+  for (const p of [a, b, c]) assert.deepEqual(p.santa('gift'), gifts);
+});
+
+// A page's view of him standing in a meadow beside you, to pick a place for the
+// box: only what santa-special.js placeFor looks at. His sleigh and its team
+// stand along x, 3 to the north of you; the camera looks that way.
+function viewOf(world, { yaw = 0, about = [] } = {}) {
+  const me = { x: 48.5, y: 11, z: 48.5 };
+  const stand = { x: 48.5, y: 11, z: 46.3 };
+  return {
+    g: { me: { body: me }, world, standing: () => about },
+    renderer: {
+      view: { yaw },
+      groundUnder(x, y, z) {
+        for (let j = Math.floor(y); j >= 0; j--) if (world.get(Math.floor(x), j, Math.floor(z)) !== B.AIR) return j + 1;
+        return null;
+      },
+    },
+    visit: { flight: { stand } },
+    byTeam: (_, z) => Math.abs(z - 44.8),
+    me,
+    stand,
+  };
+}
+
+test('the very special present is set down near you, in front of the camera, on level ground, clear of him, his sleigh, a car, a wall and a hole', () => {
+  const check = (view, what) => {
+    const [x, y, z] = placeFor(view);
+    const off = Math.hypot(x - view.me.x, z - view.me.z);
+    assert.ok(off > 1.4 && off < 2.1, `${what}: beside you, not on you (${off.toFixed(2)})`);
+    assert.equal(y, 11, `${what}: on the ground`);
+    assert.ok(Math.hypot(x - view.stand.x, z - view.stand.z) > 1.1 && view.byTeam(x, z) > 1.1, `${what}: not on him or his sleigh`);
+    for (const o of view.g.standing()) assert.ok(Math.hypot(x - o.x, z - o.z) > o.radius + 0.4, `${what}: not on ${o.key}`);
+    for (const [dx, dz] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) {
+      const [cx, cz] = [Math.floor(x + dx), Math.floor(z + dz)];
+      assert.ok(view.g.world.get(cx, 11, cz) === B.AIR && view.g.world.get(cx, 10, cz) !== B.AIR, `${what}: room for it, and ground under it all`);
+    }
+    return Math.atan2(x - view.me.x, z - view.me.z);
+  };
+  // Looking north, past him: it is to one side of the way you look, not behind you.
+  const way = check(viewOf(meadow()), 'a meadow');
+  assert.ok(Math.abs(Math.abs(way) - Math.PI) < 1.3, `in view (${way.toFixed(2)})`);
+  // A car, and a friend, where it would have gone.
+  const free = placeFor(viewOf(meadow()));
+  const parked = [{ x: free[0], y: 11, z: free[2], radius: 0.9, height: 1.2, key: 'the car' }];
+  check(viewOf(meadow(), { about: parked }), 'a car there');
+  check(viewOf(meadow(), { about: [...parked, { x: 97 - free[0], y: 11, z: free[2], radius: 0.3, height: 1.5, key: 'a friend' }] }), 'a friend on the other side');
+  // A wall on one side of you, and a pit on the other.
+  const world = meadow();
+  for (let z = 40; z < 56; z++) {
+    for (let y = 11; y < 15; y++) world.set(50, y, z, B.STONE);
+    for (let y = 5; y <= 10; y++) for (const x of [46, 45]) world.set(x, y, z, B.AIR);
+  }
+  check(viewOf(world), 'between a wall and a pit');
+  // Nowhere at all to put it: right where you are, and never a crash.
+  const pillar = meadow();
+  for (let x = 40; x < 58; x++) for (let z = 40; z < 58; z++) if (x !== 48 || z !== 48) for (let y = 1; y <= 10; y++) pillar.set(x, y, z, B.AIR);
+  assert.deepEqual(placeFor(viewOf(pillar)), [48.5, 11, 48.5]);
+});
+
+test('what comes out of it is a baby reindeer, which nobody can pick before it was given to them', () => {
+  assert.deepEqual(cleanPet({ ...DEER, name: 'Nutmeg' }), { kind: 'reindeer', coat: DEER.coat, name: 'Nutmeg' });
+  assert.ok(!petYours('reindeer', {}) && !petYours('reindeer', { reindeer: 0 }) && petYours('reindeer', { reindeer: 1 }));
+  assert.ok(STAT_KEYS.includes('reindeer'));
+  // One thing after another, all while he is still there.
+  const times = [WHEN.lands, WHEN.stirs, ...WHEN.shakes, ...WHEN.hops, ...WHEN.peeks, ...WHEN.wild, WHEN.bursts, WHEN.rounds, WHEN.done];
+  assert.deepEqual(times, [...times].sort((a, b) => a - b));
+  assert.ok(WHEN.done < STAY / 2);
+});
+
 test('he keeps out of the way of a race, hide and seek and the monsters, out of the shared isle, and at home out of season', () => {
   const { room, tick } = meadowRoom();
   const a = join(room);
@@ -327,7 +425,7 @@ test('an island that grows under him takes him along', () => {
 });
 
 test('he has something to say for every part of his visit, and his presents count', () => {
-  for (const key of ['hello', 'landed', 'hover', 'gift', 'gift2', 'bye', ...CHATS]) assert.ok(SANTA_SAYS[key], key);
+  for (const key of ['hello', 'landed', 'hover', 'gift', 'gift2', 'special', 'moving', 'surprise', 'deer', 'bye', ...CHATS]) assert.ok(SANTA_SAYS[key], key);
   assert.ok(CHATS.length >= 3);
   assert.ok(GIFT_COINS > 0 && STAT_KEYS.includes('santa') && XP_FOR.santa.xp > 0);
   const [first, nice] = ['merry-christmas', 'nice-list'].map((k) => STICKERS.find((s) => s.key === k));

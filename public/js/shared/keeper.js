@@ -80,7 +80,7 @@ import { cleanGallery, joinGalleries } from './drawing.js';
 import { cleanCoins, cleanGear, cleanKeys, cleanPotions, cleanTames, COINS_MAX } from './shop.js';
 import { addSouls } from './souls.js';
 import { addStocks } from './stocks.js';
-import { cleanLook, isMadeUpName, isValidName } from './words.js';
+import { cleanLook, cleanPets, isMadeUpName, isValidName } from './words.js';
 
 export const KEEPER_VERSION = 2;
 export const OLDEST_VERSION = 1;
@@ -219,6 +219,7 @@ export function keptProfile(raw) {
   return {
     name: isValidName(p.name) ? p.name : '',
     look: cleanLook(p.look),
+    pets: cleanPets(p.pets),
     basket,
     coins: cleanCoins(p.coins),
     potions: cleanPotions(p.potions),
@@ -298,7 +299,9 @@ export function mergeProfiles(mine, theirs) {
   // A toy weapon once had stays had (none is ever given up), even from a
   // page from before they were kept by key, which knows only some of them.
   const gear = cleanGear({ ...newer.gear, weapons: [...a.gear.weapons, ...b.gear.weapons] });
-  return { name: newer.name, look: newer.look, basket: newer.basket, coins: newer.coins, potions: newer.potions, keys: newer.keys, gkeys: newer.gkeys, gear, daily: newer.daily, changedAt: newer.changedAt, stats, stickers, gallery };
+  // Every pet either of them had, as the newer one left it.
+  const pets = { ...(newer === a ? b : a).pets, ...newer.pets };
+  return { name: newer.name, look: newer.look, pets, basket: newer.basket, coins: newer.coins, potions: newer.potions, keys: newer.keys, gkeys: newer.gkeys, gear, daily: newer.daily, changedAt: newer.changedAt, stats, stickers, gallery };
 }
 
 // Stats that are the best there has ever been, not a count to add up.
@@ -329,7 +332,7 @@ export function addProgress(player, guest) {
   gear.tames = cleanTames(gear.tames + b.gear.tames);
   gear.stocks = addStocks(gear.stocks, b.gear.stocks);
   gear.souls = addSouls(gear.souls, b.gear.souls);
-  return { stickers, stats, basket, coins: Math.min(COINS_MAX, a.coins + b.coins), daily: laterDaily(a.daily, b.daily), potions: Math.min(999, a.potions + b.potions), keys: cleanKeys(a.keys + b.keys), gkeys: cleanKeys(a.gkeys + b.gkeys), gear, gallery: joinGalleries(a.gallery, b.gallery) };
+  return { stickers, stats, pets: { ...b.pets, ...a.pets }, basket, coins: Math.min(COINS_MAX, a.coins + b.coins), daily: laterDaily(a.daily, b.daily), potions: Math.min(999, a.potions + b.potions), keys: cleanKeys(a.keys + b.keys), gkeys: cleanKeys(a.gkeys + b.gkeys), gear, gallery: joinGalleries(a.gallery, b.gallery) };
 }
 
 // What a logged-in page does with the keeper's list of the player's islands:

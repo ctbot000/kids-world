@@ -848,7 +848,11 @@ export class Game extends EventTarget {
             const seat = c.passengers.indexOf(msg.pid);
             if (seat >= 0) c.model.setPassenger(seat, shirtColor(msg.look.shirt));
           }
-          if (msg.pid !== this.pid) this.syncPet(msg.pid);
+          if (msg.pid !== this.pid) {
+            this.syncPet(msg.pid);
+            // (Staying with the pet they have: santa-special.js.)
+            this.santa.chosen(msg.pid);
+          }
           this.emit('players');
         }
         break;
@@ -1742,9 +1746,15 @@ export class Game extends EventTarget {
     if (have) this.dropPet(pid);
     const owner = want && this.world ? this.petOwner(pid) : null;
     if (!owner) return;
-    const sim = makePet(want.kind, owner.x, owner.y, owner.z, { yaw: owner.yaw, seed: (pid * 2654435761) >>> 0 || 1 });
+    // The baby reindeer just out of Santa's present, going along with its new
+    // owner: that very one, from where it is (santa-special.js).
+    const out = want.kind === 'reindeer' ? this.santa.takeSpecial(pid) : null;
+    const sim = out?.sim ?? makePet(want.kind, owner.x, owner.y, owner.z, { yaw: owner.yaw, seed: (pid * 2654435761) >>> 0 || 1 });
     // A new kind where the old one was; otherwise in beside its owner.
-    if (was && !petKind(want.kind)?.flies === !petKind(have.kind)?.flies && was.mode !== 'ride') {
+    if (out) {
+      sim.last = { x: owner.x, y: owner.y, z: owner.z };
+      if (was) this.renderer.effects.sparkles(was.x, was.y + 0.3, was.z, 14);
+    } else if (was && !petKind(want.kind)?.flies === !petKind(have.kind)?.flies && was.mode !== 'ride') {
       Object.assign(sim.body, { x: was.x, y: was.y, z: was.z });
       Object.assign(sim, { x: was.x, y: was.y, z: was.z, yaw: was.yaw });
       sim.last = { x: owner.x, y: owner.y, z: owner.z };
@@ -1754,8 +1764,9 @@ export class Game extends EventTarget {
     const model = this.renderer.addPet(pid, want, shirtColor(look.shirt));
     model.group.position.set(sim.x, sim.y, sim.z);
     model.group.rotation.y = sim.yaw;
+    if (out) Object.assign(model.cur, out.model.cur);
     this.pets.set(pid, { pid, kind: want.kind, coat: want.coat, name: want.name, sim, model, voiceAt: performance.now() + 4000 + Math.random() * 8000, zzzAt: 0 });
-    if (!quiet) {
+    if (!quiet && !out) {
       this.renderer.effects.sparkles(sim.x, sim.y + 0.3, sim.z, 14);
       if (this.near(sim.x, sim.y, sim.z, 20)) this.sound.play(want.kind);
     }
@@ -1902,6 +1913,7 @@ export class Game extends EventTarget {
       // hide and seek hides with their pet: it would give them away.
       m.group.visible = Math.hypot(at.x - cam.x, at.y - cam.y, at.z - cam.z) < m.seen && !(pet.pid === this.pid && sim.mode === 'perch' && this.renderer.camDist <= 1.3) && !this.hiddenFromMe(pet.pid);
       if (m.group.visible) {
+        m.dark = 1 - (this.renderer.env?.daylight ?? 1);
         m.update(dt, petPose(sim));
         this.renderer.placeShadow(m.shadow, at.x, at.y, at.z, 1);
         if (seat) m.shadow.visible = false;
@@ -1914,6 +1926,10 @@ export class Game extends EventTarget {
       }
       if (ev.splashed && this.near(sim.x, sim.y, sim.z, 20)) fx.splash(sim.x, sim.y + 0.3, sim.z);
       const pose = petPose(sim);
+      // A reindeer flies on a wisp of sparkles.
+      if (pet.kind === 'reindeer' && pose === 'fly' && m.group.visible && this.near(at.x, at.y, at.z, 30) && Math.random() < dt * 14) {
+        fx.add('sparkle', at.x - Math.sin(at.yaw) * 0.15, at.y + 0.1 + Math.random() * 0.2, at.z - Math.cos(at.yaw) * 0.15, { vx: (Math.random() - 0.5) * 0.3, vy: -0.2 - Math.random() * 0.3, vz: (Math.random() - 0.5) * 0.3, size: 0.1 + Math.random() * 0.1, life: 0.7 + Math.random() * 0.5, spin: 3, color: Math.random() < 0.6 ? '#ffe680' : '#ffffff' });
+      }
       if (pose === 'sleep' && now > pet.zzzAt && this.near(at.x, at.y, at.z, 30)) {
         pet.zzzAt = now + 1600 + Math.random() * 800;
         fx.zzz(at.x, at.y + m.height, at.z);
@@ -5708,8 +5724,14 @@ export class Game extends EventTarget {
     this.renderer.robotKits.setBots(this.bots, (k) => {
       const [x, y, z] = k.split(',').map(Number);
       return { parts: this.kits.get(k)?.parts ?? [], id: this.world?.get(x, y, z) };
-    }, (x, y, z) => this.renderer.terrain.studsOn && B.BLOCKS[this.world?.get(Math.floor(x), y - 1, Math.floor(z))]?.studs === true);
+    }, (x, y, z) => this.studded(x, y, z));
     this.emit('bots');
+  }
+
+  // Whether the ground something stands on at (x, y, z) is drawn with studs, for
+  // it to stand on top of them.
+  studded(x, y, z) {
+    return this.renderer.terrain.studsOn && B.BLOCKS[this.world?.get(Math.floor(x), Math.round(y) - 1, Math.floor(z))]?.studs === true;
   }
 
   // A robot on the island beeping: louder the nearer you are.

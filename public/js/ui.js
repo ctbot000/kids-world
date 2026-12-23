@@ -28,7 +28,7 @@ import { boardsOf } from './shared/ranking.js';
 import { CLOTHES, canPay, diamondsIn, fixPrice, GEAR, isAimed, isBroken, levelDoes, lookWithGear, nextLevel, ownsWeapon, POTION, priceTag, SEED_PACK, seedPrice, sellPrice, statsOf, stillToFind, usesLeft, WEAPONS, WEAPONS_ABOUT, wearing, wornWeapon } from './shared/shop.js';
 import { STAMPS } from './shared/stamps.js';
 import { PASSWORD_MAX, PASSWORD_MIN, passwordProblem, REPORT_TEXT_MAX, TELL_US_LEVEL, USERNAME_MAX, USERNAME_MIN, usernameProblem, WISH_TEXT_MAX } from './shared/keeper.js';
-import { ACCESSORIES, ANIMALS, CHAT_MAX, cleanChat, cleanIslandName, cleanLook, cleanName, EMOTES, BODIES, buildOf, FACES, FUR_COLORS, GENDERS, GROWN_UP, HAIR_COLORS, HAIRS, HATS, headOf, HEADS, heightOf, HEIGHTS, ISLAND_NAME_MAX, isPerson, isValidName, langOf, lookHair, lookIcon, lookTall, NAME_MAX, PET_COATS, petKind, PETS, PHRASES, randomPetName, SHIRT_COLORS, SKIN_TONES, STICKERS as STICKER_EMOJI, randomIslandName, randomName } from './shared/words.js';
+import { ACCESSORIES, ANIMALS, CHAT_MAX, cleanChat, cleanIslandName, cleanLook, cleanName, EMOTES, BODIES, buildOf, FACES, FUR_COLORS, GENDERS, GROWN_UP, HAIR_COLORS, HAIRS, HATS, headOf, HEADS, heightOf, HEIGHTS, ISLAND_NAME_MAX, isPerson, isValidName, langOf, lookHair, lookIcon, lookTall, NAME_MAX, PET_COATS, petKind, PETS, petYours, PHRASES, randomPetName, SHIRT_COLORS, SKIN_TONES, STICKERS as STICKER_EMOJI, randomIslandName, randomName } from './shared/words.js';
 import { SIZES, THEMES } from './shared/worldgen.js';
 import { blockPrice, friendPrice, isGrow, MANY_AT_ONCE } from './shared/grow.js';
 import { COUNT_MS, lapTime, ordinal, RACE_MS } from './shared/race.js';
@@ -51,6 +51,7 @@ import { tradeDone, tradeEnd, tradeNews } from './ui-trade.js';
 import { goldKeyShow, resultsShow, ticketShow } from './ui-prizes.js';
 import { stockDialog } from './ui-stocks.js';
 import { backpackDialog } from './ui-backpack.js';
+import { reindeerNews } from './ui-santa.js';
 import { BY_HEART, workbookByKey, workbookProgress, WORKBOOKS } from './shared/study.js';
 import { BRUSHES, COLORS as DRAW_COLORS, decodePicture, GALLERY_MAX, isBoard, isFrame, MAX_POINTS, PICTURE_H, PICTURE_W } from './shared/drawing.js';
 import { paint } from './render/drawings.js';
@@ -1634,6 +1635,31 @@ export class UI {
     this.handlers.lookOpen?.();
   }
 
+  // The box for a pet's name, with 🎲 New name beside it (row): pet(): the pet
+  // being named, or null; changed(): its name just did; show() puts its name in
+  // the box. Any name will do; while what is typed is no name (nothing yet), the
+  // last one stays.
+  petNaming(pet, changed) {
+    const box = h('input', { type: 'text', class: 'text-input name-input', maxLength: NAME_MAX * 2, autocomplete: 'off', 'aria-label': "Your pet's name" });
+    box.spellcheck = false;
+    const show = () => (box.value = pet()?.name ?? '');
+    box.addEventListener('input', () => {
+      const typed = cleanName(box.value);
+      if (!pet() || !isValidName(typed) || [...typed].length > NAME_MAX || typed === pet().name) return;
+      pet().name = typed;
+      changed();
+    });
+    box.addEventListener('change', show);
+    const roll = h('button', { class: 'chip', type: 'button', onclick: () => {
+      if (!pet()) return;
+      pet().name = randomPetName(pet().kind, Math.random, pet().name);
+      show();
+      this.sound.play('ui');
+      changed();
+    } }, '🎲 New name');
+    return { row: h('div', { class: 'row name-row' }, box, roll), show };
+  }
+
   // Your pet: which kind (or none), its coat and its name. It comes along to
   // every island you go to, and sits in front of you, to be seen, while you
   // choose.
@@ -1649,30 +1675,16 @@ export class UI {
       (root) => {
         const kinds = h('div', { class: 'grid' });
         const coats = h('div', { class: 'swatches' });
-        // Any name; while what is typed is no name (nothing yet), the last one stays.
-        const nameBox = h('input', { type: 'text', class: 'text-input name-input', maxLength: NAME_MAX * 2, autocomplete: 'off', 'aria-label': "Your pet's name" });
-        nameBox.spellcheck = false;
-        nameBox.addEventListener('input', () => {
-          const typed = cleanName(nameBox.value);
-          if (!pet || !isValidName(typed) || [...typed].length > NAME_MAX || typed === pet.name) return;
-          pet.name = typed;
-          apply();
-        });
-        nameBox.addEventListener('change', () => (nameBox.value = pet?.name ?? ''));
-        const roll = h('button', { class: 'chip', type: 'button', onclick: () => {
-          if (!pet) return;
-          pet.name = randomPetName(pet.kind, Math.random, pet.name);
-          nameBox.value = pet.name;
-          this.sound.play('ui');
-          apply();
-        } }, '🎲 New name');
+        const naming = this.petNaming(() => pet, apply);
         const details = h('div', { class: 'pet-details' });
         const choose = (key) => {
           if (key && key !== pet?.kind) {
             const kind = petKind(key);
-            // A name of its own kind's for a new kind, unless you typed one.
+            // One you had before, as you left it. For a new one, a name of its
+            // own kind's, unless you typed one.
+            const had = this.home.data.pets[key];
             const typed = pet && !petKind(pet.kind).names.includes(pet.name);
-            pet = { kind: key, coat: kind.coats.includes(pet?.coat) ? pet.coat : kind.coats[0], name: typed ? pet.name : randomPetName(key) };
+            pet = had ? { kind: key, ...had } : { kind: key, coat: kind.coats.includes(pet?.coat) ? pet.coat : kind.coats[0], name: typed ? pet.name : randomPetName(key) };
             this.profile.count('adopted', 1, { max: true });
             this.sound.play(key);
           } else if (!key) {
@@ -1685,24 +1697,28 @@ export class UI {
           if (pet) details.scrollIntoView({ block: 'nearest' });
         };
         const draw = () => {
-          // Each kind as it is: yours in its own colour, the rest in their first.
+          // Each kind as it is: yours in its own colour, the rest as you left
+          // them, or in their first. (One that has to be given to you is not
+          // here before it was.)
+          const coatOf = (k) => (k.key === pet?.kind ? pet.coat : (this.home.data.pets[k.key]?.coat ?? k.coats[0]));
+          const some = PETS.filter((k) => k.key === pet?.kind || petYours(k.key, this.home.data.stats));
           const card = (k) =>
             h(
               'button',
               { class: `choice${k.key === pet?.kind ? ' on' : ''}`, type: 'button', onclick: () => choose(k.key) },
-              this.lookPic({ shirt: p.look.shirt, pet: { kind: k.key, coat: k.key === pet?.kind ? pet.coat : k.coats[0] } }, { pet: true, turn: 0.6, size: 128 }, h('span', { class: 'emoji' }, k.icon)),
+              this.lookPic({ shirt: p.look.shirt, pet: { kind: k.key, coat: coatOf(k) } }, { pet: true, turn: 0.6, size: 128 }, h('span', { class: 'emoji' }, k.icon)),
               k.name,
             );
           kinds.replaceChildren(
             h('h3', { class: 'pet-group' }, '🐕 Dogs'),
-            ...PETS.filter((k) => k.dog).map(card),
+            ...some.filter((k) => k.dog).map(card),
             h('h3', { class: 'pet-group' }, '🐾 Other pets'),
-            ...PETS.filter((k) => !k.dog).map(card),
+            ...some.filter((k) => !k.dog).map(card),
             h('button', { class: `choice${pet ? '' : ' on'}`, type: 'button', onclick: () => choose(null) }, h('span', { class: 'emoji' }, '🚫'), 'No pet'),
           );
           details.hidden = !pet;
           if (!pet) return;
-          nameBox.value = pet.name;
+          naming.show();
           coats.replaceChildren(
             ...petKind(pet.kind).coats.map((key) =>
               h('button', {
@@ -1720,7 +1736,7 @@ export class UI {
             ),
           );
         };
-        details.append(h('h3', {}, 'Colour'), coats, h('h3', { class: 'name-label' }, 'Name'), h('div', { class: 'row name-row' }, nameBox, roll));
+        details.append(h('h3', {}, 'Colour'), coats, h('h3', { class: 'name-label' }, 'Name'), naming.row);
         draw();
         root.append(
           h('h2', {}, '🐾 My pet'),
@@ -9434,6 +9450,7 @@ export class UI {
     const g = this.game;
     if (!g?.world) return;
     this.minimap.frame(dt);
+    reindeerNews(this);
     this.attackButton();
     this.aimedButton();
     const r = g.renderer;

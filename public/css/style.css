@@ -7480,6 +7480,100 @@ body.watching :is(#toolbar, #toolopts, #hp-row, #basket, .hotrow, #talk, #btn-at
   display: none !important;
 }
 
+/* 🦌 Out of Santa's very special present: meeting it (ui-santa.js). It beside
+   what the window says, and all of it in view on a small screen: the buttons too. */
+.gift-pet {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 10px;
+}
+
+.gift-pet .look-pic {
+  flex: none;
+  width: 132px;
+  height: 132px;
+  margin: -6px 0 -6px -6px;
+  object-fit: contain;
+}
+
+.gift-pet .emoji {
+  flex: none;
+  font-size: 4rem;
+}
+
+.gift-pet h2 {
+  margin-bottom: 4px;
+}
+
+.gift-pet-buttons {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+@media (max-width: 899px) {
+  .modal.see-through .panel:has(.gift-pet) {
+    max-height: 82vh;
+  }
+}
+
+@media (max-width: 480px) {
+  .gift-pet {
+    gap: 8px;
+  }
+
+  .gift-pet .look-pic {
+    width: 112px;
+    height: 112px;
+  }
+
+  .gift-pet h2 {
+    font-size: 1.4rem;
+  }
+
+  .gift-pet-buttons .big {
+    padding-inline: 10px;
+    font-size: 1.25rem;
+  }
+}
+
+@media (max-width: 340px) {
+  .gift-pet-more {
+    display: none;
+  }
+}
+
+@media (max-height: 480px) {
+  .panel:has(.gift-pet) {
+    padding-block: 14px;
+  }
+
+  .gift-pet {
+    margin-bottom: 4px;
+  }
+
+  .gift-pet .look-pic {
+    width: 92px;
+    height: 92px;
+  }
+
+  .gift-pet-more {
+    display: none;
+  }
+
+  .gift-pet-buttons {
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    margin-top: 10px;
+  }
+
+  .gift-pet-buttons .big {
+    padding-inline: 8px;
+    font-size: 1.05rem;
+  }
+}
+
 /* 🎨 Change me's choices, each seen on you (ui.js lookPic). */
 .choice .look-pic {
   display: block;

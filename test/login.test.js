@@ -260,6 +260,12 @@ test('two devices of one player: what to fetch, what to drop, and whose look win
   assert.deepEqual(added.stats, { placed: 45, steps: 10, highest: 70 }, 'the highest flight is the higher one, not the two added');
   assert.equal(added.basket.apple, 999);
   assert.deepEqual(added.stickers, { 'first-block': 50, swimmer: 80 });
+  // Every pet either of them had, as whichever changed last left it.
+  const [one, two] = [{ ...tablet, pets: { kitten: { coat: 'gray', name: 'Mittens' }, puppy: { coat: 'tan', name: 'Rolo' } } }, { ...phone, pets: { puppy: { coat: 'brown', name: 'Biscuit' }, reindeer: { coat: 'tan', name: 'Holly' } } }];
+  const all = { kitten: { coat: 'gray', name: 'Mittens' }, puppy: { coat: 'brown', name: 'Biscuit' }, reindeer: { coat: 'tan', name: 'Holly' } };
+  assert.deepEqual(mergeProfiles(one, two).pets, all);
+  assert.deepEqual(mergeProfiles(two, one).pets, all);
+  assert.deepEqual(addProgress(one, two).pets, { ...all, puppy: { coat: 'tan', name: 'Rolo' } }, 'a player keeps their own as it is');
   // A profile nobody has touched yet (a device's first) loses to any other.
   assert.equal(mergeProfiles({ name: 'Happy Panda', changedAt: 0 }, { name: 'Sunny Otter', changedAt: 0 }).name, 'Happy Panda');
   assert.equal(mergeProfiles({ name: 'Happy Panda', changedAt: 0 }, { name: 'Sunny Otter', changedAt: 1 }).name, 'Sunny Otter');

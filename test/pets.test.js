@@ -16,7 +16,7 @@ import { CRITTER_INFO, CRITTER_TYPES, riderAt } from '../public/js/shared/critte
 import { bodyOverlapsSolid, makeBody, stepBody } from '../public/js/shared/physics.js';
 import { dinnerServed, EMOTE_TRICKS, hearsay, makePet, PET_INFO, petPose, poseSpot, sendToDish, startTrick, stepPet, TRICKS } from '../public/js/shared/pets.js';
 import { Rng } from '../public/js/shared/rng.js';
-import { cleanLook, cleanPet, EMOTE_KEYS, NAME_MAX, PET_COATS, PETS, randomPetName } from '../public/js/shared/words.js';
+import { cleanLook, cleanPet, cleanPets, EMOTE_KEYS, NAME_MAX, PET_COATS, PETS, petYours, randomPetName } from '../public/js/shared/words.js';
 import { World } from '../public/js/shared/world.js';
 import { generate } from '../public/js/shared/worldgen.js';
 
@@ -85,6 +85,36 @@ test('a look keeps a pet of a kind there is, with a coat it comes in and any nam
   }
   // Every emote has a trick.
   for (const e of EMOTE_KEYS) assert.ok(TRICKS[EMOTE_TRICKS[e]], `${e} has a trick`);
+});
+
+test('the pets you have had are kept as you left them, each kind once; every kind is yours to pick but the one that has to be given to you', async () => {
+  assert.deepEqual(cleanPets({ kitten: { coat: 'gray', name: 'Mittens', more: 1 }, lion: { coat: 'tan', name: 'Leo' }, parrot: { coat: 'tan', name: '' }, puppy: 'Biscuit', bunny: null }), { kitten: { coat: 'gray', name: 'Mittens' }, parrot: { coat: 'green', name: 'Polly' } });
+  for (const nonsense of [undefined, null, 'kitten', 7, []]) assert.deepEqual(cleanPets(nonsense), {});
+  assert.deepEqual(PETS.filter((p) => !petYours(p.key, {})).map((p) => p.key), ['reindeer']);
+  assert.ok(petYours('reindeer', { reindeer: 1 }) && !petYours('lion', { lion: 1 }));
+
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  try {
+    const { Profile } = await import('../public/js/profile.js');
+    const { save } = await import('../public/js/storage.js');
+    const p = new Profile();
+    const withPet = (pet) => p.update({ look: { ...p.look, pet } });
+    withPet({ kind: 'kitten', coat: 'gray', name: 'Mittens' });
+    withPet({ kind: 'kitten', coat: 'gray', name: 'Sir Mittens' });
+    withPet({ kind: 'parrot', coat: 'blue', name: 'Rio' });
+    const { pet: _, ...alone } = p.look;
+    p.update({ look: alone });
+    const both = { kitten: { coat: 'gray', name: 'Sir Mittens' }, parrot: { coat: 'blue', name: 'Rio' } };
+    assert.deepEqual(p.data.pets, both);
+    p.update({ name: 'Happy Owl' });
+    assert.deepEqual(new Profile().data.pets, both, 'and the next time');
+    // From before they were kept: the one that is with you.
+    save('profile', { name: 'Kind Owl', look: { animal: 'bear', fur: 'brown', shirt: 2, hat: 'none', pet: { kind: 'puppy', coat: 'brown', name: 'Biscuit' } } });
+    assert.deepEqual(new Profile().data.pets, { puppy: { coat: 'brown', name: 'Biscuit' } });
+  } finally {
+    delete globalThis.localStorage;
+  }
 });
 
 test('a pet follows a player about for ten minutes on every kind of island, never in a block and never far behind for long', () => {

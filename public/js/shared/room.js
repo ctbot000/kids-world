@@ -54,7 +54,7 @@ import { CRIT_TIMES, critRoll, isSwing } from './crits.js';
 import { isNote, isPiano } from './piano.js';
 import { feedTank, isTank } from './fishtank.js';
 import { Party } from './party.js';
-import { DROP_LIFE_MS, isGiftToy, SantaSim } from './santa.js';
+import { DROP_LIFE_MS, isGiftToy, SantaSim, specialSpot } from './santa.js';
 import { canFloat } from './fishing.js';
 import { applyStroke, blankPicture, cleanStroke, decodePicture, encodePicture, isBlank, isPictureAt, MAX_PICTURES } from './drawing.js';
 import { cleanPiece } from './song.js';
@@ -726,10 +726,15 @@ export class Room {
       }
       // Santa (santa.js) asked for a present by someone standing by him: theirs,
       // once a visit, the toy in it picked by their page (which knows the toys
-      // they have already), for everyone to see it opened.
-      case 'santa':
-        if (isGiftToy(msg.toy) && this.santa?.give(pid, { x: p.s[0], y: p.s[1], z: p.s[2] }, this.now())) this.broadcast({ t: 'santa', op: 'gift', pid, toy: msg.toy });
+      // they have already, and whether they had the special one yet: special is
+      // where that one is set down), for everyone to see it opened.
+      case 'santa': {
+        const at = { x: p.s[0], y: p.s[1], z: p.s[2] };
+        if (!isGiftToy(msg.toy) || !this.santa?.give(pid, at, this.now())) break;
+        const special = specialSpot(msg.special, at);
+        this.broadcast({ t: 'santa', op: 'gift', pid, toy: msg.toy, ...(special ? { special } : {}) });
         break;
+      }
       // A fishing line (fishing.js) cast onto the water, a fish hooked, how
       // the fight goes, the catch landed, and the line reeled in: everyone
       // else sees the line out from the caster's rod to the bobber, the fish

@@ -14,7 +14,7 @@ import { Avatar, furry } from './avatar.js';
 import { toyFigure } from './capsule-toys.js';
 import { CritterModel } from './critter-models.js';
 import { overshoot, partyMaterials, presentShape } from './party-model.js';
-import { bake, blobShadow, cone, cylinder, geo, lathe, mesh, roundedBox, sphere, toon, torus, toyMaterial } from './toon.js';
+import { bake, blobShadow, cone, cylinder, geo, glowSprite, lathe, mesh, roundedBox, sphere, toon, torus, toyMaterial } from './toon.js';
 
 const RED = '#c8202f';
 const GOLD = '#f0b93a';
@@ -37,18 +37,6 @@ const lamplight = () => own('lamplight', { color: '#fff0c0', roughness: 0.2, emi
 
 const Y = new THREE.Vector3(0, 1, 0);
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
-// A soft round glow, painted by hand (tests draw models with no page).
-let glowMade = null;
-const glowing = () => {
-  if (glowMade) return glowMade;
-  const s = 48;
-  const data = new Uint8Array(s * s * 4).fill(255);
-  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) data[(y * s + x) * 4 + 3] = Math.round(255 * Math.max(0, 1 - Math.hypot((x + 0.5) / s - 0.5, (y + 0.5) / s - 0.5) * 2) ** 2.2);
-  const map = new THREE.DataTexture(data, s, s, THREE.RGBAFormat);
-  map.needsUpdate = true;
-  glowMade = new THREE.SpriteMaterial({ map, color: '#ffc766', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.6 });
-  return glowMade;
-};
 const placed = (x, y, z, { rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx } = {}) => new THREE.Matrix4().compose(v3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), v3(sx, sy, sz));
 // A rod of length 1 along y, stood from a to b, r thick.
 const between = (a, b, r) => {
@@ -260,10 +248,8 @@ function sleigh() {
   g.add(sack);
   // The lanterns' glow, brighter in the dark (santa-view.js).
   const glows = [-1, 1].map((s) => {
-    const glow = new THREE.Sprite(glowing());
+    const glow = glowSprite('#ffc766');
     glow.position.set(s * HALF, 1.44, 1.3);
-    glow.renderOrder = 3;
-    glow.userData.noFlash = true;
     g.add(glow);
     return glow;
   });

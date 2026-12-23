@@ -315,6 +315,28 @@ export function blobShadow(radius = 0.32, opacity = 0.22) {
   return m;
 }
 
+// A soft round glow, added onto whatever is behind it (a lantern's, a shiny
+// red nose's): a sprite one block across, for its owner to size. Its picture
+// is painted by hand too, and shared, as is the material of each colour.
+let glowMap = null;
+const glows = new Map();
+export function glowSprite(color, opacity = 0.6) {
+  if (!glowMap) {
+    const s = 48;
+    const data = new Uint8Array(s * s * 4).fill(255);
+    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) data[(y * s + x) * 4 + 3] = Math.round(255 * Math.max(0, 1 - Math.hypot((x + 0.5) / s - 0.5, (y + 0.5) / s - 0.5) * 2) ** 2.2);
+    glowMap = new THREE.DataTexture(data, s, s, THREE.RGBAFormat);
+    glowMap.needsUpdate = true;
+  }
+  const key = `${color}|${opacity}`;
+  if (!glows.has(key)) glows.set(key, new THREE.SpriteMaterial({ map: glowMap, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity }));
+  const glow = new THREE.Sprite(glows.get(key));
+  glow.renderOrder = 3;
+  glow.userData.noFlash = true;
+  glow.raycast = () => {};
+  return glow;
+}
+
 // A point on the front of an ellipsoid (centre at the origin), `out` along the surface normal.
 export function onSurface(rx, ry, rz, fx, fy, out = 0) {
   const k = 1 - (fx / rx) ** 2 - (fy / ry) ** 2;

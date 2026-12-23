@@ -351,8 +351,10 @@ export function cleanLook(look, random = Math.random) {
 // its coat and its name are part of your look, as look.pet (none without
 // one), so friends see it and a login brings it along. The first coat and
 // the first name are a kind's own, for one that came without them. A
-// parrot, a long-tailed tit and a baby dragon fly; the others walk, hop
-// and swim. Every dog (dog-kinds.js, and the puppy) is a kind of its own.
+// parrot, a long-tailed tit, a baby dragon and a baby reindeer fly; the
+// others walk, hop and swim. Every dog (dog-kinds.js, and the puppy) is a
+// kind of its own. One with a `gift` cannot be picked until it was given to
+// you: the baby reindeer, by Santa Claus (santa.js).
 export const PETS = [
   { key: 'puppy', name: 'Puppy', icon: '🐶', dog: true, coats: ['tan', 'brown', 'cream', 'white', 'gray', 'charcoal'], names: ['Biscuit', 'Buddy', 'Waffles', 'Peanut', 'Coco', 'Bingo', 'Rolo', 'Noodle', 'Scout', 'Teddy'] },
   ...DOGS.map(({ key, name, coats, names }) => ({ key, name, icon: key === 'poodle' ? '🐩' : '🐕', dog: true, coats, names })),
@@ -365,6 +367,7 @@ export const PETS = [
   { key: 'parrot', name: 'Parrot', icon: '🦜', flies: true, coats: ['green', 'blue', 'red', 'yellow'], names: ['Polly', 'Kiwi', 'Mango', 'Rio', 'Captain', 'Pepper', 'Echo', 'Tango', 'Skye', 'Chatter'] },
   { key: 'tit', name: 'Long-tailed Tit', icon: '🐦', flies: true, coats: ['white', 'pink', 'cream'], names: ['Mochi', 'Snowy', 'Cotton', 'Puffin', 'Dango', 'Fluff', 'Pebble', 'Button', 'Tinsel', 'Daisy'] },
   { key: 'dragon', name: 'Baby Dragon', icon: '🐲', flies: true, coats: ['green', 'lavender', 'sky', 'pink', 'orange', 'red'], names: ['Sparky', 'Ember', 'Puff', 'Blaze', 'Smudge', 'Toasty', 'Cinder', 'Twinkle', 'Ziggy', 'Scales'] },
+  { key: 'reindeer', name: 'Baby Reindeer', icon: '🦌', flies: true, gift: true, coats: ['tan', 'brown', 'cream', 'white', 'gray', 'charcoal'], names: ['Jingle', 'Sprinkles', 'Tinsel', 'Nutmeg', 'Cookie', 'Holly', 'Twinkle', 'Cinnamon', 'Snowflake', 'Pudding'] },
 ];
 export const PET_COATS = { ...FUR_COLORS, green: '#5cc96b', blue: '#4f9ff0', red: '#ef5b5b', ...DOG_COATS };
 
@@ -381,6 +384,22 @@ export function cleanPet(raw) {
     coat: kind.coats.includes(raw.coat) ? raw.coat : kind.coats[0],
     name: isValidName(name) && [...name].length <= NAME_MAX ? name : kind.names[0],
   };
+}
+
+// Whether a pet of this kind is yours to pick: any is, but one that has to be
+// given to you, counted under its own name (stickers.js STAT_KEYS) when it was.
+export const petYours = (key, stats) => Boolean(petKind(key)) && (!petKind(key).gift || stats?.[key] > 0);
+
+// The pets you have had, as you left each: { kind: { coat, name } }, so that one
+// you come back to is the very same one (profile.js).
+export function cleanPets(raw) {
+  const out = {};
+  for (const { key } of PETS) {
+    if (!raw?.[key] || typeof raw[key] !== 'object') continue;
+    const { coat, name } = cleanPet({ ...raw[key], kind: key });
+    out[key] = { coat, name };
+  }
+  return out;
 }
 
 // A name for a pet of this kind, other than the one it has now (but).

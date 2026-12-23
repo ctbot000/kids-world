@@ -865,6 +865,26 @@ export class Sound {
         this.tone(190 * r(), { decay: 0.09, gain: 0.16, type: 'triangle', slide: 120 });
         for (let i = 0; i < 5; i++) this.noise(0.04, { at: 0.14 + i * 0.085, type: 'bandpass', freq: 850 + (i % 2) * 260, q: 2.5, gain: 0.13 });
         break;
+      // His very special one (santa-special.js): its lid creaking up, with a small
+      // curious "mm?" from inside; clapping shut; and bursting, a harp and
+      // sleigh bells running up out of it.
+      case 'gift-creak':
+        for (let i = 0; i < 6; i++) this.noise(0.035, { at: i * 0.055, type: 'bandpass', freq: 620 + i * 130, q: 6, gain: 0.16 });
+        this.tone(210, { type: 'triangle', attack: 0.05, decay: 0.32, gain: 0.05, slide: 330 });
+        [[620, 760, 0.62], [760, 1010, 0.8]].forEach(([from, to, at]) => this.tone(from * r(), { at, type: 'triangle', attack: 0.02, decay: 0.16, gain: 0.09, slide: to }));
+        break;
+      case 'gift-clap':
+        this.noise(0.06, { type: 'bandpass', freq: 780, q: 1.1, gain: 0.36 });
+        this.tone(205, { decay: 0.12, gain: 0.26, type: 'triangle', slide: 92 });
+        break;
+      case 'gift-burst':
+        this.noise(0.04, { type: 'highpass', freq: 1800, gain: 0.3 });
+        this.noise(0.35, { type: 'lowpass', freq: 1500, sweep: 240, gain: 0.2 });
+        this.tone(150, { decay: 0.4, gain: 0.3, slide: 48, slideTime: 0.3 });
+        [60, 64, 67, 72, 74, 76, 79, 84, 86, 88, 91, 96].forEach((n, i) => this.tone(NOTE(n), { at: 0.05 + i * 0.042, attack: 0.003, decay: 0.55, gain: 0.075, type: 'triangle' }));
+        [84, 88, 91, 96].forEach((n) => this.tone(NOTE(n), { at: 0.62, attack: 0.004, decay: 1.5, gain: 0.05, type: 'triangle' }));
+        for (let i = 0; i < 6; i++) this.sleighBells({ at: 0.14 + i * 0.12, gain: 2.6 });
+        break;
       case 'balloon-pop':
         this.noise(0.05, { type: 'highpass', freq: 1500, gain: 0.32 });
         this.tone(1000 * r(), { decay: 0.05, gain: 0.16, slide: 220 });

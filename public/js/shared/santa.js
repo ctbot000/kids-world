@@ -9,11 +9,13 @@
 // is in it), and lands on some clear, level ground near one of the players.
 // There he hops down and stands by his sleigh for a few minutes, with a present
 // of your own for each of you, one a visit: some coins, and a capsule toy
-// (gashapon.js), one you do not have yet if there is one. Then he climbs back
-// up, wishes everyone a good night, and is off over the sea, to come again in a
-// few minutes. With nowhere to land (a Grow Island that is all sea still, or
-// someone out in a boat) he stops up in the air over them instead, and lets all
-// his presents down there.
+// (gashapon.js), one you do not have yet if there is one. The very first is
+// another thing altogether, once only: a big golden box that will not keep
+// still, with a baby reindeer in it, to keep as your pet (words.js PETS; nobody
+// gets one any other way). Then he climbs back up, wishes everyone a good night,
+// and is off over the sea, to come again in a few minutes. With nowhere to land
+// (a Grow Island that is all sea still, or someone out in a boat) he stops up in
+// the air over them instead, and lets all his presents down there.
 //
 // Everything he does in a visit follows from where he stops, worked out the
 // same on every machine (Flight): the island picks the place (landingSpot),
@@ -74,13 +76,25 @@ export function giftToy(have = {}, rand = Math.random) {
 }
 export const isGiftToy = (key) => TOYS.some((t) => t.key === key);
 
+// Where the very special present is set down, [x, y, z], as the page of whoever
+// it is for picked it (at: where they are): somewhere beside them, or null for
+// nonsense, and for an ordinary present.
+const BESIDE = 4;
+export function specialSpot(spot, at) {
+  if (!Array.isArray(spot) || spot.length !== 3 || !spot.every(Number.isFinite)) return null;
+  const [x, y, z] = spot;
+  return Math.hypot(x - at.x, z - at.z) <= BESIDE && Math.abs(y - at.y) <= BESIDE ? spot.map((n) => +n.toFixed(2)) : null;
+}
+
 // ---------------------------------------------------------------- what he says
 
 // His name, icon and the colour of his words, and what he says out loud, each
 // line spoken once by scripts/films/boss-voices.mjs (npm run voices) into
 // public/audio/voices/santa-<key>.mp3: over the island, as he lands (or stops
 // up in the air), giving you your present, whenever you talk to him after that,
-// and as he goes.
+// and as he goes; and with his very special present, as he hands it over, when
+// it moves, and at what comes out of it (santa-special.js); and seeing that one
+// again.
 export const SANTA = { name: 'Santa Claus', icon: '🎅', color: '#ff6b5e' };
 export const SANTA_SAYS = {
   hello: 'Ho, ho, ho! Merry Christmas!',
@@ -88,6 +102,10 @@ export const SANTA_SAYS = {
   hover: 'Nowhere to land? Never mind. Catch!',
   gift: 'This one is for you! You have been very good this year.',
   gift2: 'I made this one with you in mind. Merry Christmas!',
+  special: 'This one is different. Careful with it!',
+  moving: 'Wait. Did that box just move?',
+  surprise: 'Ho, ho, ho! A baby reindeer! It wants to come with you!',
+  deer: 'Look who it is! You two are good friends already.',
   chat1: 'Rudolph lights the way. What a clever nose!',
   chat2: 'I do love milk and cookies. Ho, ho, ho!',
   chat3: 'Be kind to each other. That is the best present of all.',
@@ -465,7 +483,7 @@ export function hoverSpot(world, who, rand) {
 const roundOf = (world) => ({ cx: world.W / 2, cz: world.D / 2, short: Math.min(world.W, world.D), long: Math.max(world.W, world.D) });
 
 // How far someone is from the line of the sleigh and its team.
-function nearTeam(x, z, yaw, p) {
+export function nearTeam(x, z, yaw, p) {
   const dx = p.x - x;
   const dz = p.z - z;
   const along = clamp(dx * Math.sin(yaw) + dz * Math.cos(yaw), -1.6, TEAM_FRONT);

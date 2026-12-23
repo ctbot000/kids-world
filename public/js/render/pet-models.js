@@ -1,17 +1,17 @@
 // The pets (see shared/pets.js) as little models, in the coat each was given
 // and a collar the colour of their owner's T-shirt: a kitten, a bunny, a
-// hamster, a piglet and a baby dragon on four legs, and a duckling, a baby
-// penguin, a parrot and a long-tailed tit on two. Each walks (or hops,
-// scurries, waddles), runs, swims, sits, lies down, sleeps, flies if it can,
-// and does its tricks: begging, spinning round, a jump, rolling over, a happy
-// wiggle and a snack. The dogs are real dogs, of every breed there is here
-// (dog-model.js).
+// hamster, a piglet, a baby dragon and a baby reindeer on four legs, and a
+// duckling, a baby penguin, a parrot and a long-tailed tit on two. Each walks
+// (or hops, scurries, waddles), runs, swims, sits, lies down, sleeps, flies if
+// it can, and does its tricks: begging, spinning round, a jump, rolling over, a
+// happy wiggle and a snack. The dogs are real dogs, of every breed there is
+// here (dog-model.js).
 import * as THREE from '../../vendor/three.module.js';
 import { PET_COATS } from '../shared/words.js';
 import { CritterModel, eyesOn, wingPair } from './critter-models.js';
 import { breedOf, isBreed } from './dog-breeds.js';
 import { DogRig } from './dog-model.js';
-import { bakeCached, blobShadow, capsule, cone, cylinder, lathe, mesh, sphere, toon, torus } from './toon.js';
+import { bakeCached, blobShadow, capsule, cone, cylinder, glowSprite, lathe, mesh, onSurface, sphere, toon, torus } from './toon.js';
 
 const BLACK = '#2b2530';
 const PINK = '#ff9fb8';
@@ -63,9 +63,26 @@ const petLeg = (len, r, haunch) =>
     18,
   );
 
+// A fawn's, long and slim: a knee halfway down it, and a slender shin.
+const slimLeg = (len, r, haunch) =>
+  lathe(
+    [
+      [0, -len],
+      ...new THREE.SplineCurve(
+        [[0.7, 1], [0.64, 0.84], [0.68, 0.68], [0.92, 0.54], [0.84, 0.42], [haunch ? 1.35 : 1.12, 0.22], [haunch ? 2.1 : 1.5, 0.06], [haunch ? 2.1 : 1.45, 0]].map(([k, t]) => new THREE.Vector2(k * r, -len * t)),
+      )
+        .getPoints(24)
+        .map((v) => [v.x, v.y]),
+      [0, 0.03],
+    ],
+    18,
+  );
+
 // Four legs, each turning about its top (at height top under the hips' line):
 // the front ones at z = front, the back ones at z = back, x out either side.
-function fourLegs(pivot, { x, front, back, top, len, r, color, paw }) {
+// hoof: hooves instead of paws, split in two, with a puff of this colour over
+// each.
+function fourLegs(pivot, { x, front, back, top, len, r, color, paw, hoof = false }) {
   return [
     [-1, front],
     [1, front],
@@ -75,7 +92,13 @@ function fourLegs(pivot, { x, front, back, top, len, r, color, paw }) {
     const leg = new THREE.Group();
     leg.position.set(side * x, top, z);
     leg.userData = { side, front: z === front };
-    leg.add(mesh(petLeg(len, r, z !== front), toon(color)));
+    leg.add(mesh((hoof ? slimLeg : petLeg)(len, r, z !== front), toon(color)));
+    if (hoof) {
+      leg.add(mesh(sphere(1, 12, 8), toon(hoof), 0, -len + r * 1.35, 0, r * 0.95, r * 0.7, r * 0.95));
+      for (const t of [-1, 1]) leg.add(mesh(sphere(1, 10, 8), toon(paw), t * r * 0.42, -len + r * 0.5, r * 0.2, r * 0.6, r * 0.72, r * 1.05));
+      pivot.add(leg);
+      return leg;
+    }
     leg.add(mesh(sphere(1, 10, 8), toon(paw), 0, -len + r * 0.5, r * 0.4, r * 1.25, r * 0.85, r * 1.5));
     // Toes showing at the front of the paw.
     for (const t of [-1, 0, 1]) leg.add(mesh(sphere(1, 8, 6), toon(paw), t * r * 0.7, -len + r * 0.3, r * 1.1, r * 0.34, r * 0.26, r * 0.4));
@@ -116,7 +139,7 @@ function quadruped(coat, m) {
   const R = m.torso;
   pivot.add(mesh(sphere(), toon(fur), 0, 0, m.half, ...R));
   if (m.belly !== false) pivot.add(mesh(sphere(), toon(m.belly ?? light), 0, -R[1] * 0.3, m.half + R[2] * 0.08, R[0] * 0.8, R[1] * 0.72, R[2] * 0.8));
-  const legs = fourLegs(pivot, { x: m.legX, front: m.half * 2 - m.inset, back: m.inset, top: -R[1] * 0.3, len: m.y - R[1] * 0.3, r: m.legR, color: m.legColor ?? fur, paw: m.paw ?? light });
+  const legs = fourLegs(pivot, { x: m.legX, front: m.half * 2 - m.inset, back: m.inset, top: -R[1] * 0.3, len: m.y - R[1] * 0.3, r: m.legR, color: m.legColor ?? fur, paw: m.paw ?? light, hoof: m.hoof });
   const head = new THREE.Group();
   head.position.set(0, m.neck[0], m.half + m.neck[1]);
   pivot.add(head);
@@ -124,7 +147,7 @@ function quadruped(coat, m) {
   head.add(mesh(sphere(1, 20, 16), toon(fur), 0, 0, 0, ...H));
   const eyes = eyesOn(head, ...H, m.eyes[0], m.eyes[1], m.eyes[2]);
   // Round the bottom of its head, where it meets its body.
-  const band = collar(pivot, { y: m.neck[0] - H[1] * 0.62, z: m.half + m.neck[1] - H[2] * 0.12, r: H[0] * 0.8, lean: 0.3 });
+  const band = collar(pivot, m.collar ?? { y: m.neck[0] - H[1] * 0.62, z: m.half + m.neck[1] - H[2] * 0.12, r: H[0] * 0.8, lean: 0.3 });
   const tail = new THREE.Group();
   tail.position.set(0, R[1] * 0.45, m.half - R[2] * 0.92);
   pivot.add(tail);
@@ -137,6 +160,7 @@ const QUAD = {
   hamster: { y: 0.125, half: 0.09, torso: [0.12, 0.105, 0.135], inset: 0.04, legX: 0.065, legR: 0.022, neck: [0.065, 0.12], head: [0.1, 0.092, 0.092], eyes: [0.045, 0.02, 0.019] },
   piglet: { y: 0.21, half: 0.13, torso: [0.13, 0.12, 0.18], inset: 0.045, legX: 0.07, legR: 0.035, neck: [0.09, 0.17], head: [0.13, 0.12, 0.118], eyes: [0.055, 0.035, 0.022] },
   dragon: { y: 0.24, half: 0.13, torso: [0.115, 0.11, 0.18], inset: 0.045, legX: 0.07, legR: 0.035, neck: [0.13, 0.17], head: [0.125, 0.112, 0.12], eyes: [0.052, 0.035, 0.024] },
+  reindeer: { y: 0.27, half: 0.12, torso: [0.098, 0.094, 0.152], inset: 0.045, legX: 0.054, legR: 0.026, neck: [0.17, 0.15], head: [0.124, 0.118, 0.118], eyes: [0.058, 0.02, 0.031], collar: { y: 0.087, z: 0.232, r: 0.066, lean: -0.42, tag: false } },
 };
 
 function kitten(coat) {
@@ -278,6 +302,83 @@ function dragon(coat) {
   p.tail.position.y -= 0.03;
   p.tail.rotation.x = 0.35;
   return { ...p, ears: [], earRest: 0, earFlap: 'none', bends, wings, height: 0.52, pick: 0.3, wingRate: 14 };
+}
+
+// A baby reindeer, the one pet that only Santa Claus gives (shared/santa.js):
+// long legs with little hooves, a fawn's pale spots over its back, antlers no
+// more than velvety nubs yet, a golden bell on its collar, and a shiny red nose
+// that glows in the dark (dark). It gallops on the air as it would on the ground.
+const RED_NOSE = '#ff2b2b';
+const FAWN_SPOTS = [[0.35, 0.86, 0.5], [0.55, 0.7, 0.18], [0.3, 0.92, 0.02], [0.62, 0.62, -0.28], [0.34, 0.86, -0.42], [0.66, 0.5, 0.5], [0.5, 0.62, -0.66], [0.78, 0.32, 0.08]];
+function reindeer(coat) {
+  const m = QUAD.reindeer;
+  const fur = PET_COATS[coat] ?? PET_COATS.brown;
+  const pale = shade(fur, 0.72);
+  const dusk = shade(fur, -0.32);
+  const p = quadruped(coat, { ...m, belly: pale, paw: '#4a3630', hoof: pale });
+  const { head, H, pivot, R } = p;
+  // A neck up to its head, with a pale bib down the front of it.
+  pivot.add(mesh(capsule(0.056, 0.1), toon(fur), 0, m.neck[0] * 0.55, m.half + m.neck[1] * 0.72).rotateX(0.5));
+  pivot.add(mesh(sphere(1, 14, 10), toon(pale), 0, m.neck[0] * 0.22, m.half + R[2] * 0.78, 0.062, 0.07, 0.05));
+  // Its spots, either side of its back.
+  const spots = [];
+  for (const [i, [x, y, z]] of FAWN_SPOTS.entries()) {
+    for (const side of [-1, 1]) {
+      const n = new THREE.Vector3(side * x, y, z).normalize();
+      const at = new THREE.Vector3(n.x * R[0], n.y * R[1], n.z * R[2]);
+      const out = new THREE.Vector3(n.x / R[0], n.y / R[1], n.z / R[2]).normalize();
+      const size = 0.011 + (i % 3) * 0.0022;
+      spots.push({ g: sphere(1, 10, 6), m: new THREE.Matrix4().compose(at, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), out), new THREE.Vector3(size, size, 0.0035)) });
+    }
+  }
+  pivot.add(mesh(bakeCached('reindeer-spots', spots), toon(shade(fur, 0.85)), 0, 0, m.half));
+  // A pale muzzle, a small smile, and that nose, with its glow.
+  head.add(mesh(sphere(1, 18, 14), toon(pale), 0, -0.036, H[2] * 0.76, 0.064, 0.05, 0.07));
+  head.add(mesh(torus(0.017, 0.0035, Math.PI), toon(dusk), 0, -0.05, H[2] * 0.76 + 0.064).rotateX(0.35).rotateZ(Math.PI));
+  const nose = mesh(sphere(1, 16, 12), toon(RED_NOSE, { emissive: 0.75 }), 0, -0.014, H[2] * 0.76 + 0.066, 0.031, 0.027, 0.026);
+  head.add(nose);
+  const glow = glowSprite('#ff4a3a', 0.85);
+  glow.position.set(0, -0.014, H[2] * 0.76 + 0.085);
+  head.add(glow);
+  blush(head, H[2], 0.082, -0.028);
+  // A second, smaller sparkle in each eye, a pale spot over each, and a tuft
+  // between its antlers.
+  for (const side of [-1, 1]) {
+    const q = onSurface(...H, side * m.eyes[0], m.eyes[1], 0.004);
+    p.eyes.add(mesh(sphere(1, 6, 4), toon('#ffffff', { emissive: 0.5 }), q.x - side * 0.01, q.y - 0.014, q.z + 0.015, 0.0055));
+    const b = onSurface(...H, side * 0.052, 0.074, 0.001);
+    head.add(mesh(sphere(1, 10, 6), toon(pale), b.x, b.y, b.z, 0.013, 0.009, 0.006));
+  }
+  for (const [x, z, tilt, long] of [[0, 0.028, 0, 0.034], [-0.017, 0.022, 0.55, 0.028], [0.017, 0.022, -0.55, 0.028]]) head.add(mesh(cone(0.0135, 1, 8), toon(shade(fur, -0.14)), x, 0.114, z, 1, long, 0.8).rotateX(0.75).rotateZ(tilt));
+  // Leafy ears, out to the sides.
+  const ears = [-1, 1].map((side) => {
+    const e = new THREE.Group();
+    e.position.set(side * 0.092, 0.058, -0.022);
+    e.userData.side = side;
+    e.add(mesh(sphere(1, 14, 10), toon(fur), 0, 0.058, 0, 0.034, 0.068, 0.017));
+    e.add(mesh(sphere(1, 12, 8), toon(PINK), 0, 0.056, 0.0095, 0.02, 0.049, 0.01));
+    head.add(e);
+    return e;
+  });
+  // Antlers: two nubs in velvet, each with one little branch.
+  const velvet = toon('#c79a6b');
+  for (const side of [-1, 1]) {
+    const a = new THREE.Group();
+    a.position.set(side * 0.047, 0.094, -0.022);
+    a.rotation.set(-0.2, 0, -side * 0.34);
+    a.add(mesh(capsule(0.0125, 0.052, 6, 12), velvet, 0, 0.034, 0));
+    a.add(mesh(capsule(0.0095, 0.026, 6, 10), velvet, side * 0.013, 0.043, 0.004).rotateZ(-side * 0.95));
+    a.add(mesh(sphere(1, 10, 8), toon(dusk), 0, 0.003, 0, 0.02, 0.01, 0.02));
+    head.add(a);
+  }
+  // A golden bell on its collar, and a tail that is one white puff.
+  const bell = new THREE.Group();
+  bell.position.set(0, m.collar.y - 0.056, m.collar.z + 0.075);
+  const gold = toon(GOLD, { emissive: 0.25 });
+  bell.add(mesh(sphere(1, 14, 12), gold, 0, 0, 0, 0.026), mesh(torus(0.0255, 0.0032), gold, 0, 0, 0).rotateX(Math.PI / 2), mesh(sphere(1, 8, 6), toon(BLACK), 0, -0.014, 0.0185, 0.0055, 0.0055, 0.004), mesh(torus(0.008, 0.003), gold, 0, 0.028, 0));
+  pivot.add(bell);
+  p.tail.add(mesh(sphere(1, 12, 10), toon('#fffaf2'), 0, 0.012, -0.012, 0.034, 0.044, 0.032), mesh(sphere(1, 12, 10), toon(fur), 0, 0.03, 0.006, 0.026, 0.034, 0.022));
+  return { ...p, ears, earRest: 0, earFlap: 'leaf', nose, glow, bell, height: 0.58, pick: 0.32 };
 }
 
 // ------------------------------------------------ two legs
@@ -505,7 +606,7 @@ function tit(coat) {
   return { group: g, body, roll, pivot, head, eyes, wings, folded, feet, band, tail, legs: [], ears: [], height: 0.27, pick: 0.21, bird: 'tit', wingRate: 32 };
 }
 
-const BUILDERS = { kitten, bunny, hamster, piglet, dragon, duckling, penguin, parrot, tit };
+const BUILDERS = { kitten, bunny, hamster, piglet, dragon, reindeer, duckling, penguin, parrot, tit };
 
 // ------------------------------------------------ riding along
 
@@ -557,7 +658,7 @@ export function petSeat(mount) {
 }
 
 // How far its middle is out of each pose, for easing from one to the next.
-const POSE_KEYS = ['drop', 'pitch', 'front', 'back', 'headX', 'headY', 'headZ', 'tail', 'ear', 'fold', 'open'];
+const POSE_KEYS = ['drop', 'pitch', 'front', 'back', 'tuck', 'headX', 'headY', 'headZ', 'tail', 'ear', 'fold', 'open'];
 
 // A dog of a real breed, in the rig they all share.
 function realDog(kind, coat, collarColor) {
@@ -584,6 +685,8 @@ export class PetModel {
     this.hs = 0;
     this.vy = 0;
     this.last = null;
+    // How dark it is where it is, 0 to 1: a reindeer's nose glows the brighter.
+    this.dark = 0;
     this.setCollar(collarColor);
     const shadow = blobShadow((this.dog?.shadowR ?? (this.kind === 'hamster' || this.bird ? 0.16 : 0.22)) * 1.25, 0.2);
     this.shadow = shadow;
@@ -628,11 +731,14 @@ export class PetModel {
     this.blinkAt -= dt;
     if (this.blinkAt < 0) this.blinkAt = 2.5 + Math.random() * 3;
     if (this.eyes) this.eyes.scale.y = this.cur.open < 0.5 || this.blinkAt < 0.12 ? 0.12 : 1;
+    // (Dimmer asleep.)
+    if (this.glow) this.glow.scale.setScalar((0.17 + this.dark * 0.5) * (1 + 0.08 * Math.sin(this.time * 3.1)) * (0.45 + 0.55 * this.cur.open));
   }
 
   // Where its joints go for each pose, on four legs: drop (how far down it
-  // sits), pitch (sitting up), front and back (its legs), its head, its tail
-  // up, its ears, its wings folded (a dragon), and its eyes open.
+  // sits), pitch (sitting up), front and back (its legs), tuck (folded up
+  // short), its head, its tail up, its ears, its wings folded (a dragon), and
+  // its eyes open.
   quadPose(pose) {
     const t = this.time;
     const m = QUAD[this.kind];
@@ -739,6 +845,14 @@ export class PetModel {
       }
       case 'fly':
       case 'hover':
+        // A reindeer gallops on the air, and trots on the spot up there.
+        if (this.kind === 'reindeer') {
+          this.gait = pose === 'fly' ? 'gallop' : 'trot';
+          w.pitch = clamp(-this.vy * 0.07, -0.45, 0.45);
+          w.headX = -w.pitch * 0.6;
+          w.tail = 1.2;
+          break;
+        }
         // A dragon in the air: legs tucked, wings beating.
         w.front = 0.6;
         w.back = 1.1;
@@ -751,6 +865,12 @@ export class PetModel {
         // Standing: looking about.
         w.headY = this.glance(t);
         break;
+    }
+    // A reindeer sits and lies down with its long legs tucked in under it, and
+    // begs rearing up on its back ones.
+    if (this.kind === 'reindeer') {
+      if (['sit', 'lie', 'sleep', 'nap'].includes(pose)) Object.assign(w, { drop: lie * 0.96, pitch: 0, front: -1.42, back: -1.3, tuck: 1, tail: 0.5, headX: pose === 'sit' ? -0.06 : pose === 'lie' ? 0.16 : 0.5 });
+      else if (pose === 'beg') Object.assign(w, { drop: 0, pitch: -0.72, front: -0.55 + Math.sin(t * 9) * 0.3, back: 0.72, headX: 0.45 });
     }
     return w;
   }
@@ -772,6 +892,18 @@ export class PetModel {
       this.phase += this.dt * 12;
       this.legs.forEach((leg, i) => (legs[i] += Math.sin(this.phase + (leg.userData.side > 0 ? Math.PI : 0) + (leg.userData.front ? 0 : 1.5)) * 0.6 + (leg.userData.front ? -0.5 : 0.4)));
       bob += Math.sin(t * 3) * 0.01;
+    } else if (this.gait === 'gallop' || this.gait === 'trot') {
+      // On nothing at all: front legs out together, then the back ones, rocking
+      // as it goes; or stepping along on the spot.
+      const fast = this.gait === 'gallop';
+      this.phase += this.dt * (fast ? 9 + Math.min(hs, 9) * 0.55 : 6.5);
+      this.legs.forEach((leg, i) => {
+        const { side, front } = leg.userData;
+        const off = fast ? (front ? 0 : Math.PI * 0.85) + (side > 0 ? 0.35 : 0) : (front ? 0 : Math.PI) + (side > 0 ? Math.PI : 0);
+        legs[i] += Math.sin(this.phase + off) * (fast ? 0.95 : 0.4) + (fast ? (front ? -0.15 : 0.15) : 0);
+      });
+      bob += Math.sin(this.phase + 0.6) * (fast ? 0.03 : 0.018);
+      pitch += Math.sin(this.phase) * (fast ? 0.13 : 0.03);
     } else if (this.gait && this.hops) {
       // A bunny hops: up off its back feet, front paws out, and down.
       this.phase += this.dt * (6 + hs * 0.9);
@@ -797,7 +929,10 @@ export class PetModel {
     this.body.rotation.y = this.spin;
     this.roll.rotation.z = this.rollOver;
     this.pivot.rotation.x = pitch;
-    this.legs.forEach((leg, i) => leg.rotation.set(legs[i], 0, 0));
+    this.legs.forEach((leg, i) => {
+      leg.rotation.set(legs[i], 0, 0);
+      leg.scale.y = 1 - c.tuck * 0.4;
+    });
     this.head.rotation.set(c.headX, c.headY, c.headZ);
     // Its tail: up, and wagging.
     if (this.tail) {
@@ -818,6 +953,8 @@ export class PetModel {
       if (this.earFlap === 'floppy') e.rotation.z = s * (this.earRest + c.ear * 0.5 + Math.abs(bob) * 2);
       // A bunny's ears lie back along it, asleep.
       else if (this.earFlap === 'tall') e.rotation.set(-0.15 - (1 - c.open) * 0.95 + c.ear * 0.2, 0, -s * 0.15);
+      // A reindeer's stick out sideways, drooping asleep, with a flick now and then.
+      else if (this.earFlap === 'leaf') e.rotation.set(-0.25, -s * 0.35, -s * (1.12 - c.ear * 0.7 + (1 - c.open) * 0.35 + Math.max(0, Math.sin(t * 1.7 + s * 1.9)) ** 24 * 0.5 + Math.abs(bob) * 1.5));
       else if (this.earFlap === 'perk') e.rotation.z = -s * (0.28 - c.ear * 0.4);
       else if (this.earFlap === 'flop') e.rotation.set(1.05 - c.ear * 0.4 + Math.abs(bob) * 3, 0, -s * 0.45);
     }
