@@ -42,6 +42,20 @@ const BIRTHDAY_BARS = [
   [48, [52, 55, 60]],
   [48, [52, 55, 60]],
 ];
+// Jingle Bells (James Lord Pierpont, 1857), its chorus: each note and its beats;
+// and each bar's chord: its low note, and what goes with it.
+const JINGLE_TUNE = [
+  [76, 1], [76, 1], [76, 2], [76, 1], [76, 1], [76, 2],
+  [76, 1], [79, 1], [72, 1.5], [74, 0.5], [76, 4],
+  [77, 1], [77, 1], [77, 1.5], [77, 0.5], [77, 1], [76, 1], [76, 1], [76, 0.5], [76, 0.5],
+  [76, 1], [74, 1], [74, 1], [76, 1], [74, 2], [79, 2],
+  [76, 1], [76, 1], [76, 2], [76, 1], [76, 1], [76, 2],
+  [76, 1], [79, 1], [72, 1.5], [74, 0.5], [76, 4],
+  [77, 1], [77, 1], [77, 1.5], [77, 0.5], [77, 1], [76, 1], [76, 1], [76, 0.5], [76, 0.5],
+  [79, 1], [79, 1], [77, 1], [74, 1], [72, 4],
+];
+const [JINGLE_C, JINGLE_F, JINGLE_G, JINGLE_D] = [[48, [55, 60, 64]], [41, [57, 60, 65]], [43, [55, 59, 65]], [50, [54, 60, 62]]];
+const JINGLE_BARS = [JINGLE_C, JINGLE_C, JINGLE_C, JINGLE_C, JINGLE_F, JINGLE_C, JINGLE_D, JINGLE_G, JINGLE_C, JINGLE_C, JINGLE_C, JINGLE_C, JINGLE_F, JINGLE_C, JINGLE_G, JINGLE_C];
 
 export class Sound {
   constructor() {
@@ -57,6 +71,8 @@ export class Sound {
     this.ambienceAt = 0;
     // The island's song: { url, el, source } while there is one.
     this.song = null;
+    // Where the tunes going just now play to (tune).
+    this.tunes = new Set();
   }
 
   // Browsers only allow sound after the player has touched or clicked.
@@ -96,7 +112,8 @@ export class Sound {
     if (music !== undefined) this.musicLevel = music;
     if (this.ctx) {
       this.sfx.gain.setTargetAtTime(this.sfxLevel * SFX_GAIN, this.ctx.currentTime, 0.05);
-      this.music.gain.setTargetAtTime(this.hushed || this.singing ? 0 : this.musicLevel * MUSIC_GAIN * (this.talking ? UNDER_VOICE : 1), this.ctx.currentTime, 0.05);
+      for (const bus of this.tunes) bus.gain.setTargetAtTime(this.talking ? UNDER_VOICE : 1, this.ctx.currentTime, 0.05);
+      this.music.gain.setTargetAtTime(this.hushed || this.tunes.size ? 0 : this.musicLevel * MUSIC_GAIN * (this.talking ? UNDER_VOICE : 1), this.ctx.currentTime, 0.05);
     }
   }
 
@@ -215,6 +232,10 @@ export class Sound {
     if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, t + duration);
     f.Q.value = q;
     const g = ctx.createGain();
+    // (Shut before that too: where t falls just on a sample, Chrome now and then
+    // starts the noise one sample before the gain, and it comes through at full
+    // blast, a click.)
+    g.gain.value = 0.0001;
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(gain, t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
@@ -830,6 +851,20 @@ export class Sound {
         this.noise(0.22, { type: 'bandpass', freq: 3200, sweep: 1400, q: 0.7, gain: 0.12 });
         [79, 84, 88].forEach((n, i) => this.tone(NOTE(n), { at: 0.12 + i * 0.09, decay: 0.45, gain: 0.09, type: 'triangle' }));
         break;
+      // Santa's sleigh (santa-view.js): a shake of its bells, or n of them, as
+      // loud as it is near; a present let go of; and one shaking, something in it
+      // knocking to get out.
+      case 'sleighbells':
+        for (let i = 0; i < (opts.n ?? 1); i++) this.sleighBells({ at: i * 0.21, gain: (opts.near ?? 1) * 3.4 * (i % 2 ? 0.6 : 1) });
+        break;
+      case 'gift-drop':
+        this.noise(0.5, { type: 'bandpass', freq: 900, sweep: 2400, q: 0.8, gain: 0.07, attack: 0.12 });
+        [88, 84].forEach((n, i) => this.tone(NOTE(n), { at: i * 0.1, decay: 0.3, gain: 0.05, type: 'triangle' }));
+        break;
+      case 'gift-shake':
+        this.tone(190 * r(), { decay: 0.09, gain: 0.16, type: 'triangle', slide: 120 });
+        for (let i = 0; i < 5; i++) this.noise(0.04, { at: 0.14 + i * 0.085, type: 'bandpass', freq: 850 + (i % 2) * 260, q: 2.5, gain: 0.13 });
+        break;
       case 'balloon-pop':
         this.noise(0.05, { type: 'highpass', freq: 1500, gain: 0.32 });
         this.tone(1000 * r(), { decay: 0.05, gain: 0.16, slide: 220 });
@@ -1417,9 +1452,8 @@ export class Sound {
   // how to stop it (faded away) before it is.
   birthday() {
     if (!this.ready) return () => {};
-    const bus = this.ctx.createGain();
-    bus.connect(this.sfx);
     const BEAT = 0.4;
+    const { bus, stop } = this.tune(BIRTHDAY_TUNE.reduce((n, [, beats]) => n + beats, 0) * BEAT + 1);
     // Each note of the tune and its beats, on from the two notes before the
     // first bar; and each bar's chord: its low note and the two beats after it.
     let at = 0;
@@ -1433,20 +1467,65 @@ export class Sound {
       const last = i === BIRTHDAY_BARS.length - 1;
       for (const beat of last ? [0] : [1, 2]) for (const n of chord) this.piano(n, { at: (bar + beat) * BEAT, dest: bus, gain: last ? 0.2 : 0.1 });
     });
-    this.singing = true;
+    return stop;
+  }
+
+  // Somewhere for a tune `secs` long to play to, the island's music quiet until it
+  // is over (and the tune quieter under words said out loud): { bus, stop (how to
+  // stop it, faded away, before it is) }.
+  tune(secs) {
+    const bus = this.ctx.createGain();
+    bus.connect(this.sfx);
+    this.tunes.add(bus);
     this.setLevels({});
-    let over = false;
     const stop = (fade = true) => {
-      if (over) return;
-      over = true;
+      if (!this.tunes.delete(bus)) return;
       clearTimeout(timer);
-      this.singing = false;
       this.setLevels({});
       if (fade) bus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
       setTimeout(() => bus.disconnect(), 1500);
     };
-    const timer = setTimeout(() => stop(false), (at * BEAT + 1) * 1000);
-    return stop;
+    const timer = setTimeout(() => stop(false), secs * 1000);
+    return { bus, stop };
+  }
+
+  // Jingle Bells as Santa Claus flies in (santa-view.js), on a music box, soft
+  // chords under it and sleigh bells on every beat: { stop, going (whether it
+  // still is) }.
+  jingleBells() {
+    if (!this.ready || this.sfxLevel <= 0) return { stop: () => {}, going: false };
+    const BEAT = 0.27;
+    const { bus, stop } = this.tune(JINGLE_BARS.length * 4 * BEAT + 1.2);
+    let at = 0;
+    for (const [n, beats] of JINGLE_TUNE) {
+      const t = at * BEAT;
+      this.tone(NOTE(n + 12), { at: t, dest: bus, attack: 0.005, decay: 0.55 + beats * 0.25, gain: 0.14, type: 'triangle' });
+      this.tone(NOTE(n + 24), { at: t, dest: bus, attack: 0.004, decay: 0.32, gain: 0.05 });
+      this.tone(NOTE(n + 12) * 5.4, { at: t, dest: bus, attack: 0.002, decay: 0.08, gain: 0.015 });
+      at += beats;
+    }
+    JINGLE_BARS.forEach(([bass, chord], i) => {
+      const last = i === JINGLE_BARS.length - 1;
+      for (const beat of last ? [0] : [0, 2]) this.tone(NOTE(bass + (beat ? 7 : 0)), { at: (i * 4 + beat) * BEAT, dest: bus, attack: 0.01, decay: last ? 1 : 0.4, gain: 0.15, type: 'triangle' });
+      for (const beat of last ? [0] : [1, 3]) for (const n of chord) this.tone(NOTE(n), { at: (i * 4 + beat) * BEAT, dest: bus, attack: 0.01, decay: last ? 1 : 0.22, gain: 0.04, type: 'triangle' });
+      for (let beat = 0; beat < (last ? 1 : 4); beat++) this.sleighBells({ at: (i * 4 + beat) * BEAT, dest: bus, gain: beat % 2 ? 0.5 : 0.9 });
+    });
+    const { tunes } = this;
+    return {
+      stop,
+      get going() {
+        return tunes.has(bus);
+      },
+    };
+  }
+
+  // One shake of a strap of sleigh bells: a dozen little round bells, none quite
+  // in tune with another, all at once.
+  sleighBells({ at = 0, dest = null, gain = 1 } = {}) {
+    if (!this.ready) return;
+    this.noise(0.1, { at, dest, type: 'highpass', freq: 7200, gain: 0.05 * gain });
+    this.noise(0.07, { at: at + 0.03, dest, type: 'bandpass', freq: 5600, q: 3, gain: 0.06 * gain });
+    for (const f of [3380, 4210, 5090, 6230]) this.tone(f * (0.985 + Math.random() * 0.03), { at: at + Math.random() * 0.025, dest, attack: 0.002, decay: 0.11 + Math.random() * 0.1, gain: 0.018 * gain });
   }
 
   // A bell (MIDI note n): a strike, then the hum and the shimmer of a bell's

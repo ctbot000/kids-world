@@ -5,13 +5,16 @@
 // heart; a round glass flask of pink potion glowing inside, a cork in its
 // neck; and the jewels, cut with facets that catch the light (ruby, sapphire,
 // emerald, amethyst and diamond). Each glows softly, even at night, and the
-// rarest stand in a beam of their own colour, to be found from afar.
+// rarest stand in a beam of their own colour, to be found from afar. And, not a
+// monster's but Santa's (shared/santa.js), a present in shiny paper, hung under
+// a striped parachute on its way down.
 //
 // Every shape and material is made once and shared (a drop only ever moves
 // as a whole); a model is laid out round its middle, its spinning part apart
 // (spin), with how high off the ground its middle hovers (hover).
 import * as THREE from '../../vendor/three.module.js';
 import { at, bake, lathe } from './gashapon-model.js';
+import { PARTY_FINISH, PRESENTS, presentShape } from './party-model.js';
 import { blobShadow, toyMaterial } from './toon.js';
 
 // How each kind looks: its colour (for its glow and beam), how much bigger
@@ -28,6 +31,7 @@ export const LOOT_LOOK = {
   emerald: { glow: '#3fe28a', scale: 1.7, size: 1, hover: 0.38, beam: true },
   amethyst: { glow: '#c07bff', scale: 1.7, size: 1, hover: 0.38, beam: true },
   diamond: { glow: '#e6fbff', scale: 1.8, size: 1.15, hover: 0.4, beam: true },
+  present: { glow: '#ffe08a', scale: 0.85, size: 1.2, hover: 0.4, beam: true },
 };
 
 const FINISH = {
@@ -44,6 +48,9 @@ const FINISH = {
   emerald: { color: '#1fd277', roughness: 0.06, clearcoat: 1, envMapIntensity: 2, emissive: '#078a43', emissiveIntensity: 0.4, flatShading: true },
   amethyst: { color: '#b066ff', roughness: 0.06, clearcoat: 1, envMapIntensity: 2, emissive: '#6a1fc0', emissiveIntensity: 0.4, flatShading: true },
   diamond: { color: '#eafcff', metalness: 0.1, roughness: 0.02, clearcoat: 1, envMapIntensity: 2.6, emissive: '#8fdcff', emissiveIntensity: 0.3, flatShading: true },
+  // (Coloured at its corners, as is the parachute.)
+  paper: PARTY_FINISH.gloss,
+  silk: { vertexColors: true, roughness: 0.6, envMapIntensity: 0.6, side: THREE.DoubleSide },
 };
 
 const mats = new Map();
@@ -155,6 +162,62 @@ const jewel = (wide = 1) =>
     return g.toNonIndexed();
   });
 
+// A present, shut, its middle at the origin: one of five kinds of paper.
+const present = (v) => geo(`present${v}`, () => presentShape(v).whole.clone().translate(0, -PRESENTS[v].h / 2, 0));
+
+// Its parachute, over the middle of what hangs from it: a scalloped dome in red
+// and white, and its strings.
+const CHUTE = { r: 0.62, y: 1.02, gores: 10 };
+const chuteShape = () =>
+  geo('chute', () => {
+    const positions = [];
+    const colors = [];
+    const index = [];
+    const [red, white] = [new THREE.Color('#e8354a'), new THREE.Color('#fffaf2')];
+    const { r, y, gores } = CHUTE;
+    const [across, down] = [6, 8];
+    for (let g = 0; g < gores; g++) {
+      const first = positions.length / 3;
+      const c = g % 2 ? white : red;
+      for (let i = 0; i <= across; i++) {
+        const u = i / across;
+        const a = ((g + u) / gores) * Math.PI * 2;
+        for (let j = 0; j <= down; j++) {
+          const b = (j / down) * 1.45;
+          // Puffed out between its seams, more towards its edge.
+          const puff = 1 + 0.07 * Math.sin(u * Math.PI) * (j / down);
+          positions.push(Math.cos(a) * Math.sin(b) * r * puff, y + Math.cos(b) * r * 0.62 + (j === down ? 0.035 * Math.sin(u * Math.PI) : 0), Math.sin(a) * Math.sin(b) * r * puff);
+          colors.push(c.r, c.g, c.b);
+          if (i === across || j === down) continue;
+          const p = first + i * (down + 1) + j;
+          index.push(p, p + down + 1, p + 1, p + 1, p + down + 1, p + down + 2);
+        }
+      }
+    }
+    // The strings, each a thin blade from a seam down to the bow.
+    const string = new THREE.Color('#d8cdbb');
+    for (let g = 0; g < gores; g += 2) {
+      const a = (g / gores) * Math.PI * 2;
+      const [x, z] = [Math.cos(a) * r * 0.985, Math.sin(a) * r * 0.985];
+      const first = positions.length / 3;
+      const [ox, oz] = [-Math.sin(a) * 0.007, Math.cos(a) * 0.007];
+      positions.push(x - ox, y + 0.08, z - oz, x + ox, y + 0.08, z + oz, ox, 0.3, oz, -ox, 0.3, -oz);
+      for (let i = 0; i < 4; i++) colors.push(string.r, string.g, string.b);
+      index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    return g;
+  });
+export function parachute() {
+  const m = new THREE.Mesh(chuteShape(), mat('silk'));
+  m.name = 'parachute';
+  return m;
+}
+
 // A soft round glow, the same picture for all of them (tinted), and a beam
 // of light fading out upwards.
 let glowMap = null;
@@ -211,8 +274,9 @@ function beamMaterial(color) {
 const BEAM_H = 1.7;
 const beamShape = () => geo('beam', () => new THREE.CylinderGeometry(0.05, 0.12, BEAM_H, 12, 1, true).translate(0, BEAM_H / 2, 0));
 
-// The parts of each kind, each [shape, material] in its spinning part.
-function parts(k) {
+// The parts of each kind, each [shape, material] in its spinning part. v: which
+// of a kind that comes in several (a present's paper).
+function parts(k, v) {
   switch (k) {
     case 'coin':
       return [[coinBody(), 'gold'], [coinStars(), 'goldBright']];
@@ -226,6 +290,8 @@ function parts(k) {
       return [[jewel(0.82), 'emerald']];
     case 'diamond':
       return [[jewel(1.08), 'diamond']];
+    case 'present':
+      return [[present(v % PRESENTS.length), 'paper']];
     default:
       return [[jewel(), k in FINISH ? k : 'ruby']];
   }
@@ -234,12 +300,12 @@ function parts(k) {
 // One drop's model: { group (placed where it is, its middle), spin (turned
 // as it spins), glow, beam (or null; it stands on the ground, under the
 // middle), shadow (a blob of its own, to place on the ground), look }.
-export function lootModel(k) {
+export function lootModel(k, v = 0) {
   const look = LOOT_LOOK[k] ?? LOOT_LOOK.coin;
   const group = new THREE.Group();
   group.name = `loot-${k}`;
   const spin = new THREE.Group();
-  for (const [g, key] of parts(k)) {
+  for (const [g, key] of parts(k, v)) {
     const m = new THREE.Mesh(g, mat(key));
     // (The see-through glass casts no shadow, and is drawn after what is in it.)
     if (FINISH[key].transparent) {

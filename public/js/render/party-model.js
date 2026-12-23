@@ -285,7 +285,10 @@ const presentShapes = new Map();
 // How high a present's box is under its lid, for its height h.
 const boxHigh = (h) => h * 0.8;
 
-function presentShape(v) {
+// One of the PRESENTS as two shapes, coloured at their corners (for gloss, in
+// partyMaterials): its box, and its lid, whose middle sits at lidY; and shut,
+// all in one (whole).
+export function presentShape(v) {
   if (presentShapes.has(v)) return presentShapes.get(v);
   const { paper, ribbon, dots, w, h } = PRESENTS[v];
   const high = boxHigh(h);
@@ -323,13 +326,14 @@ function presentShape(v) {
     shape(loop, ribbon, at(0.068, top + 0.045, 0.004, 0.3, 0, -0.5, 1.1, 0.8, 0.6)),
     ball(0, top + 0.024, 0, 0.033, 0.027, 0.033, ribbon),
   ];
-  const out = { box: paint(box), lid: paint(lid), lidY: high + lidH / 2 - 0.006 };
+  const lidY = high + lidH / 2 - 0.006;
+  const out = { box: paint(box), lid: paint(lid), lidY, whole: paint([...box, ...lid.map((p) => ({ ...p, m: at(0, lidY, 0).multiply(p.m) }))]) };
   presentShapes.set(v, out);
   return out;
 }
 
 // Up with a little overshoot, from 0 to 1 as k does.
-const overshoot = (k) => {
+export const overshoot = (k) => {
   const c = 1.7;
   const u = k - 1;
   return 1 + (c + 1) * u * u * u + c * u * u;

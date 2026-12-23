@@ -152,6 +152,8 @@ async function run(spec, out) {
       await page.evaluateOnNewDocument(
         (p, seen) => {
           window.kidsWorldGuests = true;
+          // (No Santa Claus in December, shared/santa.js, unless the script wants him.)
+          window.kidsWorldSanta = false;
           localStorage.setItem('kidsworld.profile', JSON.stringify({ ...p, seenHelp: true, settings: { music: 0, sound: 0, ...p.settings } }));
           localStorage.setItem('kidsworld.seenNews', JSON.stringify(seen));
         },

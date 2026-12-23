@@ -23,7 +23,7 @@ const MOMENT_MS = 6000;
 // it while you turn round is not enough).
 const LOOK_MS = 350;
 // How long words take to say, when there is no sound to tell.
-const sayingTime = (text) => Math.min(5, 1.2 + text.split(/\s+/).length / 2.6);
+export const sayingTime = (text) => Math.min(5, 1.2 + text.split(/\s+/).length / 2.6);
 
 function voices(g) {
   const adv = g.adventure;
@@ -112,9 +112,10 @@ function say(g, v, w, p, now) {
 }
 
 // The line being said just now: { who, name, icon, color, text, p (over its
-// head), start, until }, or null.
+// head), start, until }, or null. (Santa Claus, santa-view.js, talks the same
+// way, where there are no bosses.)
 export function speaking(g) {
-  const s = g.bossVoice?.now;
+  const s = g.bossVoice?.now ?? g.santa?.said;
   return s && performance.now() < s.until ? s : null;
 }
 

@@ -67,6 +67,8 @@ const skip = CHROME ? false : 'Chrome not found; set CHROME_PATH';
 // takes just what the test counts on it taking. Nor, in the pages, does a
 // wooden chest hold a part of a soul weapon (souls.js woodPartRoll).
 globalThis.kidsWorldLuck = 0;
+// And Santa Claus stays away in December too (santa.js), unless a test asks for him.
+globalThis.kidsWorldSanta = false;
 
 // E2E_SHARD=k/n runs every nth test, from the kth on (counting from 0), so
 // that n processes, each with a browser and servers of its own, can share the
@@ -157,6 +159,8 @@ async function openPlayer(url, profile = {}, init = null) {
   // And never a critical hit on an island in the page, nor a soul weapon's part in
   // a wooden chest, unless init says so.
   await page.evaluateOnNewDocument(() => (window.kidsWorldLuck = 0));
+  // Nor Santa Claus in December.
+  await page.evaluateOnNewDocument(() => (window.kidsWorldSanta = false));
   if (init) await page.evaluateOnNewDocument(init);
   // These players have seen every update too, unless profile.seenNews says
   // the newest one they saw (null: none); and every chapter of Adventure
@@ -5425,7 +5429,7 @@ test('an island you made is saved, under the name you typed and in the size you 
   const page = await context.newPage();
   page.on('pageerror', (error) => pageErrors.push(`saver: ${error.message}`));
   await page.setViewport({ width: 720, height: 480 });
-  await page.evaluateOnNewDocument(() => (window.kidsWorldGuests = true));
+  await page.evaluateOnNewDocument(() => Object.assign(window, { kidsWorldGuests: true, kidsWorldSanta: false }));
   page.setDefaultNavigationTimeout(60000 * SLOW);
   await page.goto(base + '?p2p=1');
   await page.waitForFunction(() => window.kidsWorld?.ui, { timeout: 60000 * SLOW });
@@ -13322,4 +13326,111 @@ test('sea bridges between friends: the friend’s island seen live across the se
   assert.deepEqual(pageErrors, []);
   await owl.browserContext().close();
   await seal.browserContext().close();
+});
+
+test('Santa Claus: he flies in letting presents down for everyone, and once he has landed each friend gets one out of his hands, with coins and a new toy in it, and a chat', { skip }, async () => {
+  const host = await openPlayer(p2p(), { name: 'Sunny Otter' }, () => (window.kidsWorldSanta = true));
+  await makeIsland(host, { online: true, theme: 'Flat Land' });
+  const code = await host.evaluate(() => window.kidsWorld.game.code);
+  const guest = await openPlayer(p2p(`&code=${code}`), { name: 'Brave Fox' });
+  await clickButton(guest, 'go!', '#modal');
+  await inGame(guest);
+  await until(host, () => window.kidsWorld.game.players.size === 2);
+  const pages = [host, guest];
+  const toasted = (page, words) => until(page, (w) => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes(w)), words);
+  const mine = (page) => page.evaluate(() => {
+    const { coins, stats, gear, stickers } = window.kidsWorld.profile.data;
+    return { coins, santa: stats.santa ?? 0, toys: Object.values(gear.toys).reduce((a, b) => a + b, 0), found: stats.capsuletoys ?? 0, sticker: Boolean(stickers['merry-christmas']) };
+  });
+  // Nobody about to take the button beside him, and him setting off now.
+  await host.evaluate(() => {
+    const { room } = window.kidsWorld.session.link;
+    for (const c of [...room.critters.list]) room.critters.remove(c.id);
+    room.santa.due = 0;
+  });
+  for (const page of pages) {
+    await toasted(page, 'Santa Claus is on his way');
+    await until(page, () => window.kidsWorld.game.critters.size === 0 && window.kidsWorld.game.santa.model?.group.visible);
+  }
+  // Both pages see him in the same place at the same time.
+  const seen = await Promise.all(pages.map((page) => page.evaluate(() => ({ v: window.kidsWorld.game.santa.visit.v, age: window.kidsWorld.game.santa.age }))));
+  assert.deepEqual(seen[0].v, seen[1].v);
+  // `secs` before he lands (or sets off again), on the island and on both pages.
+  const jump = async (to, secs) => {
+    const by = await host.evaluate(
+      (to, secs) => {
+        const { visit } = window.kidsWorld.session.link.room.santa;
+        const by = visit.flight[to] * 1000 - secs * 1000 - (Date.now() - visit.at);
+        visit.at -= by;
+        return by;
+      },
+      to,
+      secs,
+    );
+    for (const page of pages) await page.evaluate((by) => (window.kidsWorld.game.santa.visit.t0 -= by), by);
+  };
+  await jump('lands', 1);
+  // The presents he lets down on his way, each under a parachute till it lands.
+  for (const page of pages) await until(page, () => [...window.kidsWorld.game.loot.items.values()].some((o) => o.k === 'present' && o.chute));
+  for (const page of pages) await until(page, () => window.kidsWorld.game.santa.standing);
+  await toasted(guest, 'Santa landed');
+  // One of them picks them all up, and there are coins in them for both.
+  await until(host, () => [...window.kidsWorld.game.loot.items.values()].every((o) => !o.chute));
+  await pickUpLoot(host);
+  for (const page of pages) await until(page, () => window.kidsWorld.game.loot.items.size === 0);
+  const before = await Promise.all(pages.map(mine));
+  for (const p of before) assert.ok(p.coins >= 16 && p.toys === 0 && p.santa === 0, JSON.stringify(p));
+  assert.equal(before[0].coins, before[1].coins);
+
+  // Up to him, side by side in front of him.
+  const goUp = (page, side) => page.evaluate((side) => {
+    const kw = window.kidsWorld;
+    const { stand } = kw.game.santa.visit.flight;
+    const [sin, cos] = [Math.sin(stand.yaw), Math.cos(stand.yaw)];
+    Object.assign(kw.game.me.body, { x: stand.x + sin * 1.7 - cos * side, y: stand.y + 0.05, z: stand.z + cos * 1.7 + sin * side, vx: 0, vy: 0, vz: 0, flying: false });
+    kw.game.me.yaw = stand.yaw + Math.PI;
+    kw.game.sendMove(true);
+    kw.step(1 / 60, 5);
+  }, side);
+  const button = (page, word) => until(page, (w) => {
+    window.kidsWorld.step(1 / 60, 1);
+    const el = document.getElementById('ride');
+    return !el.hidden && el.textContent.includes(w);
+  }, word);
+  await goUp(host, 0.6);
+  await goUp(guest, -0.6);
+  for (const page of pages) await button(page, '🎁 My present');
+  await host.evaluate(() => document.getElementById('ride').click());
+  await until(host, () => window.kidsWorld.profile.data.stats.santa === 1);
+  await toasted(host, 'Santa gave you a');
+  await button(host, '🎅 Talk');
+  const got = await mine(host);
+  assert.deepEqual(got, { coins: before[0].coins + 25, santa: 1, toys: 1, found: 1, sticker: true });
+  // The other's is still to come: with Q.
+  assert.deepEqual(await mine(guest), before[1]);
+  await button(guest, '🎁 My present');
+  await guest.keyboard.press('KeyQ');
+  await until(guest, () => window.kidsWorld.profile.data.stats.santa === 1);
+  assert.deepEqual(await mine(guest), { coins: before[1].coins + 25, santa: 1, toys: 1, found: 1, sticker: true });
+  for (const page of pages) assert.equal(await page.evaluate(() => window.kidsWorld.game.santa.visit.given.size), 2);
+  // One each a visit: from then on he has a word with you, in a speech bubble.
+  await button(guest, '🎅 Talk');
+  await until(guest, () => !(window.kidsWorld.game.santa.said?.until > performance.now()));
+  await guest.keyboard.press('KeyQ');
+  await until(guest, () => document.querySelector('.boss-bubble[data-who="santa"] .speaker')?.textContent.includes('Santa Claus') && window.kidsWorld.game.santa.said.when.startsWith('chat'));
+  assert.equal((await mine(guest)).santa, 1);
+
+  // Goodbye, and off he goes, till next time.
+  await jump('leaves', 6);
+  for (const page of pages) await until(page, () => window.kidsWorld.game.santa.said?.when === 'bye');
+  await jump('ends', 0.3);
+  for (const page of pages) await until(page, () => !window.kidsWorld.game.santa.visit && !window.kidsWorld.game.santa.model && window.kidsWorld.game.santaTarget === null);
+  // (Back in a few minutes.)
+  await until(host, () => {
+    const { santa } = window.kidsWorld.session.link.room;
+    return !santa.visit && santa.due > Date.now() + 4 * 60000;
+  });
+  assert.deepEqual(pageErrors, []);
+  await guest.browserContext().close();
+  await host.browserContext().close();
 });

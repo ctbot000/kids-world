@@ -171,6 +171,7 @@ export const HATS = [
   { key: 'sprout', name: 'Leaf', icon: '🌱' },
   { key: 'straw', name: 'Sun hat', icon: '👒' },
   { key: 'headphones', name: 'Headphones', icon: '🎧' },
+  { key: 'santa', name: 'Santa hat', icon: '🎅' },
 ];
 
 // Something extra to wear, free like a hat: sunglasses (only on a kid or a

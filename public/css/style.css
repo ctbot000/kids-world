@@ -1945,6 +1945,11 @@ body.touch.playing #joystick {
   background: #ffd84d;
 }
 
+/* Over Santa Claus (a tap on it goes through, to him). */
+.adv-tag.santa {
+  pointer-events: none;
+}
+
 /* A monster's hearts: just the bar, small, over its head. */
 .adv-tag.mon {
   padding: 2px;

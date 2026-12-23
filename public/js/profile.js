@@ -327,7 +327,21 @@ export class Profile extends EventTarget {
       return;
     }
     this.count('capsules');
+    this.countToys();
+  }
+
+  countToys() {
     this.count('capsuletoys', toysFound(this.data.gear.toys), { max: true });
+  }
+
+  // A capsule toy given to you (Santa Claus's, shared/santa.js), into your
+  // collection at once, counted (countToys) once you see what it is. Returns how
+  // many of it you have now.
+  giveToy(key) {
+    const toys = this.data.gear.toys;
+    toys[key] = Math.min(TOY_MAX, (toys[key] ?? 0) + 1);
+    this.shopped();
+    return toys[key];
   }
 
   // The stock market (shared/stocks.js), at the prices in `snapshot`, at time t.

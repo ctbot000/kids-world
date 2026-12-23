@@ -103,6 +103,7 @@ export const CLOTHES = [
   { key: 'dungarees', name: 'Dungarees', icon: '👖', price: 35, does: 'Just for looks: denim dungarees with a bib, shoulder straps and shiny gold buttons.' },
   { key: 'dress', name: 'Party Dress', icon: '👗', price: 60, does: 'Just for looks: a pink dress with puffed sleeves, a twirly dotted skirt and a bow behind.' },
   { key: 'tuxedo', name: 'Smart Tuxedo', icon: '🤵', price: 90, does: 'Just for looks: a black jacket and a bow tie, with a red flower on the lapel.' },
+  { key: 'santa', name: 'Santa Suit', icon: '🎅', price: 80, does: 'Just for looks: a red coat with white fur and a big gold buckle, red trousers and black boots. Ho, ho, ho!' },
 ];
 export const outfitOf = (key) => CLOTHES.find((c) => c.key === key) ?? null;
 

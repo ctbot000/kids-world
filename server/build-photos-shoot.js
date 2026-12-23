@@ -34,6 +34,7 @@ async function run(spec, out) {
     await page.setViewport(SIZE);
     await page.evaluateOnNewDocument(() => {
       window.kidsWorldGuests = true;
+      window.kidsWorldSanta = false;
       localStorage.setItem('kidsworld.profile', JSON.stringify({ name: 'Camera', look: { animal: 'bunny' }, seenHelp: true, settings: { music: 0, sound: 0 } }));
     });
     // No signalling server: the island is opened on this page alone.

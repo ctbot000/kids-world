@@ -85,6 +85,10 @@ export const CAST = {
   coralclaw: { name: 'Coralclaw', icon: '🦀', color: '#ff8f7a', voice: 'bf_isabella', pitch: 0.92, speed: 1 },
   embermane: { name: 'Embermane', icon: '🦁', color: '#ffae4a', voice: 'am_fenrir', pitch: 0.82, speed: 0.92 },
   frostantler: { name: 'Frostantler', icon: '🦌', color: '#bfe8ff', voice: 'bm_george', pitch: 0.86, speed: 0.9 },
+
+  // In no film: Santa Claus, who talks in the game (shared/santa.js,
+  // boss-voices.mjs).
+  santa: { name: 'Santa Claus', icon: '🎅', color: '#ff6b5e', voice: 'am_santa', pitch: 0.95, speed: 0.92 },
 };
 
 // What a line is called, wherever it is asked for: who says it, its words,

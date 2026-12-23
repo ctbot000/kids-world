@@ -4,7 +4,9 @@
 // on the water, if it came down in it); walked up to, it is asked for, and
 // once the island says whose it is, it flies to whoever picked it up — or by
 // itself, after a while, to whoever it is for — and what it was goes in your
-// purse, pocket or basket if it was for you (game.js lootGot).
+// purse, pocket or basket if it was for you (game.js lootGot). A present from
+// Santa Claus (santa-view.js) comes down slowly instead, swinging under a little
+// parachute.
 //
 // In the Land of Nod, where down is towards whatever body you are on, it all
 // goes by the up there (game.js nod).
@@ -12,7 +14,7 @@ import * as B from './shared/blocks.js';
 import { PICK_HIGH, PICK_REACH, unpackLoot } from './shared/loot.js';
 import { dist3, flatUnit } from './shared/nod/shape.js';
 import { quatOf } from './render/nod/kit.js';
-import { disposeLoot, lootModel } from './render/loot-models.js';
+import { disposeLoot, lootModel, parachute } from './render/loot-models.js';
 
 const UP = { x: 0, y: 1, z: 0 };
 // How fast it spins lying there (radians a second), and how far and how fast
@@ -29,6 +31,12 @@ const BOUNCES = [
   [0.17, 0.17],
   [0.1, 0.055],
 ];
+// Under a parachute: how fast it comes down (blocks a second), how far and how
+// fast it swings, and how long the parachute takes to fold up after it lands.
+const SINK = 3.4;
+const SWING = 0.2;
+const SWING_SPEED = 2.6;
+const FOLD_SECS = 0.45;
 // Landed, it can be picked up this long after (so it is always seen first).
 const READY_MS = 280;
 // Asked for and not heard of again in this long, it is asked for again.
@@ -72,15 +80,26 @@ export class LootView {
   // Out of a monster that went pop at `from` (its middle): each thing on its
   // way to where it lands. big: a boss's fountain.
   burst(rows, from, { big = false } = {}) {
-    const list = (Array.isArray(rows) ? rows.slice(0, 40) : []).map(unpackLoot).filter(Boolean);
+    const list = this.read(rows);
     list.forEach((d, i) => this.add(d, from, { i, big }));
     if (list.length && from && this.g.near(from.x, from.y, from.z, big ? 80 : 32)) this.g.sound.play('loot', { big, n: list.length });
     return list.length;
   }
 
-  add(d, from, { i = 0, big = false } = {}) {
+  // Let go of up in the air at `from`, each to come down under its parachute.
+  float(rows, from) {
+    const list = this.read(rows);
+    for (const d of list) this.add(d, from, { float: true });
+    return list;
+  }
+
+  read(rows) {
+    return (Array.isArray(rows) ? rows.slice(0, 40) : []).map(unpackLoot).filter(Boolean);
+  }
+
+  add(d, from, { i = 0, big = false, float = false } = {}) {
     if (this.items.has(d.id) || this.gone.has(d.id)) return;
-    const model = lootModel(d.k);
+    const model = lootModel(d.k, d.id);
     this.renderer.entities.add(model.group, model.shadow);
     const at = { x: d.x, y: d.y, z: d.z };
     const up = this.upAt(at);
@@ -88,7 +107,13 @@ export class LootView {
     const wet = Boolean(world) && world.get(Math.floor(at.x), Math.floor(at.y), Math.floor(at.z)) === B.WATER;
     const now = performance.now();
     const item = { ...d, at, up, wet, model, phase: Math.random() * Math.PI * 2, pos: { ...at } };
-    if (from && [from.x, from.y, from.z].every(Number.isFinite)) {
+    if (float && from && [from.x, from.y, from.z].every(Number.isFinite)) {
+      item.sink = { from: { ...from }, t0: now, secs: Math.max(1, (from.y - at.y) / SINK) };
+      item.chute = parachute();
+      model.group.add(item.chute);
+      // (Its beam stands on the ground: not till it does.)
+      if (model.beam) model.beam.visible = false;
+    } else if (from && [from.x, from.y, from.z].every(Number.isFinite)) {
       const far = dist3(from, at);
       item.fly = {
         from: { ...from },
@@ -129,6 +154,8 @@ export class LootView {
       const pid = msg.by || (mine ? g.pid : (to.find((p) => g.players.get(p)?.avatar) ?? 0));
       item.take = { t0: now, from: { ...item.pos }, pid, shown: mine ? [k, n, msg.by] : null };
       item.fly = null;
+      item.sink = null;
+      this.fold(item);
     }
   }
 
@@ -147,6 +174,8 @@ export class LootView {
       const { model } = item;
       if (item.take) {
         if (this.flyOff(item, now)) continue;
+      } else if (item.sink) {
+        this.sink(item, now);
       } else if (item.fly) {
         this.tumble(item, now);
       } else {
@@ -229,6 +258,47 @@ export class LootView {
     }
     item.fly = null;
     item.readyAt = now + READY_MS;
+  }
+
+  // Down under its parachute, swinging to and fro less and less; on the ground
+  // the parachute folds up over it and is gone.
+  sink(item, now) {
+    const s = item.sink;
+    const { at, model } = item;
+    const t = (now - s.t0) / 1000;
+    const k = Math.min(1, t / s.secs);
+    const hover = this.hover(item);
+    const swing = Math.sin(t * SWING_SPEED + item.phase) * SWING * (1 - k * 0.5);
+    // (Let go of at the speed of the sleigh, it soon drops straight down.)
+    const over = ease(Math.min(1, k * 1.6));
+    item.pos.x = s.from.x + (at.x - s.from.x) * over;
+    item.pos.z = s.from.z + (at.z - s.from.z) * over;
+    item.pos.y = s.from.y + (at.y + hover - s.from.y) * k;
+    const open = Math.min(1, t / 0.5);
+    item.chute.scale.set(open, 0.4 + 0.6 * open, open);
+    if (k < 1) {
+      model.group.rotation.z = swing;
+      return;
+    }
+    if (!s.landed) {
+      s.landed = true;
+      this.landed(item);
+      item.readyAt = now + READY_MS;
+    }
+    const f = Math.min(1, (t - s.secs) / FOLD_SECS);
+    model.group.rotation.z = swing * (1 - f);
+    item.chute.scale.set(1 - f * 0.55, Math.max(0.02, 1 - f), 1 - f * 0.55);
+    item.chute.position.y = -0.3 * f;
+    if (f < 1) return;
+    item.sink = null;
+    this.fold(item);
+  }
+
+  fold(item) {
+    item.chute?.removeFromParent();
+    item.chute = null;
+    item.model.group.rotation.z = 0;
+    if (item.model.beam) item.model.beam.visible = true;
   }
 
   // Its first touch of the ground: a tink and a puff.

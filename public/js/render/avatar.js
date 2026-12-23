@@ -16,7 +16,7 @@ import { fishingRod } from './fishing-rod.js';
 import { STICK_LEN } from './mallow-model.js';
 import { heldRope, placeRope } from './jump-rope.js';
 import { soulWeaponModel } from './soul-models.js';
-import { bake, bakeCached, blobShadow, capsule, cone, cylinder, geo, lathe, loft, mesh, onSurface, roundedBox, sphere, toon, torus } from './toon.js';
+import { bake, bakeCached, blobShadow, capsule, cone, cylinder, geo, lathe, loft, mesh, onSurface, roundedBox, sphere, toon, torus, toyMaterial } from './toon.js';
 
 // A King Punch's charge (game.js chargeBop): how long it takes, and how far
 // in it is when friends are told of it, so theirs glows in step.
@@ -468,9 +468,10 @@ BUILDS.grown.key = 'grown';
 // A build made wider or narrower (buildOf in shared/words.js): the jeans and
 // the t-shirt as wide and deep as width says, a sturdy tummy out in front,
 // the hips and shoulders out as far, and the legs, arms and neck thicker, a
-// little less so. Made once for each.
+// little less so. Made once for each. low: how far up the shirt the tummy is at
+// its biggest (of its height).
 const builtAs = new Map();
-function buildFor(base, { key, width, belly }) {
+function buildFor(base, { key, width, belly, low = 0.4 }) {
   if (width === 1 && !belly) return base;
   const id = `${base.key}-${key}`;
   if (builtAs.has(id)) return builtAs.get(id);
@@ -484,7 +485,7 @@ function buildFor(base, { key, width, belly }) {
     shin: base.shin.map((r) => r * limb),
     seat: base.seat.map(([y, w, f, b]) => [y, w * width, f * width + belly * 0.4, b * width]),
     // The tummy most at the middle of the shirt, none at the collar.
-    shirt: base.shirt.map(([y, w, f, b]) => [y, w * width, f * width + belly * Math.sin(Math.PI * Math.min(1, y / (top * 0.8))), b * width]),
+    shirt: base.shirt.map(([y, w, f, b]) => [y, w * width, f * width + belly * Math.sin(Math.PI * Math.min(1, y / (top * low * 2))), b * width]),
     shoulder: [base.shoulder[0], base.shoulder[1] * width],
     neck: [base.neck[0], base.neck[1] * (1 + (width - 1) * 0.5), base.neck[2]],
     arm: [base.arm[0], base.arm[1], ...base.arm.slice(2).map((r) => r * limb)],
@@ -1508,6 +1509,7 @@ function personFace(skull, f, skin, { ears = true, extra = 'none', hairColor = B
   if (shades || extra.includes('glasses')) glasses(skull, eye, shades);
   if (extra.includes('beard')) beard(skull, f, hairColor);
   if (extra === 'moustache' || extra.includes('beard')) moustache(skull, f, hairColor);
+  if (extra.includes('santa')) santaFace(skull, f);
   return lids;
 }
 
@@ -1545,7 +1547,7 @@ function moustache(skull, f, color) {
 // A beard over the jaw from ear to ear: a shell on the face, from under the
 // lower lip and up the cheeks to sideburns in front of the ears, thinning
 // out at its edges; and a fuller chin.
-function beard(skull, f, color) {
+function beard(skull, f, color, mat = toon(color)) {
   const cover = geo(`beard|${f.key}`, () => {
     const cols = 44;
     const rows = 16;
@@ -1586,13 +1588,156 @@ function beard(skull, f, color) {
     g.computeVertexNormals();
     return g;
   });
-  skull.add(mesh(cover, toon(color)));
+  skull.add(mesh(cover, mat));
   const { p, n } = faceAt(f, 0, -PR[1] * f.jaw * 0.88, 0.03);
-  skull.add(mesh(geo(`beard-chin|${f.key}`, () => bake([{ g: sphere(1, 16, 12), m: placed(p, facing(n), 0.1, 0.07, 0.06) }])), toon(color)));
+  skull.add(mesh(geo(`beard-chin|${f.key}`, () => bake([{ g: sphere(1, 16, 12), m: placed(p, facing(n), 0.1, 0.07, 0.06) }])), mat));
 }
 
+// Santa's own face (render/santa-model.js; nobody else can have it): a great
+// white beard in fat curling locks, from ear to ear and down over his chest, a
+// moustache swept out and up at its ends, bushy eyebrows, and rosy cheeks and nose.
+function santaFace(skull, f) {
+  beard(skull, f, SANTA_FUR, furry());
+  const hangs = geo(`santa-beard|${f.key}`, () => {
+    // A lock, hanging from y 0 down to its tip at -1, half as wide.
+    const lock = lathe([[0, -1], [0.1, -0.95], [0.26, -0.78], [0.42, -0.5], [0.5, -0.2], [0.44, 0.04], [0.24, 0.17], [0, 0.2]], 12);
+    const parts = [{ g: sphere(1, 18, 12), m: at(0, -0.52, 0.14, 0.19, 0.28, 0.13) }];
+    const shape = (u, v, w, out) => headPoint(f, u, v, w, out);
+    // Rows of them, [how far down the face, how far round, how many, how long,
+    // how wide]: up the cheeks, along the jaw, and the longest under the chin.
+    for (const [v, round, n, len, wide] of [[-0.36, 1.42, 10, 0.24, 0.14], [-0.64, 1.2, 9, 0.36, 0.17], [-0.84, 1, 7, 0.5, 0.19], [-0.95, 0.8, 5, 0.66, 0.2]]) {
+      for (let i = 0; i < n; i++) {
+        const a = (i / (n - 1) - 0.5) * 2 * round;
+        // (None over the mouth, nor the cheeks.)
+        if (Math.abs(a) < (v > -0.5 ? 0.85 : v > -0.8 ? 0.5 : 0)) continue;
+        const ring = Math.sqrt(1 - v * v);
+        const { p, n: out } = surfaceAt(shape, new THREE.Vector3(Math.sin(a) * ring, v, Math.cos(a) * ring));
+        const middle = Math.cos(a) ** 2;
+        const down = new THREE.Vector3(-Math.sin(a) * 0.12, -1, 0.1 + 0.25 * middle).addScaledVector(out, 0.22).normalize();
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), down);
+        const long = len * (0.62 + 0.38 * middle) * (i % 2 ? 1 : 0.9);
+        parts.push({ g: lock, m: placed(p.addScaledVector(out, 0.012), q, wide, long, wide * 0.8) });
+      }
+    }
+    return bake(parts);
+  });
+  skull.add(mesh(hangs, furry()));
+  const whiskers = geo(`santa-whiskers|${f.key}`, () => {
+    const parts = [];
+    for (const side of [-1, 1]) {
+      for (const [x, y, sx, sy, sz, roll, out] of [
+        [0.038, -0.046, 0.058, 0.036, 0.04, -0.22, 0.026],
+        [0.096, -0.058, 0.056, 0.033, 0.036, -0.12, 0.026],
+        [0.15, -0.054, 0.042, 0.025, 0.028, 0.4, 0.026],
+        [0.184, -0.03, 0.026, 0.017, 0.02, 0.95, 0.026],
+        // An eyebrow, in two tufts.
+        [f.apart - 0.02, f.eyeR * 1.75 + f.eyeY - f.noseTip, 0.042, 0.02, 0.026, 0.12, 0.012],
+        [f.apart + 0.04, f.eyeR * 1.7 + f.eyeY - f.noseTip, 0.034, 0.016, 0.022, -0.32, 0.012],
+      ]) {
+        const b = faceAt(f, side * x, f.noseTip + y, out);
+        parts.push({ g: sphere(1, 14, 10), m: placed(b.p, facing(b.n), sx, sy, sz, 0, 0, side * roll) });
+      }
+    }
+    return bake(parts);
+  });
+  skull.add(mesh(whiskers, furry()));
+  const rosy = faceAt(f, 0, f.noseTip, 0.026);
+  skull.add(mesh(cheekShape(f), toon('#ff7f8f', { transparent: true, opacity: 0.36 })), mesh(geo(`santa-nose|${f.key}`, () => bake([{ g: sphere(1, 16, 12), m: placed(rosy.p, facing(rosy.n), 0.036, 0.032, 0.026) }])), toon('#f5a08e')));
+}
+
+// White fur, as on Santa's hat and suit, ruffled all over in soft tufts: how far
+// in or out it is, a round and b across it (radians), the same all the way round.
+const tufts = (a, b) => 0.5 * Math.sin(a * 9 + 1.4 * Math.sin(b * 2 + a * 4)) + 0.5 * Math.sin(a * 22 - b * 3 + 2 * Math.sin(a * 5));
+// A fat ring of it lying flat, R round and r thick.
+export const furRing = (R, r, around = 60) =>
+  geo(`fur-ring|${R}|${r}|${around}`, () => {
+    const across = 10;
+    const positions = [];
+    const index = [];
+    for (let i = 0; i < around; i++) {
+      const a = (i / around) * Math.PI * 2;
+      for (let j = 0; j < across; j++) {
+        const b = (j / across) * Math.PI * 2;
+        const t = r * (1 + 0.15 * tufts(a, b));
+        positions.push(Math.cos(a) * (R + t * Math.cos(b)), t * Math.sin(b), Math.sin(a) * (R + t * Math.cos(b)));
+        const p = i * across + j;
+        const q = i * across + ((j + 1) % across);
+        const n = ((i + 1) % around) * across;
+        index.push(p, q, n + j, q, n + ((j + 1) % across), n + j);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    return g;
+  });
+// And a ball of it, w by h bits round.
+const furBall = (w = 28, h = 18) =>
+  geo(`fur-ball|${w}|${h}`, () => {
+    const g = new THREE.SphereGeometry(1, w, h);
+    const p = g.attributes.position;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      const down = Math.sin((Math.floor(i / (w + 1)) / h) * Math.PI);
+      v.multiplyScalar(1 + 0.1 * down * tufts(((i % (w + 1)) / w) * Math.PI * 2, (Math.floor(i / (w + 1)) / h) * Math.PI));
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.computeVertexNormals();
+    // (Round where its two edges meet, one normal for both.)
+    const n = g.attributes.normal;
+    for (let j = 0; j <= h; j++) {
+      const [a, b] = [j * (w + 1), j * (w + 1) + w];
+      v.set(n.getX(a) + n.getX(b), n.getY(a) + n.getY(b), n.getZ(a) + n.getZ(b)).normalize();
+      n.setXYZ(a, v.x, v.y, v.z);
+      n.setXYZ(b, v.x, v.y, v.z);
+    }
+    return g;
+  });
+// A tube of cloth along a line of points, each [x, y, z, how wide it is there],
+// open at its start and closed at its end, its creases where it bends over.
+const clothTube = (key, line, bend = 0.5) =>
+  geo(`cloth|${key}`, () => {
+    const [steps, around] = [30, 24];
+    const mid = new THREE.CatmullRomCurve3(line.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+    const wide = new THREE.SplineCurve(line.map(([, , , r], i) => new THREE.Vector2(i, r)));
+    const positions = [];
+    const index = [];
+    const [c, along, side, up] = [0, 1, 2, 3].map(() => new THREE.Vector3());
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      mid.getPoint(t, c);
+      mid.getTangent(t, along);
+      side.set(0, 0, 1).addScaledVector(along, -along.z).normalize();
+      up.crossVectors(along, side);
+      const r = wide.getPoint(t).y * (1 + 0.05 * Math.sin(t * 62) * Math.exp(-(((t - bend) / 0.16) ** 2)));
+      for (let j = 0; j < around; j++) {
+        const a = (j / around) * Math.PI * 2;
+        positions.push(c.x + (side.x * Math.cos(a) + up.x * Math.sin(a)) * r, c.y + (side.y * Math.cos(a) + up.y * Math.sin(a)) * r, c.z + (side.z * Math.cos(a) + up.z * Math.sin(a)) * r);
+        if (i === steps) continue;
+        const [p, q] = [i * around + j, i * around + ((j + 1) % around)];
+        index.push(p, q, p + around, q, q + around, p + around);
+      }
+    }
+    positions.push(c.x, c.y, c.z);
+    for (let j = 0; j < around; j++) index.push(steps * around + j, steps * around + ((j + 1) % around), (steps + 1) * around);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    return g;
+  });
+// Matt, so its tufts show; one for everything of it.
+let furMade = null;
+export const furry = () => (furMade ??= toyMaterial({ color: SANTA_FUR, roughness: 0.95, envMapIntensity: 0.35 }));
+// Santa's red, and the white and black that go with it.
+const SANTA_RED = '#d3202f';
+const SANTA_FUR = '#faf5ed';
+const SANTA_BLACK = '#26212b';
+
 // Hats that sit over the top of the head, where a bun or spikes would poke through.
-const CROWN_HATS = ['cap', 'beanie', 'straw', 'party'];
+const CROWN_HATS = ['cap', 'beanie', 'straw', 'party', 'santa'];
 const TIE = '#ff6f9f';
 
 // A piece of a shell round a head, k times HEAD_R, to be scaled to the
@@ -2343,6 +2488,14 @@ function hat(head, kind, shirt, lift = 0, person = false) {
       add(mesh(sphere(1, 14, 10), toon(WHITE), 0, 0.3, 0, 0.07), mesh(sphere(1, 10, 8), toon('#f0e8e0'), 0.02, 0.33, 0.01, 0.035));
       break;
     }
+    case 'santa': {
+      // Red cloth rising to a soft peak and flopping over to one side, a fat
+      // band of white fur round it and a white pompom on its end.
+      add(mesh(clothTube('santa-hat', [[0, -0.02, 0, 0.352], [0, 0.07, 0, 0.325], [0.012, 0.16, -0.012, 0.25], [0.05, 0.24, -0.03, 0.18], [0.13, 0.285, -0.05, 0.13], [0.23, 0.265, -0.062, 0.098], [0.325, 0.19, -0.066, 0.074], [0.388, 0.1, -0.064, 0.055], [0.418, 0.02, -0.06, 0.044]]), toon(SANTA_RED)));
+      add(mesh(furRing(0.35, 0.072), furry(), 0, 0.012, 0));
+      add(mesh(furBall(), furry(), 0.43, -0.045, -0.06, 0.094));
+      break;
+    }
     case 'sprout': {
       add(mesh(cylinder(0.012, 0.012, 0.14, 6), toon('#4fae3e'), 0, 0.22, 0));
       for (const side of [-1, 1]) {
@@ -2458,8 +2611,10 @@ const capeSheet = (top, bottom, len, bulge, rows = [0, 1], out = 0) =>
     return g;
   });
 
-// The trousers that come with clothes: denim with dungarees, black with a tuxedo.
-const OUTFIT_TROUSERS = { dungarees: '#3d6fb6', tuxedo: '#2a2933' };
+// The trousers that come with clothes: denim with dungarees, black with a
+// tuxedo, red with a Santa suit; and the boots that come with that.
+const OUTFIT_TROUSERS = { dungarees: '#3d6fb6', tuxedo: '#2a2933', santa: SANTA_RED };
+const OUTFIT_SHOES = { santa: { upper: SANTA_BLACK, sole: '#17141b', trim: '#3a3440' } };
 
 // What a kind of clothes looks like: dressed onto the avatar (its torso and
 // arms), and returns what flaps as you go — { part, flap: how far it swings
@@ -2653,6 +2808,67 @@ function dressUp(av, kind, B) {
       put('flower', torso, toon('#e0364b'), sphere(1, 10, 8), at(B.shoulder[1] * 0.45, ring(5)[0], ring(5)[2] * 1.1, 0.014 * k));
       break;
     }
+    case 'santa': {
+      // Santa's suit: a roomy red coat down over the hips, white fur down its
+      // front and round its collar, its hem and its cuffs, a wide black belt
+      // with a gold buckle, and tall black boots with fur round their tops.
+      const red = toon(SANTA_RED);
+      const fur = furry();
+      const black = toon(SANTA_BLACK);
+      const gold = toon('#f5c542', { emissive: 0.12 });
+      // The coat's rings, from its hem up to the collar (the t-shirt's, roomier).
+      const seat = Math.max(...B.seat.map(([, w]) => w));
+      const [hy, hw, hf, hb] = ring(0);
+      const rings = [
+        [-0.17 * k, Math.max(seat, hw) * 1.42, hf * 1.42 + 0.02 * k, hb * 1.42 + 0.02 * k],
+        [-0.08 * k, Math.max(seat, hw) * 1.3, hf * 1.32 + 0.008 * k, hb * 1.32 + 0.008 * k],
+        [hy, hw * 1.16, hf * 1.2, hb * 1.2],
+        ...B.shirt.slice(1).map(([y, w, f, b]) => [y, w * 1.12, f * 1.14, b * 1.12]),
+      ];
+      // How wide it is, and how far out in front and behind, at any height.
+      const coatAt = (y) => {
+        const i = Math.max(1, rings.findIndex(([ry]) => ry >= y));
+        const [a, b] = [rings[i - 1], rings[i]];
+        const u = (y - a[0]) / (b[0] - a[0]);
+        return [1, 2, 3].map((n) => a[n] + (b[n] - a[n]) * u);
+      };
+      // Something round it there, r thick, fitted to it.
+      const round = (name, mat, y, r, g = furRing(1, 0.1)) => {
+        const [w, f, b] = coatAt(y);
+        put(name, torso, mat, g, at(0, y, (f - b) / 2, w, r / 0.1, (f + b) / 2));
+      };
+      torso.add(mesh(loft(rings, { segs: 32, ends: [false, false] }), toon(SANTA_RED, { side: THREE.DoubleSide })));
+      round('fur', fur, rings[0][0] + 0.012 * k, 0.024 * k, furRing(1.02, 0.13));
+      const [cy, cw, cf] = ring(B.shirt.length - 1);
+      put('fur', torso, fur, furRing(cw * 1.32, 0.03 * k), at(0, cy + 0.004 * k, 0.004 * k, 1, 1, (cf / cw) * 1.02, 0.1));
+      // Down the front, from the collar to the hem, but not over the belt.
+      const waist = ring(1)[0] + 0.012 * k;
+      for (let y = rings[0][0] + 0.03 * k; y < cy - 0.03 * k; y += 0.02 * k) if (Math.abs(y - waist) > 0.03 * k) put('fur', torso, fur, furBall(11, 8), at(0, y, coatAt(y)[1] - 0.002 * k, 0.03 * k, 0.019 * k, 0.017 * k, 0, y * 40, 0));
+      // The belt, and its buckle.
+      const [ww, wf, wb] = coatAt(waist);
+      torso.add(mesh(loft([[-0.027, 1], [-0.024, 1.045], [0.024, 1.045], [0.027, 1]].map(([dy, grow]) => [waist + dy * k, ww * grow, wf * grow, wb * grow]), { segs: 32, ends: [false, false] }), black));
+      const front = wf * 1.045 + 0.006 * k;
+      for (const side of [-1, 1]) {
+        put('gold', torso, gold, roundedBox(0.013 * k, 0.074 * k, 0.014 * k, 0.005 * k), at(side * 0.037 * k, waist, front));
+        put('gold', torso, gold, roundedBox(0.086 * k, 0.013 * k, 0.014 * k, 0.005 * k), at(0, waist + side * 0.031 * k, front));
+      }
+      put('gold', torso, gold, roundedBox(0.04 * k, 0.01 * k, 0.012 * k, 0.004 * k), at(0.012 * k, waist, front + 0.003 * k));
+      // Long sleeves, puffed a little, with cuffs of fur.
+      const [, , , elbow, wrist] = B.arm;
+      for (const arm of av.arms) arm.add(mesh(sleeveShape(B), red, 0, 0, 0, 1.12, 2.3, 1.12));
+      for (const e of av.elbows) {
+        e.add(mesh(hanging([[0, elbow * 1.5], [elbow * 1.2, elbow * 1.05], [elbow * 1.62, 0], [elbow * 1.6, -B.arm[1] * 0.4], [wrist * 1.85, -B.arm[1] * 0.84], [wrist * 1.2, -B.arm[1] * 0.86]], 16), red));
+        e.add(mesh(furRing(wrist * 1.62, 0.017 * k), fur, 0, -B.arm[1] * 0.86, 0, 1, 1.1, 1));
+      }
+      // Boots, over the trousers up to halfway to the knee.
+      const L = B.knee - B.hem;
+      const [knee, calf, ankle] = B.shin;
+      for (const leg of av.knees) {
+        leg.add(mesh(hanging([[knee * 1.1, -L * 0.36], [calf * 1.36, -L * 0.38], [calf * 1.34, -L * 0.6], [ankle * 1.3, -L * 0.9], [ankle * 1.36, -L * 1.04], [ankle, -L * 1.1]], 18), black));
+        leg.add(mesh(furRing(calf * 1.3, 0.018 * k), fur, 0, -L * 0.37, 0, 1, 1.15, 1));
+      }
+      break;
+    }
     default:
       break;
   }
@@ -2815,7 +3031,8 @@ export class Avatar {
     this.curlFit = null;
     const person = isPerson(look);
     const grown = look.animal === GROWN_UP;
-    const B = buildFor(grown ? BUILDS.grown : BUILDS.kid, buildOf(look));
+    // (shape: one of their own, no player's: Santa's, santa-model.js.)
+    const B = buildFor(grown ? BUILDS.grown : BUILDS.kid, look.shape ?? buildOf(look));
     this.build = B;
     // How much taller a grown-up is than a kid, and someone tall or short
     // than the middle: the whole body drawn that much bigger.
@@ -2842,7 +3059,8 @@ export class Avatar {
     // sneaker (a frog's legs are its skin, and its feet bare), or the
     // running shoes from the shop (on a frog too).
     const skates = SKATES[look.skates] ?? null;
-    const shoes = skates ?? SHOES[look.shoes] ?? null;
+    const bought = SHOES[look.shoes] ?? null;
+    const shoes = skates ?? bought ?? OUTFIT_SHOES[look.outfit] ?? null;
     this.flames = [];
     this.wheels = [];
     this.skateLift = skates ? SKATE_LIFT * B.foot * size : 0;
@@ -2860,7 +3078,7 @@ export class Avatar {
       knee.add(mesh(sneakerUpper(B.foot), toon(shoes?.upper ?? (frog ? darken(fur, 0.1) : shoeFor(shirt))), 0, -B.knee, 0));
       if (shoes || !frog) knee.add(mesh(sneakerTrim(B.foot), toon(shoes?.trim ?? '#ffffff'), 0, -B.knee, 0));
       if (skates) this.wheels.push(...skateParts(knee, look.skates, B));
-      else if (shoes) this.flames.push(...shoeExtras(knee, look.shoes, B, side));
+      else if (bought) this.flames.push(...shoeExtras(knee, look.shoes, B, side));
       leg.add(knee);
       body.add(leg);
       this.legs.push(leg);

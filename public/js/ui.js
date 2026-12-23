@@ -519,7 +519,7 @@ export class UI {
     const g = this.game;
     const b = g?.me?.body;
     if (!b || !(n > 0)) return;
-    const coins = k === 'coin' || k === 'bag';
+    const coins = k === 'coin' || k === 'bag' || k === 'present';
     // (A jewel as the basket shows it.)
     const jewel = B.COLLECTABLES.find((c) => c.key === k && !coins);
     const icon = coins ? '🪙' : k === 'heart' ? '❤️' : k === 'potion' ? '🧪' : jewel ? `img:${k}` : '✨';
@@ -3062,6 +3062,7 @@ export class UI {
           card('🕹️', 'Video arcade', ['Put down an arcade machine from the toy box\'s 🛋️ Home tab, or a whole arcade of six with the 🕹️ Video Arcade stamp. Walk up to a machine and press ', h('kbd', {}, 'Q'), ' (or tap Play) for its game: on the purple one, bop the blobs that pop up — the gold ones are worth three; on the teal one, take turns flipping cards to find pairs. Everyone at a machine plays together, and a good game pays out a few coins!']),
           card('📈', 'Stock market', ['Open 📈 Stocks in the 🛒 shop, or walk up to a Stock Terminal (in the toy box\'s 🛋️ Home tab, or stamp a 🏦 Stock Exchange) and press ', h('kbd', {}, 'Q'), ' (or tap 📈 Trade). These are real companies in Seoul, Tokyo and New York at their real prices, with a coin worth a dollar, but the shares are pretend and you buy them with your game coins. Sell for more than you paid to make coins; prices can go down as well as up.']),
           card('🎁', 'Gashapon', ['Walk up to a gashapon machine (in the toy box\'s 🛋️ Home tab, and at the back of the 🕹️ Video Arcade) and press ', h('kbd', {}, 'Q'), ' (or tap Turn). Put in 🪙 ' + GASHA_PRICE + ' coins and turn the handle: a capsule rolls out with a surprise toy inside! Collect all ' + TOYS.length + ' — ★★ rare ones and ★★★ super rare ones too. Your toys are in 🧸 My collection.']),
+          card('🎅', 'Santa Claus', ['All through December, Santa flies in on his sleigh! Pick up the presents he lets down on little parachutes: there are coins in them for everyone. When he lands, look for 🎅 on the map, walk up to him and press ', h('kbd', {}, 'Q'), ' (or tap 🎁 My present) for one of your own, with coins and a surprise toy in it. He comes back every few minutes. For a Santa Suit of your own, look in the 🛒 shop!']),
           card('🎹', 'Pianos', ['Put down a piano or a grand piano from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Play). Tap the keys — or play on your keyboard, Z to M low and Q to I high — and friends nearby hear you! Pick a song and the next key to play glows, or make one of your own with ⏺ Record and hear it again with ▶ Play.']),
           card('📺', 'TVs', ['Put down a TV, a Retro TV or a Wall TV (on a wall) from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Watch). Flip through the channels with ◀ ▶ (or the arrow keys, or 1 to ' + CHANNELS.length + '): fish, a bunny, a rocket, your island\'s weather and a dance party! On 🪩 Dance Party you dance along until you flip away. When the grown-ups put a show on, every TV gets 📡 Live after those.']),
           card('📹', 'Broadcast Station', ['Put down a Broadcast Station (a TV camera on a tripod) from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Go live). Say yes to your camera and microphone, tap 🔴 Go live, and you\'re on every TV on every island, on the 📹 On Air channel! One at a time; close the window to stop.']),
@@ -5814,6 +5815,9 @@ export class UI {
     } else if (aim?.kind === 'friend') {
       el.textContent = `🤝 ${g.players.get(aim.pid)?.name ?? 'A friend'} is dizzy — tap to help them up!`;
       el.hidden = false;
+    } else if (aim?.kind === 'santa') {
+      el.textContent = g.santa.waiting ? '🎅 Santa Claus — he has a present for you!' : '🎅 Santa Claus — tap to talk to him';
+      el.hidden = false;
     } else if (aim?.kind === 'far') {
       el.textContent = 'Too far away — walk closer!';
       el.hidden = false;
@@ -5837,6 +5841,10 @@ export class UI {
     // Only 🎣 Strike! and 🌬️ Blow! flash, as arcadeButton says of them: nothing
     // else the button goes on to be.
     if (!g.partyTarget && !g.fishTarget) $('ride').classList.remove('biting');
+    if (g.santaTarget) {
+      this.arcadeButton(g, r);
+      return;
+    }
     if (!g.riding && !g.aboard && !g.seat && (g.hooping || g.hoopTarget)) {
       this.hoopButton(g, r);
       return;
@@ -5996,14 +6004,16 @@ export class UI {
   // button again.
   arcadeButton(g, r) {
     const el = $('ride');
-    const t = g.escapeTarget ?? g.chestTarget ?? g.partyTarget ?? g.arcadeTarget ?? g.gashaTarget ?? g.pianoTarget ?? g.tvTarget ?? g.stationTarget ?? g.classTarget ?? g.drawTarget ?? g.frameTarget ?? g.stoveTarget ?? g.goTarget ?? g.screenTarget ?? g.computerTarget ?? g.tankTarget ?? g.kitTarget ?? g.stockTarget ?? g.dishTarget ?? g.fireTarget ?? g.fireworkTarget ?? g.gateTarget ?? g.fishTarget;
+    const t = g.santaTarget ?? g.escapeTarget ?? g.chestTarget ?? g.partyTarget ?? g.arcadeTarget ?? g.gashaTarget ?? g.pianoTarget ?? g.tvTarget ?? g.stationTarget ?? g.classTarget ?? g.drawTarget ?? g.frameTarget ?? g.stoveTarget ?? g.goTarget ?? g.screenTarget ?? g.computerTarget ?? g.tankTarget ?? g.kitTarget ?? g.stockTarget ?? g.dishTarget ?? g.fireTarget ?? g.fireworkTarget ?? g.gateTarget ?? g.fishTarget;
     if (!t || this.modalOpen) {
       el.hidden = true;
       return;
     }
     const touch = this.input.touchMode;
     const puzzle =
-      t === g.partyTarget
+      t === g.santaTarget
+        ? g.santa.button(t)
+        : t === g.partyTarget
         ? g.partyButton(t)
         : t === g.escapeTarget
         ? { button: ['👆 Press', `Press the ${B.ESCAPE_COLORS[t.color]?.[1].toLowerCase()} button`], crate: ['📦 Open', 'Open the crate'], dial: ['🔢 Turn', 'Turn the dial to the next number'] }[t.kind]
@@ -9206,10 +9216,14 @@ export class UI {
     const ahead = s.p && cam.getWorldDirection(new cam.position.constructor()).dot(new cam.position.constructor(s.p.x, s.p.y, s.p.z).sub(cam.position)) > 0;
     const scr = ahead ? r.project(s.p.x, s.p.y, s.p.z) : null;
     const on = Boolean(scr) && scr.x > 0 && scr.x < w && scr.y > 0 && scr.y < ht;
-    // (Never up under the top bar.)
-    const top = el.firstElementChild.offsetHeight + 52 + 74;
+    // (Never up under the top bar; and Santa Claus's under what is being told
+    // too, as that is most often what he does.)
+    const told = s.who === 'santa' && $('toasts').childElementCount ? $('toasts').getBoundingClientRect().bottom + 8 : 0;
+    const top = el.firstElementChild.offsetHeight + 52 + Math.max(74, told);
+    // (Nor off either side: all of it stays on a phone held upright too.)
+    const side = Math.min(w / 2, Math.max(w * 0.16, el.offsetWidth / 2 + 8));
     el.classList.toggle('edge', !on);
-    el.style.transform = scr ? `translate(${Math.max(w * 0.16, Math.min(w * 0.84, scr.x))}px, ${Math.max(top, Math.min(ht - 90, scr.y))}px) translate(-50%, calc(-100% - 52px))` : `translate(${w / 2}px, 96px) translate(-50%, 0)`;
+    el.style.transform = scr ? `translate(${Math.max(side, Math.min(w - side, scr.x))}px, ${Math.max(top, Math.min(ht - 90, scr.y))}px) translate(-50%, calc(-100% - 52px))` : `translate(${w / 2}px, ${Math.max(96, told + 14)}px) translate(-50%, 0)`;
   }
 
   adventureTags(g, r) {
@@ -9250,6 +9264,12 @@ export class UI {
         const label = p.level ? `🗼 ${'★'.repeat(p.level)}` : '🧱 Tower pad';
         tag(`pad-${p.id}`, p.x, top, p.z, label, () => [h('div', { class: 'label' }, label)]);
       }
+    }
+    // Santa Claus standing there with a present for you (santa-view.js).
+    const santa = me ? g.santa.tag() : null;
+    if (santa && Math.hypot(santa.x - me.x, santa.z - me.z) < 40) {
+      const label = `🎅 Santa Claus${santa.waiting ? ' · 🎁 for you!' : ''}`;
+      tag('santa', santa.x, santa.y, santa.z, label, () => [h('div', { class: 'label' }, label)], 'santa');
     }
     if (adv && me && !adv.won) {
       for (const c of adv.camps.values()) {

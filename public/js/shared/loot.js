@@ -18,6 +18,9 @@
 // them, flying to everyone a moment after. The rarer things come oftener on
 // the higher stages of Adventure Isle.
 //
+// A 🎁 present is no monster's: Santa Claus lets it down out of his sleigh as
+// he flies over (santa.js), some coins in it for everyone on the island.
+//
 // The island works out what drops and where each thing comes down (lootOf,
 // lootSpots), and keeps what is lying about (Loot), never saved; each page
 // draws it (loot-view.js).
@@ -31,7 +34,7 @@ import { add, flatUnit, turn } from './nod/shape.js';
 
 // What there is to drop, in the order the wire sends them (new ones go on
 // the end).
-export const LOOT_KINDS = ['coin', 'bag', 'heart', 'potion', 'ruby', 'sapphire', 'emerald', 'amethyst', 'diamond'];
+export const LOOT_KINDS = ['coin', 'bag', 'heart', 'potion', 'ruby', 'sapphire', 'emerald', 'amethyst', 'diamond', 'present'];
 export const JEWELS = ['ruby', 'sapphire', 'emerald', 'amethyst', 'diamond'];
 // How a jewel is picked when one drops: rubies the commonest, amethysts the
 // rarest (a diamond only ever from a boss or the mightiest beasts).

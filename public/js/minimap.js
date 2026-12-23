@@ -28,6 +28,9 @@ const mix = (a, b, t) => a + (b - a) * t;
 // Which way an avatar or an animal faces: rotation.y turns its front (+Z) to (sin, cos).
 export const facing = (yaw) => ({ x: Math.sin(yaw), z: Math.cos(yaw) });
 
+// Which way that is, in words.
+export const compass = (dx, dz) => ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) & 7];
+
 // Which way the camera looks: it sits at (sin, cos) of its yaw from what it follows.
 export const looking = (yaw) => ({ x: -Math.sin(yaw), z: -Math.cos(yaw) });
 
@@ -385,6 +388,10 @@ export class MiniMap {
       ctx.fillText('🌟', X(def.stone.x), Y(def.stone.z));
       ctx.restore();
     }
+
+    // Santa Claus, in the air or on the ground (santa-view.js).
+    const santa = g.santa?.at;
+    if (santa) questMark(ctx, X(santa.x), Y(santa.z), { icon: '🎅', color: '#ff6b5e' }, (big ? 1.5 : 1) * u);
 
     // Friends: a dot in their T-shirt colour, and on the big map their animal (or kid) and name too.
     for (const p of g.players.values()) {

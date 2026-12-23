@@ -297,10 +297,10 @@ export const FLOWERS = new Set([B.TULIP, B.DAISY, B.BLUEBELL, B.COSMOS, B.SUNFLO
 // the top of the head is over them. A grown-up (tall: how much taller than a
 // kid) has all of it that much higher. All in hundredths, as positions are
 // sent, so a friend on a head is drawn just where it sits.
-const ANIMAL_TOP = { cap: 1.49, party: 1.55, crown: 1.44, beanie: 1.53, sprout: 1.52, straw: 1.46, headphones: 1.49 };
-const PERSON_TOP = { cap: 1.47, party: 1.52, crown: 1.42, beanie: 1.51, sprout: 1.5, straw: 1.45, headphones: 1.48 };
+const ANIMAL_TOP = { cap: 1.49, party: 1.55, crown: 1.44, beanie: 1.53, sprout: 1.52, straw: 1.46, headphones: 1.49, santa: 1.55 };
+const PERSON_TOP = { cap: 1.47, party: 1.52, crown: 1.42, beanie: 1.51, sprout: 1.5, straw: 1.45, headphones: 1.48, santa: 1.52 };
 const HAIR_TOP = { spiky: 1.47, curly: 1.45, bun: 1.46 };
-const OVER_HAIR = ['cap', 'beanie', 'straw', 'party'];
+const OVER_HAIR = ['cap', 'beanie', 'straw', 'party', 'santa'];
 export function headTop(hat, hair = '', tall = 0) {
   if (!hair) return (ANIMAL_TOP[hat] ?? 1.41) + tall;
   return tall + Math.max((PERSON_TOP[hat] ?? 0) + (hair === 'curly' ? 0.02 : 0), OVER_HAIR.includes(hat) ? 0 : (HAIR_TOP[hair] ?? 1.43));

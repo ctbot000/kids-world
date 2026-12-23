@@ -54,6 +54,7 @@ import { CRIT_TIMES, critRoll, isSwing } from './crits.js';
 import { isNote, isPiano } from './piano.js';
 import { feedTank, isTank } from './fishtank.js';
 import { Party } from './party.js';
+import { DROP_LIFE_MS, isGiftToy, SantaSim } from './santa.js';
 import { canFloat } from './fishing.js';
 import { applyStroke, blankPicture, cleanStroke, decodePicture, encodePicture, isBlank, isPictureAt, MAX_PICTURES } from './drawing.js';
 import { cleanPiece } from './song.js';
@@ -381,6 +382,9 @@ export class Room {
     this.critRng = new Rng((this.world.seed ^ 0x2545f491 ^ (t | 0)) >>> 0);
     this.arcade = new ArcadeSim((this.world.seed ^ 0x5a7d3b1f ^ (t | 0)) >>> 0);
     this.party = new Party();
+    // Santa Claus, who drops in all through December (santa.js), but not on
+    // the shared isle. Never saved, and his luck drawn for nothing else.
+    this.santa = this.shared ? null : new SantaSim((this.world.seed ^ 0x53616e74 ^ (t | 0)) >>> 0);
     this.hookWorld();
   }
 
@@ -720,6 +724,12 @@ export class Room {
         if (news) this.broadcast({ t: 'party', pid, at: msg.at, ...news });
         break;
       }
+      // Santa (santa.js) asked for a present by someone standing by him: theirs,
+      // once a visit, the toy in it picked by their page (which knows the toys
+      // they have already), for everyone to see it opened.
+      case 'santa':
+        if (isGiftToy(msg.toy) && this.santa?.give(pid, { x: p.s[0], y: p.s[1], z: p.s[2] }, this.now())) this.broadcast({ t: 'santa', op: 'gift', pid, toy: msg.toy });
+        break;
       // A fishing line (fishing.js) cast onto the water, a fish hooked, how
       // the fight goes, the catch landed, and the line reeled in: everyone
       // else sees the line out from the caster's rod to the bobber, the fish
@@ -1164,6 +1174,8 @@ export class Room {
       fires: this.fires.pack(),
       // The eruption going as they came in, if one is (shared/volcano.js).
       volcano: this.volcano?.pack(this.now()) ?? null,
+      // Santa's visit, if he is here (santa.js).
+      santa: this.santa?.pack(this.now()) ?? null,
       chat: this.chat,
       adventure: this.adventureFor(me),
       defense: this.defense?.describe(this.monsters) ?? null,
@@ -1463,6 +1475,7 @@ export class Room {
     const t = this.now();
     this.monsters = new MonsterSim((world.seed ^ 0x7f4a7c15 ^ (t | 0)) >>> 0);
     this.loot.shift(dx, dz);
+    this.santa?.shift(dx, dz);
     this.arcade = new ArcadeSim((world.seed ^ 0x5a7d3b1f ^ (t | 0)) >>> 0);
     this.go = new GoSim();
     this.hideseek = new HideSeekSim();
@@ -1881,6 +1894,7 @@ export class Room {
     else if (this.settings.monsters || this.adventure?.active || this.defense?.marching) this.stepMonsters(dt, now, where);
     this.stepDragons(now, where);
     this.stepLoot(now);
+    this.stepSanta(now, where);
     // The Monster Gashapon only ever turns up on the shared isle, Adventure Isle.
     if (this.adventure && this.shared && !dream && !tale && !gig) for (const news of this.adventure.stepGasha(this.world, now, [...where].map(([id, w]) => ({ id, ...w })))) this.gashaNews(news);
     // Jinx on his bell's cage, on a chapter told in challenges: watching
@@ -2375,6 +2389,26 @@ export class Room {
     if (!this.loot.list.length && !this.loot.over?.length) return;
     const due = this.loot.due(now);
     if (due.length) this.giveLoot(due, 0);
+  }
+
+  // ------------------------------------------------ Santa Claus (santa.js)
+
+  // Santa on his way, as he goes: everyone told as he sets off, and each
+  // present he lets down over the island lying there for whoever finds it, some
+  // coins in it for everyone. He stays away while a race, a round of hide and
+  // seek or a wave of monsters is on.
+  stepSanta(now, where) {
+    if (!this.santa) return;
+    const busy = Boolean(this.race?.round || this.hideseek.round || this.defense?.marching);
+    for (const news of this.santa.step(this.world, now, where, { busy })) {
+      if (news.op !== 'drop') {
+        this.broadcast({ t: 'santa', ...news });
+        continue;
+      }
+      const everyone = this.onlinePlayers().map((q) => q.id);
+      const made = this.loot.add([{ k: 'present', n: news.coins }], [news.to], everyone, now, DROP_LIFE_MS);
+      this.broadcast({ t: 'santa', op: 'drop', from: news.from, loot: made.map(packLoot) });
+    }
   }
 
   // Whether a monster's body stands in the flames a dragon breathes from

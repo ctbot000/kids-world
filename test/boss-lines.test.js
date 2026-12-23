@@ -1,7 +1,8 @@
 // What Adventure Isle's bosses say out loud (shared/boss-lines.js): every boss
 // a battle is fought with, in every episode, has a line for before it and
 // after it — and the last boss of an episode with a second go, one for that
-// too — each with its sound made (public/audio/voices, npm run voices).
+// too — each with its sound made (public/audio/voices, npm run voices). And so
+// has everything Santa Claus says (shared/santa.js).
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { test } from 'node:test';
@@ -9,6 +10,7 @@ import { BOSS_LINES, voiceUrl, WHENS } from '../public/js/shared/boss-lines.js';
 import { BOSSES } from '../public/js/shared/bosses.js';
 import { CHAPTERS } from '../public/js/shared/isle-story.js';
 import { NOD_BOSSES } from '../public/js/shared/nod/bosses.js';
+import { SANTA_SAYS } from '../public/js/shared/santa.js';
 
 const file = (who, when) => new URL(`../public/${voiceUrl(who, when)}`, import.meta.url);
 
@@ -39,11 +41,11 @@ test('every boss has something to say before its battle and after it', () => {
 test('every line is short, and has its sound', () => {
   const made = new Set(readdirSync(new URL('../public/audio/voices/', import.meta.url)).filter((f) => f.endsWith('.mp3')));
   let n = 0;
-  for (const [who, l] of Object.entries(BOSS_LINES)) {
-    for (const when of WHENS) {
+  for (const [who, l] of [...Object.entries(BOSS_LINES), ['santa', SANTA_SAYS]]) {
+    for (const when of who === 'santa' ? Object.keys(l) : WHENS) {
       if (!l[when]) continue;
       n++;
-      assert.ok(l[when].split(/\s+/).length <= 11, `${who} ${when} is a short line`);
+      assert.ok(l[when].split(/\s+/).length <= (who === 'santa' ? 12 : 11), `${who} ${when} is a short line`);
       assert.ok(existsSync(file(who, when)) && statSync(file(who, when)).size > 2000, `${who}-${when}.mp3 is made (npm run voices)`);
       made.delete(`${who}-${when}.mp3`);
     }

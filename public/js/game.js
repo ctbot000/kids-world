@@ -49,6 +49,8 @@ import { isBookKey } from './shared/book/stories/index.js';
 import { GigGame } from './gig/gig-game.js';
 import { isGigKey } from './shared/gig/index.js';
 import { LootView } from './loot-view.js';
+import { compass } from './minimap.js';
+import { SantaView } from './santa-view.js';
 import { JEWELS } from './shared/loot.js';
 import { CRIT_TIMES } from './shared/crits.js';
 import { NOD_BOSSES } from './shared/nod/bosses.js';
@@ -476,12 +478,6 @@ const QUEEN_POP = { coins: 5 };
 // Which way is up on an island.
 const UP = { x: 0, y: 1, z: 0 };
 
-// Which way (dx, dz) points, in words: north is -z (the map's top).
-function compass(dx, dz) {
-  const a = Math.atan2(dx, -dz);
-  return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(a / (Math.PI / 4)) & 7];
-}
-
 const lerpAngle = (a, b, t) => {
   let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (d < -Math.PI) d += Math.PI * 2;
@@ -539,6 +535,10 @@ export class Game extends EventTarget {
     // What has come of it to you lately (lootShown): a run of coins sounds
     // higher and higher.
     this.lootRun = { n: 0, at: 0 };
+    // Santa Claus, all through December (santa-view.js), and what there is to do
+    // with him beside you.
+    this.santa = new SantaView(this);
+    this.santaTarget = null;
     // The volcano island's crater erupting (shared/volcano.js): the show as
     // this page draws it — the eruption going and the glowing splashes
     // cooling where the bombs came down. Never in the world.
@@ -1047,6 +1047,9 @@ export class Game extends EventTarget {
       case 'took':
         this.loot.took(msg);
         break;
+      case 'santa':
+        this.santa.news(msg);
+        break;
       case 'adv':
         this.adventureNews(msg);
         break;
@@ -1401,6 +1404,7 @@ export class Game extends EventTarget {
     // What popped monsters dropped, lying about as you come (room.js loot),
     // once it is known which way is up here.
     this.loot.reset(msg.loot ?? []);
+    this.santa.reset(msg.santa ?? null, again);
     this.setEnv(msg.env);
     this.renderer.fires.reset(this.world, msg.fires ?? []);
     // An eruption already going as you came in (room.js volcano): the
@@ -2349,9 +2353,14 @@ export class Game extends EventTarget {
 
   // Something a monster dropped, yours now (loot-view.js took): coins in
   // your purse, an HP potion in your pocket, a jewel in your basket. (A
-  // heart's HP the island gave you already.) Counted, for the stickers.
+  // heart's HP the island gave you already.) Counted, for the stickers. Or the
+  // coins in a present Santa dropped, which is no monster's.
   lootGot(k, n) {
     const p = this.profile;
+    if (k === 'present') {
+      p.earn(n);
+      return;
+    }
     if (k === 'coin' || k === 'bag') p.earn(n);
     else if (k === 'potion') for (let i = 0; i < n; i++) p.findPotion();
     else if (JEWELS.includes(k)) p.addToBasket(k, n);
@@ -2369,7 +2378,7 @@ export class Game extends EventTarget {
     // (Many at once, a fountain's, one after another, not all in the same blink.)
     const wait = Math.max(0, (run.next ?? 0) - now);
     run.next = now + wait + 55;
-    const sound = k === 'coin' || k === 'bag' ? 'coin' : k === 'heart' ? 'heart' : k === 'potion' ? 'potion' : 'jewel';
+    const sound = k === 'coin' || k === 'bag' ? 'coin' : k === 'present' ? 'present' : k === 'heart' ? 'heart' : k === 'potion' ? 'potion' : 'jewel';
     const step = run.n;
     if (wait < 1500) setTimeout(() => !this.closed && this.sound.play(sound, { n: step, k }), wait);
     if (k === 'heart' && this.me) this.renderer.effects.hearts(this.me.body.x, this.me.body.y + 1.5, this.me.body.z, 4);
@@ -6481,7 +6490,7 @@ export class Game extends EventTarget {
       this.dropHoop();
       return;
     }
-    if (this.hoopTarget) {
+    if (this.hoopTarget && !this.santaTarget) {
       this.startHoop();
       return;
     }
@@ -6500,6 +6509,10 @@ export class Game extends EventTarget {
       if (this.atStudyDesk) this.openStudy();
       else if (this.partyTarget) this.useParty();
       else this.standUp();
+      return;
+    }
+    if (this.santaTarget) {
+      this.santa.use();
       return;
     }
     if (this.escapeTarget) {
@@ -9182,6 +9195,9 @@ export class Game extends EventTarget {
       const a = this.players.get(friend.id)?.avatar?.root.position;
       if (a && !wall) return Math.hypot(a.x - this.me.body.x, a.y - this.me.body.y, a.z - this.me.body.z) <= HELP_REACH ? { kind: 'friend', pid: friend.id } : { kind: 'far' };
     }
+    // Santa Claus, standing beside his sleigh, unless a solid block is in the way.
+    const santa = this.santa.pick(ray, maxDist);
+    if (santa !== null && !(hit && B.SOLID[hit.id] === 1 && hit.dist < santa)) return { kind: 'santa' };
     // Not the animal you are riding, which is in the middle of the picture,
     // nor your pet riding along with you or sitting on your head.
     const critter = r.pickCritter(ray, maxDist, this.riding?.id ?? this.aboard?.id);
@@ -9327,6 +9343,10 @@ export class Game extends EventTarget {
     }
     if (aim.kind === 'friend') {
       this.send({ t: 'help', pid: aim.pid });
+      return;
+    }
+    if (aim.kind === 'santa') {
+      this.santa.tap();
       return;
     }
     const tool = this.tool;
@@ -9695,6 +9715,8 @@ export class Game extends EventTarget {
     this.rideTarget = this.findRideable();
     const on = this.me.body;
     this.seatTarget = !this.riding && !this.aboard && !this.seat && !this.dizzy && !on.flying && on.onGround ? seatNear(this.world, on, undefined, (x, y, z) => this.seatTaken(x, y, z)) : null;
+    // Santa Claus beside you comes before anything else there is to use.
+    this.santaTarget = this.santa.beside(on);
     this.partyTarget = this.partyBeside(on);
     this.arcadeTarget = !this.riding && !this.aboard && !this.seat && !this.seatTarget && !this.dizzy && !on.flying && on.onGround ? arcadeNear(this.world, on) : null;
     this.gashaTarget = !this.riding && !this.aboard && !this.seat && !this.seatTarget && !this.arcadeTarget && !this.dizzy && !on.flying && on.onGround ? gashaponNear(this.world, on) : null;
@@ -9758,6 +9780,7 @@ export class Game extends EventTarget {
     this.updateMonsters(dt);
     this.stepShots(dt);
     this.loot.update(dt);
+    this.santa.update(dt);
     this.updateAdventure(dt);
     // The bop button held down (input.bop): a bare fist charges up a King
     // Punch while it is held, and swings when it is let go.
@@ -10466,6 +10489,8 @@ export class Game extends EventTarget {
     for (const id of [...this.monsters.keys()]) this.renderer.removeMonster(id);
     this.clearFlung();
     this.loot.clear();
+    this.santa.clear();
+    this.santaTarget = null;
     this.renderer.clearFlags();
     this.players.clear();
     this.critters.clear();

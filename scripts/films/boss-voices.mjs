@@ -1,8 +1,9 @@
-// What Adventure Isle's bosses say in the game (shared/boss-lines.js), spoken
-// in their voices from the films' cast (cast.js) by the Kokoro model
-// (voices.mjs, kept with the films' lines), and made into small MP3s the page
-// plays (public/audio/voices/<who>-<when>.mp3). Only the lines whose words or
-// voices changed are made again; files for lines no longer there go.
+// What Adventure Isle's bosses say in the game (shared/boss-lines.js), and
+// Santa Claus at Christmas (shared/santa.js SANTA_SAYS), spoken in their voices
+// from the films' cast (cast.js) by the Kokoro model (voices.mjs, kept with the
+// films' lines), and made into small MP3s the page plays
+// (public/audio/voices/<who>-<when>.mp3). Only the lines whose words or voices
+// changed are made again; files for lines no longer there go.
 //
 // npm run voices
 // Needs ffmpeg (Homebrew's: /opt/homebrew/bin).
@@ -11,6 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BOSS_LINES, WHENS } from '../../public/js/shared/boss-lines.js';
+import { SANTA_SAYS } from '../../public/js/shared/santa.js';
 import { lineId } from './cast.js';
 import { clipsDir, speak } from './voices.mjs';
 
@@ -31,6 +33,7 @@ const madeFile = join(OUT, '.made.json');
 const made = existsSync(madeFile) ? JSON.parse(readFileSync(madeFile, 'utf8')) : {};
 const lines = [];
 for (const [who, l] of Object.entries(BOSS_LINES)) for (const when of WHENS) if (l[when]) lines.push({ name: `${who}-${when}`, who: l.cast ?? who, text: l[when] });
+for (const [when, text] of Object.entries(SANTA_SAYS)) lines.push({ name: `santa-${when}`, who: 'santa', text });
 const voices = await speak(lines.map(({ who, text }) => ({ who, text })));
 const keep = new Set();
 let n = 0;
