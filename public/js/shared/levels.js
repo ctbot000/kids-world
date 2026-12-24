@@ -88,6 +88,8 @@ export const XP_FOR = {
   wishes: { xp: 10, cap: 30 },
   slices: { xp: 1, cap: 40 },
   presents: { xp: 3, cap: 60 },
+  // Real sweets eaten, a piece at a time (sweets.js).
+  sweets: { xp: 1, cap: 60 },
   // Presents out of Santa Claus's own hands (santa.js).
   santa: { xp: 10, cap: 100 },
   // The baby reindeer he gives everyone once.

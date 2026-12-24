@@ -62,6 +62,7 @@ import { COURAGE } from './nod/fight.js';
 import { questLocked, questTags } from './isle-quests-view.js';
 import { battleFound, battleStatus, battleTags } from './isle-battles-view.js';
 import { caughtKey, popKey, seenKey } from './shared/stickers.js';
+import { sweetOf } from './shared/sweets.js';
 import { DISH_MAX, isDish } from './shared/dish.js';
 import { isBridge } from './shared/bridges.js';
 import { floorAt, isSeaArch, laneSpot, SPAN } from './shared/sea-bridges.js';
@@ -402,15 +403,24 @@ export class UI {
   icon(id) {
     let entry = this.icons.get(id);
     if (!entry) {
-      entry = { url: null, promise: blockIcon(this.atlas, id, 64) };
+      entry = { url: null, promise: this.sweetIcon(id) ?? blockIcon(this.atlas, id, 64) };
       entry.promise.then((url) => (entry.url = url));
       this.icons.set(id, entry);
     }
     return entry;
   }
 
+  // A real sweet's is a picture of the thing itself, as the renderer draws
+  // it (Renderer.portrait), a moment later: it is baked first
+  // (render/sweets/oven.js). null for any other block.
+  sweetIcon(id) {
+    const sweet = sweetOf(id);
+    if (!sweet || !this.handlers.portrait) return null;
+    return new Promise((resolve) => this.drawPic({ look: null, options: { sweet, turn: 0.4, size: 128 }, done: (src) => resolve(src ?? blockIcon(this.atlas, id, 64)) }));
+  }
+
   img(id, alt = '') {
-    const el = h('img', { alt, draggable: false });
+    const el = h('img', { alt, draggable: false, class: sweetOf(id) ? 'treat' : undefined });
     const entry = this.icon(id);
     if (entry.url) el.src = entry.url;
     else entry.promise.then((url) => (el.src = url));
@@ -3075,6 +3085,7 @@ export class UI {
           card('🤸', 'Trampolines', ['Jump on a trampoline and bounce! Hold jump (', h('kbd', {}, 'Space'), ') to bounce higher and higher, or tap ⬇️ (', h('kbd', {}, 'Shift'), ') to stop. Stamp a Bouncy Castle to bounce with friends.']),
           card('🙈', 'Hide and seek', ['With friends on the island, tap 😊 (or the island’s name) and 🙈 I’ll be it! You shut your eyes and count to 20 while everyone hides, then you have 3 minutes to find them: come close with nothing in the way and they are found. Hiders never found earn 🪙 3 coins, and the seeker a coin for each friend found.']),
           card('🎂', 'Birthday party', ['Stamp a 🎂 Birthday Party, a house like a giant cake, or make your own from the toy box\'s 🛋️ Home tab: a Party Table, a Birthday Cake (it stands on the table), Presents, Balloons and a Birthday Banner for the wall (seven side by side say HAPPY BIRTHDAY). Walk up to the cake and press ', h('kbd', {}, 'Q'), ' (or tap 🎂 Sing): everyone near hears the song. When it ends, 🌬️ Blow! blows out the candles in a burst of confetti, and then 🍰 Eat has a slice. 🎁 Open a present for a surprise and a few coins, and 🎈 Pop the balloons, with a tap or a swing.']),
+          card('🍩', 'Real sweets', ['Donuts, cakes, gummy bears, bingsu, a chocolate fountain and more: they are last in the toy box\'s 🍭 Candy tab. Put one on a table or anywhere, walk up to it (or sit down at the table) and press ', h('kbd', {}, 'Q'), ' (or tap 🍩 Eat). A piece goes at a time, and soon after the last one there is a fresh one. Taste every kind for a sticker!']),
           card('🕹️', 'Video arcade', ['Put down an arcade machine from the toy box\'s 🛋️ Home tab, or a whole arcade of six with the 🕹️ Video Arcade stamp. Walk up to a machine and press ', h('kbd', {}, 'Q'), ' (or tap Play) for its game: on the purple one, bop the blobs that pop up — the gold ones are worth three; on the teal one, take turns flipping cards to find pairs. Everyone at a machine plays together, and a good game pays out a few coins!']),
           card('📈', 'Stock market', ['Open 📈 Stocks in the 🛒 shop, or walk up to a Stock Terminal (in the toy box\'s 🛋️ Home tab, or stamp a 🏦 Stock Exchange) and press ', h('kbd', {}, 'Q'), ' (or tap 📈 Trade). These are real companies in Seoul, Tokyo and New York at their real prices, with a coin worth a dollar, but the shares are pretend and you buy them with your game coins. Sell for more than you paid to make coins; prices can go down as well as up.']),
           card('🎁', 'Gashapon', ['Walk up to a gashapon machine (in the toy box\'s 🛋️ Home tab, and at the back of the 🕹️ Video Arcade) and press ', h('kbd', {}, 'Q'), ' (or tap Turn). Put in 🪙 ' + GASHA_PRICE + ' coins and turn the handle: a capsule rolls out with a surprise toy inside! Collect all ' + TOYS.length + ' — ★★ rare ones and ★★★ super rare ones too. Your toys are in 🧸 My collection.']),
@@ -5737,27 +5748,46 @@ export class UI {
     const url = this.pics.get(key);
     if (url) return h('img', { class: cls, src: url, alt: '' });
     const el = h('span', { class: cls });
-    (this.picQueue ??= []).push({ el, look, options, key, icon, cls });
-    if (this.picQueue.length === 1) {
-      const work = () => {
-        const until = performance.now() + 10;
-        while (this.picQueue.length && performance.now() < until) {
-          const job = this.picQueue.shift();
-          // Gone again (another pick redrew the row) before it was drawn.
-          if (!job.el.isConnected) continue;
-          let src = null;
-          try {
-            src = draw(job.look, job.options);
-          } catch {}
-          if (this.pics.size > 600) this.pics.clear();
-          if (src) this.pics.set(job.key, src);
-          job.el.replaceWith(src ? h('img', { class: job.cls, src, alt: '' }) : job.icon);
-        }
-        if (this.picQueue.length) requestAnimationFrame(work);
-      };
-      requestAnimationFrame(work);
-    }
+    this.drawPic({
+      look,
+      options,
+      // Gone again (another pick redrew the row) before it was drawn.
+      wanted: () => el.isConnected,
+      done: (src) => {
+        if (this.pics.size > 600) this.pics.clear();
+        if (src) this.pics.set(key, src);
+        el.replaceWith(src ? h('img', { class: cls, src, alt: '' }) : icon);
+      },
+    });
     return el;
+  }
+
+  // Draws a picture (Renderer.portrait of look, with options) when its turn
+  // comes, if it is still wanted: done(its data URL, or null where nothing
+  // can draw it).
+  drawPic(job) {
+    (this.picQueue ??= []).push(job);
+    if (this.drawingPics) return;
+    this.drawingPics = true;
+    const work = () => {
+      const until = performance.now() + 10;
+      const waiting = [];
+      while (this.picQueue.length && performance.now() < until) {
+        const job = this.picQueue.shift();
+        if (job.wanted && !job.wanted()) continue;
+        let src = null;
+        try {
+          src = this.handlers.portrait(job.look, job.options);
+        } catch {}
+        // (Something in it is still being made: again next frame.)
+        if (src === undefined) waiting.push(job);
+        else job.done(src);
+      }
+      this.picQueue.push(...waiting);
+      this.drawingPics = this.picQueue.length > 0;
+      if (this.drawingPics) requestAnimationFrame(work);
+    };
+    requestAnimationFrame(work);
   }
 
   // A picture of you with something from the shop on (a GEAR level's key,

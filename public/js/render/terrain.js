@@ -7,6 +7,7 @@ import { BLOCKS, isTreeFoot } from '../shared/blocks.js';
 import { piecesBeside } from '../shared/escalator.js';
 import { furnitureDrop } from '../shared/furniture.js';
 import { Party, isBanner } from '../shared/party.js';
+import { Sweets } from '../shared/sweets.js';
 import { LightMap, LIGHT_REACH } from '../shared/light.js';
 import { CHUNK } from '../shared/world.js';
 import { meshChunk, TREE_REACH, WATER_TOP } from './mesher.js';
@@ -16,6 +17,8 @@ import { tankMaterials, tankModel } from './fishtank-model.js';
 import { clockMaterials, clockModel } from './clock-model.js';
 import { campfireMaterials, campfireModel } from './campfire-model.js';
 import { PARTY_KINDS, partyMaterials, partyModel } from './party-model.js';
+import { SWEET_DETAIL, SWEET_KINDS, SweetShow } from './sweets/index.js';
+import { sweetTime } from './sweets/glaze.js';
 import { STOCK_KINDS, stockMaterials, stockModel } from './stock-model.js';
 import { escalatorMaterials, escalatorModel } from './escalator-model.js';
 import { rockingMaterials, rockingModel, rockingAt, rockPhase } from './rocking-model.js';
@@ -34,6 +37,7 @@ const STUD_DISTANCE = 56;
 // first distance (along the view) to all of it at the second. Half is gone
 // halfway between, and a tap goes through from there in (see Renderer.seeThrough).
 export const NEAR_FADE = [0.9, 2.6];
+const tmpEye = new THREE.Vector3();
 
 export const LIGHT_GLSL = /* glsl */ `
   uniform float uDaylight;
@@ -480,6 +484,11 @@ export class Terrain {
     // How the birthday cakes, presents and balloons are going, as the island
     // tells it (game.js partyNews), for their models to show.
     this.party = new Party();
+    // How much is left of the real sweets, as the island tells it (game.js
+    // sweetNews), and the sweets standing about, for how finely each is drawn.
+    this.sweets = new Sweets();
+    this.sweetShow = new SweetShow();
+    this.sweetDetail = SWEET_DETAIL.high;
     // The food on the island's dishes (shared/dish.js), by "x,y,z": drawn
     // on their plates by the mesher (setDish).
     this.dishFood = new Map();
@@ -573,6 +582,7 @@ export class Terrain {
   setWorld(world, gl = null, quality = 'low', { vista = false, asReal = false } = {}) {
     this.clear();
     this.party = new Party();
+    this.sweets = new Sweets();
     this.dishFood = new Map();
     this.bridgeTo = new Map();
     this.world = world;
@@ -599,6 +609,9 @@ export class Terrain {
     t.world = this.world;
     t.light = this.light;
     this.moveChunks(this, t);
+    this.party = new Party();
+    this.sweets = new Sweets();
+    this.sweetShow = new SweetShow();
     this.world = null;
     this.light = null;
     return t;
@@ -609,7 +622,6 @@ export class Terrain {
   // its world, its light and its chunks, and the open sea round it.
   adopt(other) {
     this.clear();
-    this.party = new Party();
     this.dishFood = new Map();
     this.bridgeTo = new Map();
     this.world = other.world;
@@ -626,6 +638,8 @@ export class Terrain {
     from.chunks.clear();
     for (const key of from.dirty) to.dirty.add(key);
     from.dirty.clear();
+    // (What the cakes and the sweets among them go by to show how they are.)
+    for (const k of ['party', 'sweets', 'sweetShow']) to[k] = from[k];
     for (const k of ['tanks', 'campfires']) {
       for (const [key, v] of from[k]) to[k].set(key, v);
       from[k].clear();
@@ -996,6 +1010,7 @@ export class Terrain {
       this.stockMaterials ??= stockMaterials(toyMaterial);
       return stockModel(this.stockMaterials, kind, cell);
     }
+    if (SWEET_KINDS.has(kind)) return this.sweetShow.model(kind, cell, this.sweets);
     return null;
   }
 
@@ -1020,6 +1035,8 @@ export class Terrain {
   // set's seats swing, each as high as whoever is on it has pumped it
   // (`swinging`, the height of each seat in each cell someone is sitting in).
   animate(time, day = 0.5, satIn = null, swinging = null) {
+    // (A chocolate fountain flows.)
+    sweetTime.value = time;
     for (const chunk of this.chunks.values()) {
       if (!chunk.group.visible) continue;
       for (const { model, phase, cell } of chunk.movers) {
@@ -1083,6 +1100,7 @@ export class Terrain {
       chunk.group.visible = d < far;
       if (chunk.studs) chunk.studs.visible = this.studsOn && d < STUD_DISTANCE;
     }
+    this.sweetShow.look(this.group.worldToLocal(tmpEye.copy(eye)), this.sweetDetail);
   }
 
   // shadowFocus, shadowReach: where the shadows of what moves are drawn.

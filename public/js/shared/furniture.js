@@ -12,7 +12,7 @@
 // behind the other one long bed, and tables next to each other one big
 // table. `same(dx, dz)` says whether the cell that far away (in the
 // model's own layout: +x across, +z towards its back) holds one.
-import { BLOCKS, sameDoor } from './blocks.js';
+import { BLOCKS, sameDoor, SWEETS } from './blocks.js';
 
 const WOOD = '#c98a52';
 const DARK_WOOD = '#8b5a3c';
@@ -24,7 +24,7 @@ const BOOKS = ['#e8453c', '#3a73d8', '#fcd535', '#35a852', '#8c5bd6', '#f59331',
 // How high a table's top is: what stands on tables (a computer) in the cell
 // above one is drawn down on it (furnitureDrop).
 const TABLE_TOP = 0.82;
-const ON_TABLES = new Set(['computer', 'robot-kit', 'birthday-cake', 'present', 'balloons', 'dish']);
+const ON_TABLES = new Set(['computer', 'robot-kit', 'birthday-cake', 'present', 'balloons', 'dish', ...SWEETS.map((id) => BLOCKS[id].model)]);
 const TABLES = new Set(['table', 'party-table']);
 
 const box = (x0, y0, z0, x1, y1, z1, color, tile = 'plain') => [x0, y0, z0, x1, y1, z1, color, tile];
@@ -102,6 +102,23 @@ function floorArrow(y, from, dir) {
     return box(x0, y, z0, x1, y + 0.012, z1, '#3fe07c', 'glow');
   });
 }
+
+// What the real sweets' boxes share: a plate with a coloured rim, a donut with
+// its icing, and a cake on its stand with fruit on top and a slice out of it.
+const sweetPlate = (rim) => [box(0.08, 0, 0.08, 0.92, 0.035, 0.92, rim, 'plain'), box(0.13, 0.035, 0.13, 0.87, 0.05, 0.87, WHITE, 'plain')];
+const ringOf = (x, y, z, icing) =>
+  [[-0.14, -0.14, 0.14, -0.05], [-0.14, 0.05, 0.14, 0.14], [-0.14, -0.05, -0.05, 0.05], [0.05, -0.05, 0.14, 0.05]].flatMap(([x0, z0, x1, z1]) => [box(x + x0, y, z + z0, x + x1, y + 0.06, z + z1, '#e2ad6a', 'plain'), box(x + x0, y + 0.06, z + z0, x + x1, y + 0.11, z + z1, icing, 'plain')]);
+const sweetCake = (icing, sponge, fruit) => [
+  box(0.38, 0, 0.38, 0.62, 0.06, 0.62, WHITE, 'plain'),
+  box(0.08, 0.06, 0.08, 0.92, 0.1, 0.92, WHITE, 'plain'),
+  box(0.5, 0.1, 0.18, 0.82, 0.44, 0.82, icing, 'plain'),
+  box(0.18, 0.1, 0.5, 0.5, 0.44, 0.82, icing, 'plain'),
+  box(0.49, 0.13, 0.2, 0.5, 0.4, 0.5, sponge, 'plain'),
+  box(0.2, 0.13, 0.49, 0.5, 0.4, 0.5, sponge, 'plain'),
+  box(0.488, 0.24, 0.2, 0.49, 0.29, 0.49, fruit, 'plain'),
+  box(0.2, 0.24, 0.488, 0.49, 0.29, 0.49, fruit, 'plain'),
+  ...[[0.62, 0.26], [0.74, 0.5], [0.66, 0.72], [0.4, 0.74], [0.26, 0.62]].map(([x, z]) => box(x - 0.045, 0.44, z - 0.045, x + 0.045, 0.54, z + 0.045, fruit, 'plain')),
+];
 
 const MODELS = {
   chair() {
@@ -614,6 +631,137 @@ const MODELS = {
       for (let i = 0; i < 4; i++) out.push(box(x - 0.2 + i * 0.05, 0.86 - (i + 1) * 0.13, 0.95, x + 0.2 - i * 0.05, 0.86 - i * 0.13, 0.98, color, 'plain'));
       out.push(box(x - 0.08, 0.68, 0.94, x + 0.08, 0.78, 0.95, WHITE, 'plain'), box(x - 0.04, 0.62, 0.94, x + 0.04, 0.68, 0.95, WHITE, 'plain'));
     }
+    return out;
+  },
+
+  // The real sweets' boxes, for a picture of one where nothing can draw the
+  // thing itself (render/sweets).
+  donuts() {
+    return [...sweetPlate('#f7c3d6'), ...[[0.32, 0.34, '#f28cb8'], [0.68, 0.36, '#5b3220'], [0.34, 0.68, '#fff6ea'], [0.68, 0.7, '#e8b56a']].flatMap(([x, z, icing]) => ringOf(x, 0.05, z, icing)), ...ringOf(0.5, 0.17, 0.5, '#f28cb8')];
+  },
+  cupcakes() {
+    return [
+      ...sweetPlate('#a8dcd8'),
+      ...[[0.32, 0.34, '#f7a6c4'], [0.68, 0.34, '#8fd0ee'], [0.34, 0.68, '#5b3220'], [0.68, 0.68, '#fff6ea']].flatMap(([x, z, icing]) => [
+        box(x - 0.1, 0.05, z - 0.1, x + 0.1, 0.2, z + 0.1, '#d99e5b', 'plain'),
+        box(x - 0.12, 0.2, z - 0.12, x + 0.12, 0.28, z + 0.12, icing, 'plain'),
+        box(x - 0.07, 0.28, z - 0.07, x + 0.07, 0.35, z + 0.07, icing, 'plain'),
+        box(x - 0.025, 0.35, z - 0.025, x + 0.025, 0.4, z + 0.025, '#d8242f', 'plain'),
+      ]),
+    ];
+  },
+  macarons() {
+    const one = (x, y, z, color) => [box(x - 0.1, y, z - 0.1, x + 0.1, y + 0.045, z + 0.1, color, 'plain'), box(x - 0.085, y + 0.045, z - 0.085, x + 0.085, y + 0.065, z + 0.085, '#fff3dc', 'plain'), box(x - 0.1, y + 0.065, z - 0.1, x + 0.1, y + 0.11, z + 0.1, color, 'plain')];
+    return [...sweetPlate('#f1dda2'), ...one(0.3, 0.05, 0.36, '#c3a1dc'), ...one(0.54, 0.05, 0.3, '#8fd0ee'), ...one(0.74, 0.05, 0.46, '#6b3d26'), ...one(0.4, 0.05, 0.62, '#f5d36b'), ...one(0.64, 0.05, 0.7, '#f28ca6'), ...one(0.42, 0.16, 0.44, '#b8d98a'), ...one(0.62, 0.16, 0.5, '#f5d36b'), ...one(0.52, 0.27, 0.48, '#c3a1dc')];
+  },
+  cookies() {
+    const out = [box(0.3, 0, 0.2, 0.96, 0.05, 0.9, WHITE, 'plain'), box(0.06, 0, 0.24, 0.24, 0.3, 0.42, '#fdfdfb', 'plain')];
+    for (const [x, y, z] of [[0.48, 0.05, 0.4], [0.76, 0.05, 0.46], [0.6, 0.05, 0.7], [0.62, 0.1, 0.52]]) {
+      out.push(box(x - 0.13, y, z - 0.13, x + 0.13, y + 0.05, z + 0.13, '#c98a45', 'plain'));
+      for (const [dx, dz] of [[-0.06, -0.05], [0.05, -0.02], [-0.01, 0.07]]) out.push(box(x + dx - 0.02, y + 0.05, z + dz - 0.02, x + dx + 0.02, y + 0.065, z + dz + 0.02, '#4a2a1a', 'plain'));
+    }
+    return out;
+  },
+  shortcake() {
+    return sweetCake('#fdf6ee', '#f3dfae', '#e0393e');
+  },
+  'chocolate-cake'() {
+    return sweetCake('#4e2c1e', '#6b3d26', '#d3305a');
+  },
+  pancakes() {
+    const out = sweetPlate('#bcd6f2');
+    for (let i = 0; i < 5; i++) out.push(box(0.26, 0.05 + i * 0.06, 0.26, 0.74, 0.1 + i * 0.06, 0.74, i % 2 ? '#d5964a' : '#e2ab60', 'plain'));
+    out.push(box(0.3, 0.35, 0.3, 0.7, 0.36, 0.7, '#a8591c', 'plain'), box(0.4, 0.15, 0.25, 0.48, 0.35, 0.26, '#a8591c', 'plain'), box(0.25, 0.2, 0.56, 0.26, 0.35, 0.62, '#a8591c', 'plain'), box(0.44, 0.36, 0.44, 0.56, 0.42, 0.56, '#ffe48a', 'plain'));
+    return out;
+  },
+  'gingerbread-house'() {
+    const out = [box(0.06, 0, 0.06, 0.94, 0.04, 0.94, WHITE, 'plain'), box(0.24, 0.04, 0.3, 0.76, 0.42, 0.78, '#a4622f', 'plain'), box(0.44, 0.04, 0.28, 0.56, 0.24, 0.3, '#7a3f1c', 'plain')];
+    for (const x of [0.3, 0.62]) out.push(box(x, 0.18, 0.285, x + 0.08, 0.28, 0.3, '#ffe9a8', 'plain'));
+    for (let i = 0; i < 5; i++) out.push(box(0.18 + i * 0.064, 0.42 + i * 0.07, 0.24, 0.82 - i * 0.064, 0.49 + i * 0.07, 0.84, i % 2 ? '#fdfdfb' : '#f4f4ef', 'plain'));
+    ['#e8453c', '#ffd23f', '#45c46e', '#3f9be8'].forEach((color, i) => out.push(box(0.17 + i * 0.064, 0.44 + i * 0.07, 0.34, 0.19 + i * 0.064, 0.48 + i * 0.07, 0.4, color, 'plain'), box(0.17 + i * 0.064, 0.44 + i * 0.07, 0.6, 0.19 + i * 0.064, 0.48 + i * 0.07, 0.66, color, 'plain')));
+    return out;
+  },
+  chocolates() {
+    const out = [box(0.08, 0, 0.18, 0.92, 0.12, 0.74, '#7c1f34', 'plain'), box(0.11, 0.12, 0.21, 0.89, 0.125, 0.71, '#d9b45c', 'plain'), box(0.08, 0.1, 0.74, 0.92, 0.66, 0.79, '#efe2c4', 'plain')];
+    for (let i = 0; i < 12; i++) {
+      const [x, z] = [0.2 + (i % 4) * 0.2, 0.3 + Math.floor(i / 4) * 0.16];
+      out.push(box(x - 0.055, 0.12, z - 0.05, x + 0.055, 0.19, z + 0.05, ['#5a3220', '#3a1f14', '#f0e2c8', '#e58ba0', '#7a4a2c'][(i * 3) % 5], 'plain'));
+    }
+    return out;
+  },
+  lollipops() {
+    const out = [box(0.36, 0, 0.36, 0.64, 0.24, 0.64, WHITE, 'plain'), box(0.355, 0.08, 0.355, 0.645, 0.15, 0.645, '#f28cb8', 'plain')];
+    for (const [x, y, z, color] of [[0.28, 0.66, 0.5, '#58bdea'], [0.52, 0.72, 0.42, '#f0569a'], [0.74, 0.62, 0.56, '#ffc93c']]) {
+      out.push(box(Math.min(x, 0.5) + 0.0, 0.24, 0.49, Math.min(x, 0.5) + 0.02, y, 0.51, WHITE, 'plain'), box(x - 0.13, y - 0.13, z - 0.03, x + 0.13, y + 0.13, z + 0.03, color, 'plain'), box(x - 0.07, y - 0.07, z - 0.035, x + 0.07, y + 0.07, z + 0.035, WHITE, 'plain'), box(x - 0.03, y - 0.03, z - 0.04, x + 0.03, y + 0.03, z + 0.04, color, 'plain'));
+    }
+    return out;
+  },
+  'candy-jar'() {
+    const out = [];
+    for (let y = 0; y < 5; y++) for (let i = 0; i < 9; i++) out.push(box(0.24 + (i % 3) * 0.18, 0.02 + y * 0.11, 0.24 + Math.floor(i / 3) * 0.18, 0.4 + (i % 3) * 0.18, 0.12 + y * 0.11, 0.4 + Math.floor(i / 3) * 0.18, ['#e8453c', '#ffd23f', '#3f9be8', '#45c46e', '#f28cb8', '#f79a2e', '#fff6ea'][(i * 3 + y * 5) % 7], 'plain'));
+    return [...out, box(0.24, 0.62, 0.24, 0.76, 0.7, 0.76, '#f0708f', 'plain'), box(0.45, 0.7, 0.45, 0.55, 0.78, 0.55, '#f0708f', 'plain')];
+  },
+  'gummy-bears'() {
+    const out = sweetPlate('#cfe8c4');
+    for (const [x, y, z, color] of [[0.3, 0.05, 0.3, '#e8323a'], [0.54, 0.05, 0.26, '#4db848'], [0.74, 0.05, 0.42, '#f7a51c'], [0.34, 0.05, 0.6, '#ffd23f'], [0.62, 0.05, 0.7, '#e8323a'], [0.5, 0.2, 0.48, '#f0569a']]) {
+      out.push(box(x - 0.06, y, z - 0.05, x + 0.06, y + 0.14, z + 0.05, color, 'plain'), box(x - 0.05, y + 0.14, z - 0.05, x + 0.05, y + 0.23, z + 0.05, color, 'plain'), box(x - 0.055, y + 0.22, z - 0.02, x - 0.02, y + 0.26, z + 0.02, color, 'plain'), box(x + 0.02, y + 0.22, z - 0.02, x + 0.055, y + 0.26, z + 0.02, color, 'plain'));
+    }
+    return out;
+  },
+  tanghulu() {
+    const out = [box(0.08, 0, 0.36, 0.92, 0.1, 0.64, '#c99560', 'planks')];
+    [['#e0343c', '#e0343c'], ['#f79a2e', '#f79a2e'], ['#a5d04a', '#a5d04a'], ['#e0343c', '#a5d04a']].forEach((colors, i) => {
+      const x = 0.2 + i * 0.2;
+      out.push(box(x - 0.008, 0.1, 0.492, x + 0.008, 0.92, 0.508, '#e2c58d', 'plain'));
+      for (let k = 0; k < 5; k++) out.push(box(x - 0.06, 0.22 + k * 0.135, 0.44, x + 0.06, 0.34 + k * 0.135, 0.56, colors[k % 2], 'plain'));
+    });
+    return out;
+  },
+  'candy-canes'() {
+    const out = [box(0.36, 0, 0.36, 0.64, 0.28, 0.64, '#dcebf2', 'plain'), box(0.355, 0.12, 0.355, 0.645, 0.18, 0.645, '#d9232e', 'plain')];
+    for (const [x, z, way] of [[0.42, 0.44, -1], [0.56, 0.42, 1], [0.5, 0.56, 1]]) {
+      for (let i = 0; i < 8; i++) out.push(box(x - 0.025, 0.28 + i * 0.065, z - 0.025, x + 0.025, 0.345 + i * 0.065, z + 0.025, i % 2 ? WHITE : '#d9232e', 'plain'));
+      for (let i = 1; i < 4; i++) out.push(box(x + way * i * 0.05 - 0.025, 0.75, z - 0.025, x + way * i * 0.05 + 0.025, 0.8, z + 0.025, i % 2 ? '#d9232e' : WHITE, 'plain'));
+      out.push(box(x + way * 0.15 - 0.025, 0.66, z - 0.025, x + way * 0.15 + 0.025, 0.75, z + 0.025, '#d9232e', 'plain'));
+    }
+    return out;
+  },
+  'ice-cream'() {
+    const out = [box(0.06, 0.3, 0.34, 0.94, 0.35, 0.66, '#c99560', 'planks'), box(0.06, 0, 0.34, 0.11, 0.3, 0.66, '#c99560', 'planks'), box(0.89, 0, 0.34, 0.94, 0.3, 0.66, '#c99560', 'planks')];
+    [['#a5e0cf'], ['#5a3220', '#fff3dc'], ['#f7a9c4']].forEach((scoops, i) => {
+      const x = 0.24 + i * 0.26;
+      out.push(box(x - 0.05, 0.14, 0.45, x + 0.05, 0.3, 0.55, '#d99e5b', 'plain'), box(x - 0.08, 0.35, 0.42, x + 0.08, 0.45, 0.58, '#d99e5b', 'plain'));
+      scoops.forEach((color, k) => out.push(box(x - 0.1, 0.45 + k * 0.16, 0.4, x + 0.1, 0.61 + k * 0.16, 0.6, color, 'plain')));
+    });
+    return out;
+  },
+  parfaits() {
+    return [[0.3, 0.62, '#6b3d26'], [0.68, 0.38, '#f28ca6']].flatMap(([x, z, color]) => [
+      box(x - 0.11, 0, z - 0.11, x + 0.11, 0.03, z + 0.11, '#dcebf2', 'plain'),
+      box(x - 0.03, 0.03, z - 0.03, x + 0.03, 0.12, z + 0.03, '#dcebf2', 'plain'),
+      ...[color, '#fff3e6', color, '#fff3e6'].map((c, i) => box(x - 0.08 - i * 0.012, 0.12 + i * 0.11, z - 0.08 - i * 0.012, x + 0.08 + i * 0.012, 0.23 + i * 0.11, z + 0.08 + i * 0.012, c, 'plain')),
+      box(x - 0.08, 0.56, z - 0.08, x + 0.08, 0.68, z + 0.08, color, 'plain'),
+      box(x - 0.03, 0.68, z - 0.03, x + 0.03, 0.74, z + 0.03, '#d8242f', 'plain'),
+    ]);
+  },
+  pudding() {
+    return [...sweetPlate('#f1dda2'), box(0.22, 0.05, 0.22, 0.78, 0.06, 0.78, '#a85a1c', 'plain'), box(0.28, 0.06, 0.28, 0.72, 0.32, 0.72, '#f5cf6a', 'plain'), box(0.31, 0.32, 0.31, 0.69, 0.36, 0.69, '#a85a1c', 'plain'), box(0.42, 0.36, 0.42, 0.58, 0.44, 0.58, WHITE, 'plain'), box(0.47, 0.44, 0.47, 0.53, 0.5, 0.53, '#d8242f', 'plain')];
+  },
+  bingsu() {
+    return [
+      box(0.3, 0, 0.3, 0.7, 0.06, 0.7, '#b9d5e6', 'plain'),
+      box(0.16, 0.06, 0.16, 0.84, 0.2, 0.84, '#b9d5e6', 'plain'),
+      box(0.2, 0.2, 0.2, 0.8, 0.36, 0.8, '#ffffff', 'plain'),
+      box(0.28, 0.36, 0.28, 0.72, 0.5, 0.72, '#ffffff', 'plain'),
+      ...[0.3, 0.46, 0.62].flatMap((x) => [box(x, 0.24, 0.19, x + 0.09, 0.34, 0.2, '#e0393e', 'plain'), box(0.19, 0.24, x, 0.2, 0.34, x + 0.09, '#e0393e', 'plain')]),
+      box(0.34, 0.5, 0.34, 0.66, 0.57, 0.66, '#6b2622', 'plain'),
+      box(0.41, 0.57, 0.41, 0.59, 0.72, 0.59, '#b9d59a', 'plain'),
+    ];
+  },
+  'chocolate-fountain'() {
+    const out = [...sweetPlate('#f1dda2'), box(0.24, 0.05, 0.24, 0.76, 0.13, 0.76, STEEL, 'plain'), box(0.27, 0.13, 0.27, 0.73, 0.14, 0.73, '#5a3220', 'plain')];
+    for (const [r, y0, y1] of [[0.18, 0.14, 0.36], [0.13, 0.36, 0.58], [0.08, 0.58, 0.76], [0.03, 0.76, 0.84]]) out.push(box(0.5 - r, y0, 0.5 - r, 0.5 + r, y1, 0.5 + r, r === 0.13 ? '#6b3d26' : '#5a3220', 'plain'));
+    for (const [x, z, color] of [[0.16, 0.3, '#e0393e'], [0.3, 0.16, WHITE], [0.62, 0.14, '#e0393e'], [0.14, 0.62, WHITE]]) out.push(box(x - 0.045, 0.05, z - 0.045, x + 0.045, 0.13, z + 0.045, color, 'plain'));
     return out;
   },
 

@@ -66,6 +66,9 @@ const KEY_PRICES = {
   tv: 30, 'retro-tv': 30, 'wall-tv': 30, 'broadcast-station': 40, computer: 30, 'robot-kit': 40, 'stock-terminal': 30, 'stock-ticker': 25,
   'bull-statue': 40, 'bear-statue': 40, 'go-board': 20, 'fish-tank': 30, 'hot-tub': 40, 'tower-clock': 40,
   'arcade-blob': 40, 'arcade-pairs': 40, gashapon: 40, piano: 40, 'grand-piano': 60,
+  // Candy: the real sweets.
+  donuts: 6, cupcakes: 6, macarons: 6, cookies: 6, pancakes: 6, pudding: 6, lollipops: 6, 'gummy-bears': 6, tanghulu: 6, 'candy-canes': 6,
+  chocolates: 8, 'candy-jar': 8, 'ice-cream': 8, parfaits: 8, bingsu: 8, shortcake: 10, 'chocolate-cake': 10, 'gingerbread-house': 12, 'chocolate-fountain': 15,
 };
 export function blockPrice(id) {
   const def = B.block(B.baseOf(id));

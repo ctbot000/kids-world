@@ -61,6 +61,7 @@ import { environment, Sky } from './sky.js';
 import { RealFlagModel } from './real-models.js';
 import { isRealAnimal, RealAnimal } from './real-animals.js';
 import { NEAR_FADE, Terrain } from './terrain.js';
+import { frameSweet, SWEET_DETAIL, sweetModel } from './sweets/index.js';
 import { SeaBridges } from './sea-bridges.js';
 import { setStudio, toyLight } from './toon.js';
 import { cartoonLight } from './cartoon-light.js';
@@ -526,6 +527,7 @@ export class Renderer {
     if (level !== this.level && QUALITY[level]) {
       this.level = level;
       this.finish = QUALITY[level];
+      this.terrain.sweetDetail = SWEET_DETAIL[level] ?? SWEET_DETAIL.low;
       this.buildFinish();
       this.real?.setQuality(level);
       this.cartoon?.setQuality(level);
@@ -715,13 +717,17 @@ export class Renderer {
   // tipped up to be seen whole; pet: just their pet (look.pet), sitting, in
   // a collar the colour of their T-shirt. critter: no one at all, but an
   // animal or vehicle of that type, for the toy box; stamp: the blocks of
-  // that stamp, built on a patch of grass and seen from above.
-  portrait(look, { body = false, turn = body ? 0.45 : 0, top = 0, near = 1.05, aim = 0.16 * near, size = 96, held = false, pet = false, critter = null, stamp = null } = {}) {
+  // that stamp, built on a patch of grass and seen from above; sweet: a real
+  // sweet of that kind (shared/sweets.js). undefined while something in it
+  // is still being made (render/sweets/oven.js): ask again next frame.
+  portrait(look, { body = false, turn = body ? 0.45 : 0, top = 0, near = 1.05, aim = 0.16 * near, size = 96, held = false, pet = false, critter = null, stamp = null, sweet = null } = {}) {
     const aspect = body ? 0.6 : 1;
-    const what = held ? look?.weapon : pet ? [look?.pet?.kind, look?.pet?.coat, look?.shirt] : critter || stamp ? [critter, stamp, this.world?.theme] : (look ?? {});
+    const what = held ? look?.weapon : pet ? [look?.pet?.kind, look?.pet?.coat, look?.shirt] : critter || stamp ? [critter, stamp, this.world?.theme] : sweet ? { sweet } : (look ?? {});
     const key = `${JSON.stringify([body, turn, top, near, aim, size, held, pet])}|${JSON.stringify(what)}`;
     let url = this.faces?.get(key);
     if (url) return url;
+    const treat = sweet ? sweetModel(sweet) : null;
+    if (sweet && !treat) return undefined;
     this.faces ??= new Map();
     // Every pick in Change me makes a new set; keep only so many.
     if (this.faces.size > 600) this.faces.clear();
@@ -750,17 +756,18 @@ export class Renderer {
     camera.updateProjectionMatrix();
     // The light turns with them, to light whichever side is seen.
     sun.position.set(1.5, 3, 4).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn > Math.PI / 2 ? Math.PI : 0);
-    const a = held || pet || critter || stamp ? null : new Avatar(look);
+    const a = held || pet || critter || stamp || sweet ? null : new Avatar(look);
     const animal = pet ? new PetModel(look.pet, shirtHex(look.shirt)) : null;
     const beast = critter ? new CritterModel(critter, 1, this.world?.theme) : null;
-    const thing = held ? weapon(look.weapon) : (animal?.group ?? beast?.group ?? (stamp ? this.stampModel(stamp) : null));
+    const thing = held ? weapon(look.weapon) : (animal?.group ?? beast?.group ?? treat ?? (stamp ? this.stampModel(stamp) : null));
     a?.update(0, ANIM.idle, 0);
     animal?.update(0, 'sit');
     beast?.update(0, 'idle', false);
     if (a) a.root.rotation.y = turn;
     scene.add(a?.root ?? thing);
     const head = headTop(look?.hat, lookHair(look), lookTall(look));
-    if (thing) {
+    if (treat) frameSweet(treat, camera, turn);
+    else if (thing) {
       // A weapon pointing up and to the right, turned a little to show its
       // sides; a pet turned as asked: framed to fit whatever its shape.
       if (held) thing.rotation.set(0.35, 0.5, -0.8);

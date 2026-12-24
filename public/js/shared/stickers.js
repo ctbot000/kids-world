@@ -2,6 +2,7 @@
 // that earn them. Shared, so the keeper can tell real stickers from made-up
 // ones when it ranks players (see ranking.js).
 import { FISH_KINDS } from './fishing.js';
+import { SWEET_KINDS } from './sweets.js';
 import { MONSTER_FIGURES, TOYS } from './gashapon.js';
 import { EPISODES, toldKey } from './isle-story.js';
 import { CHANNELS } from './tv.js';
@@ -92,6 +93,8 @@ export const STICKERS = [
   { key: 'tea-party', icon: '🫖', name: 'Tea Party', text: 'Sit down to tea with a friend', test: (s) => s.teas >= 1 },
   { key: 'make-a-wish', icon: '🎂', name: 'Make a Wish', text: 'Blow out the candles on a birthday cake', test: (s) => s.wishes >= 1 },
   { key: 'piece-of-cake', icon: '🍰', name: 'Piece of Cake', text: 'Eat 8 slices of birthday cake', test: (s) => s.slices >= 8 },
+  { key: 'sweet-tooth', icon: '🍩', name: 'Sweet Tooth', text: 'Eat 10 real sweets', test: (s) => s.sweets >= 10 },
+  { key: 'taste-tester', icon: '🍰', name: 'Taste Tester', text: `Taste all ${SWEET_KINDS.length} kinds of real sweets`, test: (s) => SWEET_KINDS.every((k) => s[tastedKey(k)] > 0) },
   { key: 'surprise', icon: '🎁', name: 'Surprise!', text: 'Open 5 presents', test: (s) => s.presents >= 5 },
   { key: 'merry-christmas', icon: '🎅', name: 'Merry Christmas', text: 'Get a present from Santa Claus in December', test: (s) => s.santa >= 1 },
   { key: 'nice-list', icon: '📜', name: 'On the Nice List', text: 'Get 10 presents from Santa Claus', test: (s) => s.santa >= 10 },
@@ -188,10 +191,13 @@ export const popKey = (kind) => `pop${kind}`;
 // to catch (fishing.js FISH_KINDS), counted as caught<kind>. Kept with
 // the other counts, so a kind caught on one device is caught on them all.
 export const caughtKey = (kind) => `caught${kind}`;
+// Every kind of real sweet eaten (sweets.js SWEET_KINDS), counted as
+// tasted<kind>, its dashes left out: a count's name is letters only.
+export const tastedKey = (kind) => `tasted${kind.replaceAll('-', '')}`;
 
 // The episodes of the isle's story told to their end with you there
 // (isle-story.js toldKey: toldstar, toldrainbow) are counted too: the first
 // one told is the ticket to the second.
 export const TOLD_KEYS = EPISODES.map((e) => toldKey(e.n));
 
-export const STAT_KEYS = ['placed', 'picked', 'painted', 'hills', 'stamps', 'planted', 'sprouts', 'fruit', 'shells', 'stars', 'gems', 'diamonds', 'petted', 'fed', 'invited', 'perched', 'adopted', 'tricks', 'petpals', 'spouts', 'slides', 'rides', 'searides', 'drives', 'drilled', 'railed', 'lifts', 'escalators', 'walkways', 'stockbuys', 'stockwins', 'stockgain', 'stocksheld', 'stockworld', 'wishes', 'slices', 'presents', 'balloons', 'santa', 'reindeer', 'bounces', 'ropejumps', 'ropebest', 'campouts', 'toasted', 'freed', 'helped', 'kings', 'queens', 'beasts', 'towers', 'defended', 'said', 'danced', 'visits', 'guests', 'swims', 'highest', 'nights', 'rainbows', 'steps', 'popped', 'loot', 'crits', 'furnished', 'volcanohouses', 'sat', 'along', 'flights', 'teas', 'arcade', 'blobpops', 'pairsfound', 'hideseek', 'hidden', 'seekfound', 'capsules', 'capsuletoys', 'monsterfigs', 'monstertoys', 'chests', 'keys', 'parts', 'forged', 'souls', 'fused', 'soulmax', 'trades', 'notes', 'tunes', 'channels', 'strokes', 'gogames', 'gowins', 'gomokugames', 'gomokuwins', 'quizzes', 'quizright', 'quizperfect', 'dishes', 'cookright', 'studies', 'studyright', 'byheart', 'photos', 'sown', 'harvested', 'watered', 'pearls', 'islands', 'laps', 'races', 'racewins', 'escapes', 'tornadoes', 'coasters', 'typed', 'typewpm', 'rainbest', 'robotruns', 'fished', 'fishcm', 'earned', ...TOLD_KEYS, ...MONSTER_LOG.flatMap((k) => [seenKey(k), popKey(k)]), ...FISH_KINDS.map((c) => caughtKey(c.key))];
+export const STAT_KEYS = ['placed', 'picked', 'painted', 'hills', 'stamps', 'planted', 'sprouts', 'fruit', 'shells', 'stars', 'gems', 'diamonds', 'petted', 'fed', 'invited', 'perched', 'adopted', 'tricks', 'petpals', 'spouts', 'slides', 'rides', 'searides', 'drives', 'drilled', 'railed', 'lifts', 'escalators', 'walkways', 'stockbuys', 'stockwins', 'stockgain', 'stocksheld', 'stockworld', 'wishes', 'slices', 'presents', 'balloons', 'sweets', 'santa', 'reindeer', 'bounces', 'ropejumps', 'ropebest', 'campouts', 'toasted', 'freed', 'helped', 'kings', 'queens', 'beasts', 'towers', 'defended', 'said', 'danced', 'visits', 'guests', 'swims', 'highest', 'nights', 'rainbows', 'steps', 'popped', 'loot', 'crits', 'furnished', 'volcanohouses', 'sat', 'along', 'flights', 'teas', 'arcade', 'blobpops', 'pairsfound', 'hideseek', 'hidden', 'seekfound', 'capsules', 'capsuletoys', 'monsterfigs', 'monstertoys', 'chests', 'keys', 'parts', 'forged', 'souls', 'fused', 'soulmax', 'trades', 'notes', 'tunes', 'channels', 'strokes', 'gogames', 'gowins', 'gomokugames', 'gomokuwins', 'quizzes', 'quizright', 'quizperfect', 'dishes', 'cookright', 'studies', 'studyright', 'byheart', 'photos', 'sown', 'harvested', 'watered', 'pearls', 'islands', 'laps', 'races', 'racewins', 'escapes', 'tornadoes', 'coasters', 'typed', 'typewpm', 'rainbest', 'robotruns', 'fished', 'fishcm', 'earned', ...TOLD_KEYS, ...MONSTER_LOG.flatMap((k) => [seenKey(k), popKey(k)]), ...FISH_KINDS.map((c) => caughtKey(c.key)), ...SWEET_KINDS.map(tastedKey)];

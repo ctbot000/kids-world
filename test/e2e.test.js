@@ -1898,6 +1898,117 @@ test('the Birthday Party stamp from the toy box goes down with a click, and its 
   await page.browserContext().close();
 });
 
+// Until a page draws the real sweet of that kind with `left` pieces of it
+// there, out of the oven (render/sweets/oven.js).
+const sweetShows = (page, sweet, left) =>
+  until(
+    page,
+    async ({ sweet, left }) => {
+      const { oven, COARSE, FINE } = await import('/js/render/sweets/index.js');
+      const m = [...window.kidsWorld.renderer.terrain.sweetShow.models].find((m) => m.name === `sweet ${sweet}`);
+      return Boolean(m?.userData.shown) && [COARSE, FINE].some((q) => oven.get(sweet, q, left) === m.userData.shown);
+    },
+    { sweet, left },
+  );
+
+test('real sweets: pictures of the things themselves in the toy box, put down with a click, and eaten a piece at a time, standing or sitting, for everyone to see', { skip }, async () => {
+  const host = await openPlayer(p2p(), { name: 'Sunny Otter' });
+  await makeIsland(host, { online: true, theme: 'Flat Land' });
+  const code = await host.evaluate(() => window.kidsWorld.game.code);
+  const guest = await openPlayer(p2p(`&code=${code}`), { name: 'Brave Fox' });
+  await clickButton(guest, 'go!', '#modal');
+  await inGame(guest);
+  await until(host, () => window.kidsWorld.game.players.size === 2);
+  // Nothing about to ride or pet, whose button would come before a sweet's.
+  await host.evaluate(() => {
+    const room = window.kidsWorld.session.link.room;
+    for (const c of [...room.critters.list]) room.critters.remove(c.id);
+  });
+  for (const page of [host, guest]) await until(page, () => window.kidsWorld.game.critters.size === 0);
+
+  // Each has a picture of its own, drawn from the thing itself: baked by a
+  // worker, off to one side.
+  await host.click('#btn-toybox');
+  await clickButton(host, 'Candy', '#modal');
+  await until(host, () => {
+    const pics = [...document.querySelectorAll('#modal img.treat')];
+    return pics.length >= 19 && pics.every((el) => el.naturalWidth === 128);
+  });
+  const pics = await host.evaluate(async () => {
+    const { oven } = await import('/js/render/sweets/index.js');
+    const { SWEETS } = await import('/js/shared/blocks.js');
+    return { sweets: SWEETS.length, different: new Set([...document.querySelectorAll('#modal img.treat')].map((el) => el.src)).size, worker: Boolean(oven.worker) };
+  });
+  assert.equal(pics.different, pics.sweets);
+  assert.ok(pics.worker, 'the oven is a worker');
+  await clickButton(host, 'Donuts', '#modal');
+  const spot = await spotNear(host, 4, 0, { bare: true });
+  await host.mouse.click(spot.at.x, spot.at.y);
+  const donuts = { ...spot.cell, y: spot.cell.y + 1 };
+  for (const page of [host, guest]) {
+    await until(page, async (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === (await import('/js/shared/blocks.js')).DONUTS, donuts);
+    await sweetShows(page, 'donuts', 5);
+  }
+
+  // Beside it, a button to eat one, and everyone sees it gone.
+  const put = async (page, x, y, z) => {
+    await page.evaluate(
+      ([x, y, z]) => {
+        const g = window.kidsWorld.game;
+        Object.assign(g.me.body, { x, y, z, vx: 0, vy: 0, vz: 0 });
+        g.sendMove?.(true);
+        window.kidsWorld.step(1 / 60, 5);
+      },
+      [x, y, z],
+    );
+    await delay(150);
+  };
+  const button = (page, word) => until(page, (w) => {
+    window.kidsWorld.step(1 / 60, 1);
+    const el = document.getElementById('ride');
+    return !el.hidden && el.textContent.includes(w);
+  }, word);
+  // The button itself, whatever a toast may be lying over it.
+  const tap = (page) => page.evaluate(() => document.getElementById('ride').click());
+  const stats = (page) => page.evaluate(() => window.kidsWorld.profile.data.stats);
+  await put(host, donuts.x + 0.5, donuts.y, donuts.z + 1.7);
+  await button(host, '🍩 Eat');
+  await tap(host);
+  await until(host, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('That is 1 of 19 kinds of sweets you have tasted')));
+  for (const page of [host, guest]) await sweetShows(page, 'donuts', 4);
+  await button(host, '🍩 Eat');
+  await tap(host);
+  for (const page of [host, guest]) await sweetShows(page, 'donuts', 3);
+  const ate = await stats(host);
+  assert.deepEqual([ate.sweets, ate.tasteddonuts], [2, 2]);
+  assert.ok(!(await stats(guest)).sweets, 'for whoever ate them');
+
+  // Sat down at a table with a bingsu on it, you eat it from your seat.
+  const table = await host.evaluate(async (d) => {
+    const B = await import('/js/shared/blocks.js');
+    const room = window.kidsWorld.session.link.room;
+    const [x, y, z] = [d.x - 9, d.y, d.z];
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) for (let h = 0; h < 4; h++) if (room.world.get(x + dx, y + h, z + dz)) room.natureCell([x + dx, y + h, z + dz], 0);
+    room.natureCell([x, y, z], B.TABLE);
+    room.natureCell([x, y + 1, z], B.BINGSU);
+    room.natureCell([x + 1, y, z], B.turnedTo(B.CHAIR, 2));
+    return { x, y, z, bingsu: B.BINGSU };
+  }, donuts);
+  await until(host, (t) => window.kidsWorld.game.world.get(t.x, t.y + 1, t.z) === t.bingsu, table);
+  await put(host, table.x + 2.1, table.y, table.z + 0.5);
+  await button(host, '🪑 Sit');
+  await tap(host);
+  await until(host, () => window.kidsWorld.game.seat);
+  await button(host, '🍧 Eat');
+  await tap(host);
+  await until(host, () => window.kidsWorld.profile.data.stats.tastedbingsu === 1);
+  for (const page of [host, guest]) await sweetShows(page, 'bingsu', 7);
+  assert.ok(await host.evaluate(() => Boolean(window.kidsWorld.game.seat)), 'still sitting');
+  assert.deepEqual(pageErrors, []);
+  await guest.browserContext().close();
+  await host.browserContext().close();
+});
+
 test('a firework from the toy box goes down with a click, a tap on it lights it, from beside it or further off, and it bursts in coloured sparks over the island for everyone, and Undo or the pick tool takes one away that was never lit', { skip }, async () => {
   const host = await openPlayer(p2p(), { name: 'Sunny Otter' });
   await makeIsland(host, { online: true, theme: 'Flat Land' });
@@ -13216,6 +13327,16 @@ test('sea bridges: laid from two islands to each other, the halves meet mid-sea;
   // it was drawn across the sea the island now, and Panda Point across the
   // sea behind you.
   await logSeaCrossings(page);
+  const donuts = await page.evaluate(async (lane) => {
+    const { DONUTS } = await import('/js/shared/blocks.js');
+    const { room } = window.kidsWorld.session.link;
+    // (Well inland: the ground round the arch is drawn again on arrival.)
+    const [x, z] = [lane.x - lane.ox * 24 + lane.oz * 4, lane.z - lane.oz * 24 + lane.ox * 4];
+    const y = room.world.top(x, z) + 1;
+    room.natureCell([x, y, z], DONUTS);
+    return { x, y, z };
+  }, lane1);
+  await sweetShows(page, 'donuts', 5);
   await atSeaBridge(page, lane1);
   await shooFromBridge(page, lane1);
   await logSeaLeaving(page);
@@ -13261,6 +13382,16 @@ test('sea bridges: laid from two islands to each other, the halves meet mid-sea;
   assert.ok(back.crossed[1].ok && back.crossed[1].adopted > 0, 'Panda Point as it was drawn behind you');
   at = await alongSeaBridge(page, second.code);
   assert.ok(at.along > at.SPAN - 2 && at.along < at.SPAN, `just short of the middle on its own bridge: ${JSON.stringify(at)}`);
+  // The donuts there are the ones drawn before you went: have one, and it is
+  // seen to go.
+  await sweetShows(page, 'donuts', 5);
+  await page.evaluate(({ x, y, z }) => {
+    const g = window.kidsWorld.game;
+    Object.assign(g.me.body, { x: x + 0.5, y, z: z + 1.7, vx: 0, vy: 0, vz: 0 });
+    g.sendMove(true);
+    g.send({ t: 'sweet', at: [x, y, z] });
+  }, donuts);
+  await sweetShows(page, 'donuts', 4);
   assert.deepEqual(pageErrors, []);
   await page.browserContext().close();
 });

@@ -60,7 +60,7 @@ import { BEASTS, GOLD_MIMIC, isBeast, isMimic, WOOD_MIMIC } from './shared/beast
 import { isBoss, planOf } from './shared/bosses.js';
 import { BUILD_REACH, DEFENSE_STATES, MAX_LEVEL, TOWER_COST, towerTop } from './shared/defense.js';
 import { XP_FOR } from './shared/levels.js';
-import { caughtKey, popKey, seenKey } from './shared/stickers.js';
+import { caughtKey, popKey, seenKey, tastedKey } from './shared/stickers.js';
 import { aimBodyOf, ARM_REACH, bodyOf, bopGap, GHOST_FIRE, highUp, HIT_MS, HIT_PUSH, isHeavy, KING_REACH, KING_SWEEP, kindOf, kindPounces, maxHp, moleUnder, SPORES, staggerOf, STOMP, TIRED_HIT, unpackMonster } from './shared/monsters.js';
 import { padUnder, startLift, stepLift } from './shared/elevator.js';
 import { boardEscalator, ESCALATOR_SPEED, stepEscalator } from './shared/escalator.js';
@@ -85,6 +85,7 @@ import { partWaits, placeOf, soulOf, soulOfEpisode, soulWeapon, woodOf, woodPart
 import { chestNear, chestTreasure, isGoldChest } from './shared/treasure.js';
 import { CHEST_RATTLE_MS, CHEST_TAKE_MS, CHEST_TAKE_SECS, openingChest } from './render/chest-model.js';
 import { CANDLE_TOP, SLICES, SONG_MS, SURPRISES, balloonColors, balloonSpots, candleSpot, isBalloons, partyNear, presentCoins } from './shared/party.js';
+import { SWEET_INFO, SWEET_KINDS, sweetNear, sweetOf } from './shared/sweets.js';
 import { terminalNear } from './shared/stocks.js';
 import { World } from './shared/world.js';
 import { applyMicro, currentMicro, decodeMicro, encodeMicro, microBrush, microEdit, microRaycast, MICRO_SIZES, unpackMicro } from './shared/micro.js';
@@ -936,6 +937,9 @@ export class Game extends EventTarget {
         break;
       case 'party':
         this.partyNews(msg);
+        break;
+      case 'sweet':
+        this.sweetNews(msg);
         break;
       case 'swing': {
         const avatar = this.players.get(msg.pid)?.avatar;
@@ -5788,7 +5792,8 @@ export class Game extends EventTarget {
     return this.renderer.time * 1000;
   }
 
-  // What of a birthday party is beside you to use, or null. A chair plainly
+  // What of a birthday party is beside you to use, or a real sweet to eat
+  // (shared/sweets.js), whichever is nearer, or null. A chair plainly
   // nearer to you than it wins, so you can walk up to one at the table and
   // sit; otherwise it is the chair that waits, as the gap beside the cake has
   // chairs either side of it.
@@ -5796,11 +5801,16 @@ export class Game extends EventTarget {
     if (this.watching || this.riding || this.aboard || this.dizzy || this.hooping || on.flying || this.atStudyDesk || (!this.seat && !on.onGround)) return null;
     // Sitting up at a table, that is: not from your bed or the hot tub.
     if (this.seat && seatOf(this.world.get(this.seat.x, this.seat.y, this.seat.z))?.pose !== 'sit') return null;
-    const t = partyNear(this.world, on, this.renderer.terrain.party, this.partyNow, Boolean(this.seat));
+    const far = (t) => (t ? Math.hypot(t.x + 0.5 - on.x, t.z + 0.5 - on.z) : Infinity);
+    const [party, sweet] = [
+      partyNear(this.world, on, this.renderer.terrain.party, this.partyNow, Boolean(this.seat)),
+      sweetNear(this.world, on, this.renderer.terrain.sweets, this.partyNow, Boolean(this.seat)),
+    ];
+    const t = far(sweet) < far(party) ? sweet : party;
     if (!t) return null;
     const s = this.seatTarget;
     if (s) {
-      if (Math.hypot(s.x + 0.5 - on.x, s.z + 0.5 - on.z) + 0.35 < Math.hypot(t.x + 0.5 - on.x, t.z + 0.5 - on.z)) return null;
+      if (far(s) + 0.35 < far(t)) return null;
       this.seatTarget = null;
     }
     return t;
@@ -5808,6 +5818,10 @@ export class Game extends EventTarget {
 
   // What the button beside it says, and says to a screen reader.
   partyButton(t) {
+    if (t.kind === 'sweet') {
+      const { icon, verb = 'Eat', have } = SWEET_INFO[t.sweet];
+      return [`${icon} ${verb}`, have];
+    }
     if (t.kind === 'present') return ['🎁 Open', 'Open the present'];
     if (t.kind === 'balloons') return ['🎈 Pop', 'Pop a balloon'];
     const { phase } = this.renderer.terrain.party.cake(t.key, this.partyNow);
@@ -5822,7 +5836,40 @@ export class Game extends EventTarget {
     const t = this.partyTarget;
     if (!t) return;
     if (t.kind === 'cake' && this.renderer.terrain.party.cake(t.key, this.partyNow).phase === 'song') return;
-    this.send({ t: 'party', at: [t.x, t.y, t.z] });
+    this.send({ t: t.kind === 'sweet' ? 'sweet' : 'party', at: [t.x, t.y, t.z] });
+  }
+
+  // Somebody had a piece of a real sweet, as the island tells it: a few
+  // crumbs of it and a heart or two, and it counts for whoever ate it, each
+  // kind on its own too (stickers.js tastedKey).
+  sweetNews(msg) {
+    if (!Array.isArray(msg.at) || !msg.at.every(Number.isInteger)) return;
+    const [x, y, z] = msg.at;
+    const id = this.world.get(x, y, z);
+    if (!this.renderer.terrain.sweets.hear(id, keyOf(x, y, z), msg, this.partyNow)) return;
+    const sweet = sweetOf(id);
+    const foot = y + furnitureDrop(id, this.world.get(x, y - 1, z));
+    const [cx, cz] = [x + 0.5, z + 0.5];
+    if (this.near(cx, y, cz, 30)) {
+      const fx = this.renderer.effects;
+      const { crumbs } = SWEET_INFO[sweet];
+      for (let i = 0; i < 12; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = 0.3 + Math.random() * 0.7;
+        fx.add('square', cx + Math.cos(a) * 0.12, foot + 0.3, cz + Math.sin(a) * 0.12, { vx: Math.cos(a) * s, vy: 1 + Math.random() * 1.2, vz: Math.sin(a) * s, size: 0.02 + Math.random() * 0.03, life: 0.45 + Math.random() * 0.3, gravity: 7, drag: 1.2, color: crumbs[i % crumbs.length] });
+      }
+      fx.hearts(cx, foot + 0.7, cz, 2);
+      this.sound.play('yum');
+    }
+    if (msg.pid !== this.pid) return;
+    this.partyCount('sweets', cx, foot + 1, cz);
+    const { stats } = this.profile.data;
+    const first = !(stats[tastedKey(sweet)] > 0);
+    this.profile.count(tastedKey(sweet));
+    if (first) {
+      const tasted = SWEET_KINDS.filter((k) => stats[tastedKey(k)] > 0).length;
+      this.emit('toast', { icon: SWEET_INFO[sweet].icon, text: tasted < SWEET_KINDS.length ? `Yum! That is ${tasted} of ${SWEET_KINDS.length} kinds of sweets you have tasted.` : `Yum! You have tasted all ${SWEET_KINDS.length} kinds of sweets there are!` });
+    }
   }
 
   // Something happened at a birthday party, as the island tells it.

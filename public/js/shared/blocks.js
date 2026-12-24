@@ -344,6 +344,31 @@ export const CANDY_CANE = def(21, 'candy-cane', { name: 'Candy Cane', category: 
 export const CHOCOLATE = def(22, 'chocolate', { name: 'Chocolate', category: 'candy', tiles: 'chocolate', studs: true, sound: 'candy' });
 export const GUMMY = def(23, 'gummy', { name: 'Gummy', category: 'candy', tiles: 'gummy', sound: 'candy' });
 export const COTTON_CANDY = def(25, 'cotton-candy', { name: 'Cotton Candy', category: 'candy', tiles: 'cotton-candy', sound: 'soft' });
+// Real sweets (shared/sweets.js), made to look as the real things do
+// (render/sweets) and not of boxes, last in the tab: put one on a table, or
+// anywhere, and eat it a piece at a time. The round ones look the same from
+// every side, and take one id; the rest turn to face whoever puts them down.
+const sweet = (id, key, name, color, turns = true) => furniture(id, key, { name, color, turns, category: 'candy', sound: 'candy', real: key });
+export const DONUTS = sweet(494, 'donuts', 'Donuts', '#f29ac0', false);
+export const CUPCAKES = sweet(495, 'cupcakes', 'Cupcakes', '#f7b7d0', false);
+export const MACARONS = sweet(496, 'macarons', 'Macarons', '#b9dca4', false);
+export const COOKIES = sweet(497, 'cookies', 'Cookies & Milk', '#c98f52');
+export const SHORTCAKE = sweet(501, 'shortcake', 'Strawberry Cake', '#fbf0ea');
+export const CHOCOLATE_CAKE = sweet(505, 'chocolate-cake', 'Chocolate Cake', '#4e2c1e');
+export const PANCAKES = sweet(509, 'pancakes', 'Pancakes', '#d99a4e', false);
+export const GINGERBREAD_HOUSE = sweet(510, 'gingerbread-house', 'Gingerbread House', '#9c5a2b');
+export const CHOCOLATES = sweet(514, 'chocolates', 'Box of Chocolates', '#6b3a26');
+export const LOLLIPOPS = sweet(518, 'lollipops', 'Lollipops', '#f58fc0');
+export const CANDY_JAR = sweet(522, 'candy-jar', 'Candy Jar', '#f0708f');
+export const GUMMY_BEARS = sweet(526, 'gummy-bears', 'Gummy Bears', '#f0572e');
+export const TANGHULU = sweet(530, 'tanghulu', 'Tanghulu', '#e0434a');
+export const CANDY_CANES = sweet(534, 'candy-canes', 'Candy Canes', '#e2545c');
+export const ICE_CREAM = sweet(538, 'ice-cream', 'Ice Cream Cones', '#a5e0cf');
+export const PARFAITS = sweet(542, 'parfaits', 'Parfaits', '#f7c3cf');
+export const PUDDING = sweet(546, 'pudding', 'Caramel Pudding', '#eebf5a', false);
+export const BINGSU = sweet(547, 'bingsu', 'Bingsu', '#e6f1f6', false);
+export const CHOCOLATE_FOUNTAIN = sweet(548, 'chocolate-fountain', 'Chocolate Fountain', '#5a3423', false);
+export const SWEETS = [DONUTS, CUPCAKES, MACARONS, COOKIES, SHORTCAKE, CHOCOLATE_CAKE, PANCAKES, GINGERBREAD_HOUSE, CHOCOLATES, LOLLIPOPS, CANDY_JAR, GUMMY_BEARS, TANGHULU, CANDY_CANES, ICE_CREAM, PARFAITS, PUDDING, BINGSU, CHOCOLATE_FOUNTAIN];
 
 // ---------------------------------------------------------------- toy bricks
 export const BRICK_COLORS = [

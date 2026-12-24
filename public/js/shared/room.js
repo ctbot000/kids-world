@@ -54,6 +54,7 @@ import { CRIT_TIMES, critRoll, isSwing } from './crits.js';
 import { isNote, isPiano } from './piano.js';
 import { feedTank, isTank } from './fishtank.js';
 import { Party } from './party.js';
+import { Sweets } from './sweets.js';
 import { DROP_LIFE_MS, isGiftToy, SantaSim, specialSpot } from './santa.js';
 import { canFloat } from './fishing.js';
 import { applyStroke, blankPicture, cleanStroke, decodePicture, encodePicture, isBlank, isPictureAt, MAX_PICTURES } from './drawing.js';
@@ -382,6 +383,7 @@ export class Room {
     this.critRng = new Rng((this.world.seed ^ 0x2545f491 ^ (t | 0)) >>> 0);
     this.arcade = new ArcadeSim((this.world.seed ^ 0x5a7d3b1f ^ (t | 0)) >>> 0);
     this.party = new Party();
+    this.sweets = new Sweets();
     // Santa Claus, who drops in all through December (santa.js), but not on
     // the shared isle. Never saved, and his luck drawn for nothing else.
     this.santa = this.shared ? null : new SantaSim((this.world.seed ^ 0x53616e74 ^ (t | 0)) >>> 0);
@@ -722,6 +724,15 @@ export class Room {
         if (Math.hypot(p.s[0] - msg.at[0] - 0.5, p.s[2] - msg.at[2] - 0.5) > REACH + 1 || Math.abs(p.s[1] - msg.at[1]) > 4) break;
         const news = this.party.tap(this.world.get(...msg.at), keyOf(...msg.at), this.now(), () => this.rng.next());
         if (news) this.broadcast({ t: 'party', pid, at: msg.at, ...news });
+        break;
+      }
+      // Someone beside a real sweet (sweets.js) had a piece of it, for everyone
+      // to see it gone.
+      case 'sweet': {
+        if (!Array.isArray(msg.at) || msg.at.length !== 3 || !msg.at.every(Number.isInteger)) break;
+        if (Math.hypot(p.s[0] - msg.at[0] - 0.5, p.s[2] - msg.at[2] - 0.5) > REACH + 1 || Math.abs(p.s[1] - msg.at[1]) > 4) break;
+        const news = this.sweets.tap(this.world.get(...msg.at), keyOf(...msg.at), this.now());
+        if (news) this.broadcast({ t: 'sweet', pid, at: msg.at, ...news });
         break;
       }
       // Santa (santa.js) asked for a present by someone standing by him: theirs,

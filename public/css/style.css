@@ -7574,8 +7574,10 @@ body.watching :is(#toolbar, #toolopts, #hp-row, #basket, .hotrow, #talk, #btn-at
   }
 }
 
-/* 🎨 Change me's choices, each seen on you (ui.js lookPic). */
-.choice .look-pic {
+/* 🎨 Change me's choices, each seen on you (ui.js lookPic), and the real
+   sweets, small things to see well (ui.js sweetIcon). */
+.choice .look-pic,
+.choice img.treat {
   display: block;
   width: 60px;
   height: 60px;
