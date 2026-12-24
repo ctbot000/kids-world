@@ -149,7 +149,7 @@ export class SantaView {
     const x = at.x + ((stand.x - at.x) / d) * out;
     const z = at.z + ((stand.z - at.z) / d) * out;
     const y = this.renderer.groundUnder(x, Math.max(at.y, stand.y) + 0.6, z) ?? at.y;
-    const model = giftModel(key, (this.visit.v.n + pid + this.visit.given.size) % 5);
+    const model = giftModel(key, (this.visit.v.n + pid + this.visit.given.size) % 5, Boolean(this.renderer.life));
     this.renderer.entities.add(model.group);
     const yaw = Math.atan2(at.x - x, at.z - z);
     this.gifts.push({ model, pid, toy, have, mine, t0: performance.now(), from: this.hands(), to: { x, y, z }, yaw, open: false });
@@ -378,7 +378,7 @@ export class SantaView {
     const far = Math.hypot(at.x - cam.x, at.y - cam.y, at.z - cam.z);
     this.tell(age, at);
     if (!this.model) {
-      this.model = new SantaModel();
+      this.model = new SantaModel(Boolean(this.renderer.life));
       this.renderer.entities.add(this.model.group);
     }
     if (this.model.todo.length && !this.model.make()) return;

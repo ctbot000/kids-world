@@ -28,6 +28,7 @@ import { chestMaterials, chestModel } from './chest-model.js';
 import { gateMaterials, gateModel, seaArchModel } from './gate-model.js';
 import { TILE } from './atlas.js';
 import { isReal, RealWorld } from './real.js';
+import { isLife, LifeWorld } from './life/index.js';
 import { CartoonWorld, isCartoon } from './cartoon.js';
 
 const STUD_RADIUS = 0.25;
@@ -489,6 +490,8 @@ export class Terrain {
     this.sweets = new Sweets();
     this.sweetShow = new SweetShow();
     this.sweetDetail = SWEET_DETAIL.high;
+    // The materials of each kind of model, made as they are needed (stuff).
+    this.stuffs = {};
     // The food on the island's dishes (shared/dish.js), by "x,y,z": drawn
     // on their plates by the mesher (setDish).
     this.dishFood = new Map();
@@ -590,6 +593,10 @@ export class Terrain {
     this.light.computeAll();
     if (gl && (isReal(world.theme) || asReal)) {
       this.real = new RealWorld(gl, world, this.light, quality);
+      this.group.add(this.real.group);
+    } else if (gl && isLife(world.theme)) {
+      // A Real Island, to build on like any other (life/).
+      this.real = new LifeWorld(gl, world, this.light, quality, { tiles: this.texture, atlas: this.atlas, dishes: () => this.dishFood });
       this.group.add(this.real.group);
     } else if (gl && isCartoon(world.theme)) {
       // Toon Isle, drawn as a cartoon (cartoon.js).
@@ -755,6 +762,7 @@ export class Terrain {
     const key = `${x},${y},${z}`;
     if (food.length) this.dishFood.set(key, food);
     else if (!this.dishFood.delete(key)) return;
+    this.real?.dishChanged?.(x, z);
     this.dirty.add(`${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`);
   }
 
@@ -766,6 +774,7 @@ export class Terrain {
     for (const key of new Set([...old.keys(), ...this.dishFood.keys()])) {
       if (String(old.get(key)) === String(this.dishFood.get(key))) continue;
       const [x, , z] = key.split(',').map(Number);
+      this.real?.dishChanged?.(x, z);
       this.dirty.add(`${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`);
     }
   }
@@ -821,6 +830,7 @@ export class Terrain {
     }
     const changed = this.light.relight(x0 - LIGHT_REACH, z0 - LIGHT_REACH, x1 + LIGHT_REACH, z1 + LIGHT_REACH);
     for (const key of changed) this.dirty.add(key);
+    this.real?.lightChanged?.(changed);
   }
 
   // Rebuilds queued chunks, nearest first, for at most `budget` milliseconds.
@@ -910,6 +920,7 @@ export class Terrain {
     for (const [x, y, z, id] of data.reals) {
       const model = this.realModel(BLOCKS[id].real, [x, y, z, id]);
       if (!model) continue;
+      this.real?.finishModel?.(model);
       // On a table, it stands down on the table's top.
       model.position.set(x + 0.5, y + furnitureDrop(id, this.world.get(x, y - 1, z)), z + 0.5);
       model.rotation.y = FACING[BLOCKS[id].front] ?? 0;
@@ -942,76 +953,82 @@ export class Terrain {
   // walkway).
   realModel(kind, cell = null) {
     if (kind === 'escalator') {
-      this.escalatorMaterials ??= escalatorMaterials(toyMaterial);
       const [x, y, z, id] = cell;
-      return escalatorModel(this.escalatorMaterials, { way: BLOCKS[id].escalator, flat: Boolean(BLOCKS[id].flat), ...piecesBeside(this.world, x, y, z) });
+      return escalatorModel(this.stuff('escalator', escalatorMaterials), { way: BLOCKS[id].escalator, flat: Boolean(BLOCKS[id].flat), ...piecesBeside(this.world, x, y, z) });
     }
     if (kind === 'gashapon') {
-      this.gashaponMaterials ??= gashaponMaterials(toyMaterial);
-      return gashaponModel(this.gashaponMaterials);
+      return gashaponModel(this.stuff('gashapon', gashaponMaterials));
     }
     if (kind === 'monster-gashapon') {
       // (Real paint and plastic, not a toy's, on an island drawn as the real thing.)
-      if (this.real || this.vista) {
-        this.realGashaMaterials ??= gashaponMaterials(realFinish, 'monster');
-        return gashaponModel(this.realGashaMaterials, 'monster');
-      }
-      this.monsterGashaMaterials ??= gashaponMaterials(toyMaterial, 'monster');
-      return gashaponModel(this.monsterGashaMaterials, 'monster');
+      return gashaponModel(this.stuff('monster gashapon', (make) => gashaponMaterials(make, 'monster'), true), 'monster');
     }
     if (kind === 'electric-fan' || kind === 'ceiling-fan') {
-      this.fanMaterials ??= fanMaterials(toyMaterial);
-      return fanModel(this.fanMaterials, kind);
+      return fanModel(this.stuff('fan', fanMaterials), kind);
     }
     if (kind === 'fish-tank' || kind === 'fish-bowl') {
-      this.tankMaterials ??= tankMaterials(toyMaterial);
-      return tankModel(this.tankMaterials, kind);
+      return tankModel(this.stuff('tank', tankMaterials), kind);
     }
     if (kind === 'cuckoo-clock' || kind === 'tower-clock') {
-      this.clockMaterials ??= clockMaterials(toyMaterial);
-      return clockModel(this.clockMaterials, kind);
+      return clockModel(this.stuff('clock', clockMaterials), kind);
     }
     if (kind === 'treasure-chest' || kind === 'treasure-chest-open' || kind === 'gold-chest' || kind === 'gold-chest-open') {
       // (Of real wood and iron on an island drawn as the real thing.)
-      if (this.real || this.vista) {
-        this.realChestMaterials ??= chestMaterials(realFinish);
-        return chestModel(this.realChestMaterials, kind, cell);
-      }
-      this.chestMaterials ??= chestMaterials(toyMaterial);
-      return chestModel(this.chestMaterials, kind, cell);
+      return chestModel(this.stuff('chest', chestMaterials, true), kind, cell);
     }
     if (kind === 'campfire') {
-      this.campfireMaterials ??= campfireMaterials(toyMaterial);
-      return campfireModel(this.campfireMaterials);
+      return campfireModel(this.stuff('campfire', campfireMaterials));
     }
     if (kind === 'rocking-chair') {
-      this.rockingMaterials ??= rockingMaterials(toyMaterial);
-      return rockingModel(this.rockingMaterials);
+      return rockingModel(this.stuff('rocking', rockingMaterials));
     }
     if (kind === 'swing-set') {
-      this.swingMaterials ??= swingMaterials(toyMaterial);
-      return swingModel(this.swingMaterials);
+      return swingModel(this.stuff('swing', swingMaterials));
     }
     if (kind === 'bridge-gate') {
-      this.gateMaterials ??= gateMaterials(toyMaterial);
       const [x, y, z] = cell ?? [];
-      return gateModel(this.gateMaterials, this.bridgeTo.get(`${x},${y},${z}`)?.theme ?? '');
+      return gateModel(this.stuff('gate', gateMaterials), this.bridgeTo.get(`${x},${y},${z}`)?.theme ?? '');
     }
     if (kind === 'sea-bridge') {
-      this.gateMaterials ??= gateMaterials(toyMaterial);
       const [x, y, z] = cell ?? [];
-      return seaArchModel(this.gateMaterials, this.bridgeTo.get(`${x},${y},${z}`)?.theme ?? '');
+      return seaArchModel(this.stuff('gate', gateMaterials), this.bridgeTo.get(`${x},${y},${z}`)?.theme ?? '');
     }
     if (PARTY_KINDS.has(kind)) {
-      this.partyMaterials ??= partyMaterials(toyMaterial);
-      return partyModel(this.partyMaterials, kind, cell, this.world, this.party);
+      return partyModel(this.stuff('party', partyMaterials), kind, cell, this.world, this.party);
     }
     if (STOCK_KINDS.has(kind)) {
-      this.stockMaterials ??= stockMaterials(toyMaterial);
-      return stockModel(this.stockMaterials, kind, cell);
+      return stockModel(this.stuff('stock', stockMaterials), kind, cell);
     }
     if (SWEET_KINDS.has(kind)) return this.sweetShow.model(kind, cell, this.sweets);
     return null;
+  }
+
+  // One of them on its own, for its picture in the toy box (Renderer
+  // portrait) on a Real Island: { group, box, dispose }, or null.
+  modelPhoto(id) {
+    const kind = BLOCKS[id]?.real;
+    const model = kind && this.real?.finishModel ? this.realModel(kind, [1, this.world.H - 2, 1, id]) : null;
+    if (!model) return null;
+    this.real.finishModel(model);
+    model.rotation.y = FACING[BLOCKS[id].front] ?? 0;
+    const group = new THREE.Group();
+    group.add(model);
+    return { group, box: new THREE.Box3().setFromObject(group), dispose() {} };
+  }
+
+  // The materials of a kind of model (makeAll: its own maker of them), made
+  // once: of real paint and plastic (real), if there are such, on an island
+  // drawn as the real thing, and of what everything really is on a Real
+  // Island (render/life/finish.js).
+  stuff(kind, makeAll, real = false) {
+    const life = Boolean(this.real?.life);
+    const way = life ? 'life' : real && (this.real || this.vista) ? 'real' : 'toy';
+    const key = `${way} ${kind}`;
+    if (!this.stuffs[key]) {
+      const made = makeAll(way === 'real' ? realFinish : toyMaterial);
+      this.stuffs[key] = life ? this.real.dress(kind, made) : made;
+    }
+    return this.stuffs[key];
   }
 
   disposeChunk(chunk) {

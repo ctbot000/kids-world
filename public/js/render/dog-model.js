@@ -9,7 +9,8 @@ import * as THREE from '../../vendor/three.module.js';
 import { breedOf, coatOf as breedCoat } from './dog-breeds.js';
 import { furMaterials, shellsFor, shellGeometry } from './dog-fur.js';
 import { Blob, clamp, Cone, gridLines, lerp, mirrorLines, noise, normalAt, Plate, Sculpture, skinOver, smooth } from './dog-sculpt.js';
-import { geo, lathe, mesh, sphere, toon, toyMaterial } from './toon.js';
+import { Store } from './grain.js';
+import { geo, lathe, mesh, ownOf, sphere, toon, toyMaterial } from './toon.js';
 
 // The bones, by number.
 const PELVIS = 0;
@@ -84,13 +85,14 @@ function anatomy(s) {
   const shoulderTop = [cw * 0.45, yC + rC * 0.72, zC + 0.02];
   const shoulder = [fx * 1.06, yC - rC * 0.02, zF - 0.075];
   const elb = [fx, elbow + 0.015, shoulder[2] - 0.17 * Math.min(1.1, legK * 1.05)];
-  const carpus = [fx * 0.94, Math.max(paw * 2.1, elbow * 0.29), elb[2] + 0.018];
+  // (A hoofed animal's knees and hocks are high up its legs.)
+  const carpus = [fx * 0.94, Math.max(paw * 2.1, elbow * (s.knee ?? 0.29)), elb[2] + 0.018];
   const fPaw = [fx * 0.94, paw, carpus[2] + 0.035 * s.paw];
   const hipX = hw * 0.62;
   const hip = [hipX, yR + rR * 0.12, zB + 0.125 * Math.max(0.85, s.rump / 0.82)];
   const ang = s.angle;
   const stifle = [hipX * 1.08, elbow * 0.93, hip[2] + 0.15 * ang * Math.min(1.1, legK)];
-  const hock = [hipX, elbow * 0.53, zB - 0.012 * ang];
+  const hock = [hipX, elbow * (s.hockUp ?? 0.53), zB - 0.012 * ang];
   const hPaw = [hipX, paw, hock[2] + 0.045 * Math.min(1.1, legK)];
   const pts = { shoulderTop, shoulder, elb, carpus, fPaw, hip, stifle, hock, hPaw };
 
@@ -125,7 +127,8 @@ function anatomy(s) {
   put(new Cone([0, yMid, zMid], [0, yL, zL], rMid, rL, { flat: w / rMid, bone: SPINE, tag: 'torso', k: 0.05, reach: 0.12 }));
   put(new Cone([0, yL, zL], [0, yR, zR], rL, rR, { flat: hw / rR, bone: PELVIS, tag: 'torso', k: 0.05, reach: 0.12 }));
   // The breastbone in front, the withers on top, the croup behind.
-  put(new Blob([0, yC - rC * 0.08, zF - rC * 0.58], [cw * 0.72, rC * 0.74, rC * 0.56], { bone: CHEST, tag: 'chest', k: 0.09, reach: 0.1, flow: 1, hair: [0, -0.8, 0.45] }));
+  const br = s.breast ?? 1;
+  put(new Blob([0, yC - rC * (0.08 - (1 - br) * 0.5), zF - rC * (0.58 + (1 - br) * 0.6)], [cw * 0.72, rC * 0.74 * br, rC * 0.56 * br], { bone: CHEST, tag: 'chest', k: 0.09, reach: 0.1, flow: 1, hair: [0, -0.8, 0.45] }));
   put(new Cone([0, 1 - 0.038, zC + 0.05], [0, 1 - 0.05, zC - 0.1], 0.032, 0.03, { bone: CHEST, tag: 'torso', k: 0.08 }));
   put(new Blob([0, yR + rR * 0.08, zR - rR * 0.12], [hw * 0.86, rR * 0.86, rR * 0.9], { bone: PELVIS, tag: 'torso', k: 0.05, reach: 0.1 }));
   // The barrel of its ribs, wider low down than the neck is.
@@ -141,17 +144,19 @@ function anatomy(s) {
     put(new Blob(S([cw * 0.74, yC + rC * 0.14, lerp(shoulderTop[2], shoulder[2], 0.48)]), [0.03 + cw * 0.1, rC * 0.74, 0.1], { pitch: 0.42, bone: leg[0], tag: 'shoulder', side, k: 0.11, reach: 0.05, flow: 1, hair: [0, -0.6, -0.8] }));
     put(new Cone(S(shoulder), S(elb), 0.07 * s.bone * 1.15, 0.05 * s.bone * 1.08, { flat: 0.85, bone: leg[1], tag: 'armU', side, k: 0.05, reach: reachL }));
     put(new Cone(S(elb), S(carpus), 0.039 * s.bone, 0.026 * s.bone, { flat: 0.88, bone: leg[2], tag: 'armL', side, k: 0.02, reach: reachL }));
-    put(new Cone(S(carpus), S(fPaw), 0.0265 * s.bone, 0.028 * s.bone, { flat: 0.92, bone: leg[3], tag: 'armL', side, k: 0.012, reach: 0.025 }));
-    pawParts(put, S, fPaw, s.paw, leg[4], side);
+    if (s.hoof && !s.hoof.round) shank(put, S, carpus, fPaw, s, leg[3], 'armL', side);
+    else put(new Cone(S(carpus), S(fPaw), 0.0265 * s.bone, 0.028 * s.bone, { flat: 0.92, bone: leg[3], tag: 'armL', side, k: 0.012, reach: 0.025 }));
+    footParts(put, S, fPaw, s, 1, leg[4], side);
     // The big muscles of the thigh, the web of skin from it to the belly, the
     // shin narrowing to the hock, and the hock down to the paw.
-    put(new Cone(S([hipX * 1.02, hip[1] + 0.02, hip[2] - 0.005]), S(mix(hip, stifle, 0.82)), 0.118 * Math.max(0.8, legK * 0.95), 0.08 * Math.max(0.75, legK), { flat: 0.74, bone: back[0], tag: 'thigh', side, k: 0.07, reach: 0.05, hair: [0, -0.7, -0.7] }));
+    put(new Cone(S([hipX * 1.02, hip[1] + 0.02, hip[2] - 0.005]), S(mix(hip, stifle, 0.82)), 0.118 * Math.max(0.8, legK * 0.95), 0.08 * Math.max(0.75, legK) * (s.gaskin ?? 1), { flat: 0.74, bone: back[0], tag: 'thigh', side, k: 0.07, reach: 0.05, hair: [0, -0.7, -0.7] }));
     put(new Cone(S([hw * 0.55, yL - rL * 0.5, zL - 0.03]), S(mix(hip, stifle, 0.92)), 0.05, 0.055, { flat: 0.7, bone: back[0], tag: 'thigh', side, k: 0.05, reach: 0.04, hair: [0, -0.7, -0.7] }));
-    put(new Cone(S(stifle), S(hock), 0.056 * s.bone, 0.027 * s.bone, { flat: 0.72, bone: back[1], tag: 'legU', side, k: 0.04, reach: reachL }));
-    put(new Cone(S(hock), S(hPaw), 0.026 * s.bone, 0.028 * s.bone, { flat: 0.9, bone: back[2], tag: 'legL', side, k: 0.012, reach: 0.025 }));
+    put(new Cone(S(stifle), S(hock), 0.056 * s.bone * (s.gaskin ?? 1), 0.027 * s.bone, { flat: 0.72, bone: back[1], tag: 'legU', side, k: 0.04, reach: reachL }));
+    if (s.hoof && !s.hoof.round) shank(put, S, hock, hPaw, s, back[2], 'legL', side);
+    else put(new Cone(S(hock), S(hPaw), 0.026 * s.bone, 0.028 * s.bone, { flat: 0.9, bone: back[2], tag: 'legL', side, k: 0.012, reach: 0.025 }));
     // The point of the hock.
     put(new Blob(S([hock[0], hock[1] + 0.012, hock[2] - 0.016]), [0.021, 0.03, 0.022], { bone: back[1], tag: 'legL', side, k: 0.015, reach: 0.02 }));
-    pawParts(put, S, hPaw, s.paw * 0.94, back[3], side);
+    footParts(put, S, hPaw, s, 0.94, back[3], side);
   }
 
   // The neck, deep at the chest; the back of its skull sits on the end.
@@ -200,18 +205,21 @@ function anatomy(s) {
 
   // The mouth, under the muzzle: what the lower jaw shuts into.
   const hinge = H(0, my - mh * 0.62, SL * 0.56);
-  const chin = H(0, my - mh * (0.74 + h.flews * 0.15 + (h.under ?? 0)), HL - tipR * 0.75 + (h.under ?? 0) * 0.04);
+  const chin = H(0, my - mh * (0.74 + h.flews * 0.15 + (h.under ?? 0) - (h.chinUp ?? 0)), HL - tipR * (0.75 + (h.chinIn ?? 0)) + (h.under ?? 0) * 0.04);
   const jawR = mh * 0.46;
   const jawParts = [
     new Cone(hinge, chin, jawR * 1.1, jawR * 0.82, { flat: (mw / mh) * 0.9, bone: JAW, tag: 'chin', k: 0.02, hair: flowBack, reach: 0.1 }),
   ];
   // The nose: a leather pad with two nostrils.
   const nw = h.noseW;
-  const nc = H(0, my + mh * (0.52 + h.noseUp), HL - nw * 0.42);
+  const nc = H(0, my + mh * (0.52 + h.noseUp), HL - nw * (h.noseIn ?? 0.42));
   const noseParts = [new Blob(nc, [nw, nw * 0.72, nw * 0.72], { pitch: hp - 0.15, bone: HEAD, tag: 'nose', k: 0.01, reach: 0.1 })];
   for (const side of [-1, 1]) {
     noseParts.push(new Blob(H(side * nw * 0.46, my + mh * (0.5 + h.noseUp), HL + nw * 0.18), [nw * 0.2, nw * 0.26, nw * 0.3], { pitch: hp, cut: true, k: 0.005 }));
   }
+
+  // What else this kind has on its body: a camel's hump, a cow's udder.
+  s.more?.(put, { yC, zC, rC, yL, zL, rL, yR, zR, rR, hw, cw, H, SL, HL, my, mh, mw, sw, sh, Blob, Cone, PELVIS, SPINE, CHEST, HEAD });
 
   // The ears and the tail, on bones of their own.
   const earParts = [-1, 1].map((side, i) => earOf(s.ear, side, EAR[i], { H, dirH, sw, sh, SL, h }));
@@ -251,6 +259,62 @@ function anatomy(s) {
   };
 }
 
+// Sets the eyes of an animal of a Real Island in its skin, whatever the shape
+// of its head: each ball a little way out of it, the way it looks.
+const settled = new Set();
+function settleEyes(s) {
+  if (settled.has(s)) return;
+  settled.add(s);
+  const h = s.head;
+  const a = anatomy({ ...s, head: { ...h, brow: 0.01 } });
+  const skin = new Sculpture(a.parts.filter((p) => !p.cut));
+  const out = h.eyeOut ?? 0.42;
+  const up = h.eyeUp ?? 0.05;
+  const d = [Math.sin(out) * Math.cos(up), Math.sin(up), Math.cos(out) * Math.cos(up)];
+  const at = (t) => [h.eyeX + d[0] * t, h.eyeY + d[1] * t, h.eyeZ * a.SL + d[2] * t];
+  let t = 0;
+  while (t > -0.12 && skin.at(...a.H(...at(t))) > 0) t -= 0.002;
+  while (t < 0.12 && skin.at(...a.H(...at(t))) < 0) t += 0.002;
+  const c = at(t - h.eyeR * (h.eyeSink ?? 0.45));
+  // (And a dog's brows, which would have most of them frown, half gone.)
+  s.head = { ...h, eyeX: c[0], eyeY: c[1], eyeZ: c[2] / a.SL, brow: h.brow === 0.55 ? 0.2 : h.brow };
+}
+
+// A hoofed animal's leg from its knee (or hock) down: a long slim bone, the
+// joint over its hoof, and its pastern sloping into the hoof.
+function shank(put, S, from, foot, s, bone, tag, side) {
+  const r = (s.shank ?? 0.021) * s.bone;
+  const o = { flat: 0.9, bone, tag, side, k: 0.012, reach: 0.025 };
+  const top = mix(from, foot, 0.22);
+  const low = mix(from, foot, s.fetlock ?? 0.72);
+  put(new Blob(S(from), [r * 1.42, r * 1.75, r * 1.55], { ...o, k: 0.02 }));
+  put(new Cone(S(from), S(top), r * 1.35, r * 1.02, o));
+  put(new Cone(S(top), S(low), r, r * 0.98, o));
+  put(new Blob(S([low[0], low[1], low[2] - r * 0.25]), [r * 1.25, r * 1.4, r * 1.45], { ...o, k: 0.016 }));
+  put(new Cone(S(low), S(foot), r * 1.02, r * 1.25, o));
+}
+
+// A foot: a paw, or a hoof (whole, or cloven in two) for a breed with one.
+function footParts(put, S, at, s, k, bone, side) {
+  if (!s.hoof) {
+    pawParts(put, S, at, s.paw * k, bone, side);
+    return;
+  }
+  const r = (s.hoof.r ?? 0.036) * k;
+  const h = at[1] * 1.35;
+  if (s.hoof.round) {
+    // The broad round foot of an elephant, a rhino or a hippo, and its toes.
+    put(new Cone(S([at[0], h * 1.5, at[2]]), S([at[0], r * 0.5, at[2] + r * 0.12]), r * 0.86, r, { bone, tag: 'paw', side, k: 0.03, reach: 0.03 }));
+    put(new Blob(S([at[0], r * 0.3, at[2] + r * 0.14]), [r * 1.06, r * 0.32, r * 1.1], { bone, tag: 'paw', side, k: 0.02, reach: 0.03 }));
+    return;
+  }
+  for (const dx of s.hoof.cloven ? [-0.52, 0.52] : [0]) {
+    const w = s.hoof.cloven ? 0.62 : 1;
+    put(new Cone(S([at[0] + dx * r * 0.9, h, at[2] + r * 0.1]), S([at[0] + dx * r, r * w * 0.55, at[2] + r * (s.hoof.cloven ? 0.55 : 0.4)]), r * w * 0.86, r * w * 1.02, { bone, tag: 'paw', side, k: dx ? 0.004 : 0.01, reach: 0.02 }));
+    put(new Blob(S([at[0] + dx * r, r * w * 0.42, at[2] + r * 0.22]), [r * w * 1.04, r * w * 0.5, r * 1.12], { bone, tag: 'paw', side, k: 0.008, reach: 0.02 }));
+  }
+}
+
 // A paw: a pad under four toes, the middle two ahead of the outer two, and a
 // groove between each.
 function pawParts(put, S, at, k, bone, side) {
@@ -274,7 +338,7 @@ function earOf(e, side, bone, { H, dirH, sw, sh, SL, h }) {
   const wide = e.wide;
   const th = e.thick ?? 0.0095;
   const tip = bone + 1;
-  const o = { bone, tip, tag: 'ear', k: 0.012, reach: 0.03 };
+  const o = { bone, tip, tag: 'ear', k: 0.012, reach: 0.03, fine: e.fine };
   const set = H(side * sw * e.x, sh * e.y, SL * e.z);
   if (e.type === 'prick' || e.type === 'bat') {
     // Standing up, leaning out and a little back, hollow to the front.
@@ -358,22 +422,23 @@ function tailOf(t, { yR, zB, rR }) {
 
 // A skin over parts: its points' places, ways out, bone weights, hair and
 // fur, and what each part counts as (so a coat can be painted on it later).
-function bakeSurface(parts, grid, { mirrored = false } = {}) {
+export function bakeSurface(parts, grid, { mirrored = false } = {}) {
   const sculpture = new Sculpture(parts);
   const { lo, hi } = sculpture.bounds(grid.margin ?? 0.03);
   const xs = mirrored ? mirrorLines(hi[0], grid.x, grid.xNear) : gridLines(lo[0], hi[0], grid.x, grid.xNear);
   const ys = gridLines(lo[1], hi[1], grid.y, grid.yNear);
   const zs = gridLines(lo[2], hi[2], grid.z, grid.zNear);
-  const { points, tris } = skinOver(sculpture, xs, ys, zs, { mirrored });
+  const { points, tris, nearBy } = skinOver(sculpture, xs, ys, zs, { mirrored });
   const count = points.length / 3;
   const normals = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) {
     const x = points[i * 3];
     const y = points[i * 3 + 1];
     const z = points[i * 3 + 2];
-    const n = normalAt(sculpture, x, y, z);
+    const near = nearBy(i);
+    const n = normalAt(near, x, y, z);
     // Onto the surface itself: the skin's points only lie near it.
-    const d = sculpture.at(x, y, z);
+    const d = near.at(x, y, z);
     points[i * 3] = x - n[0] * d;
     points[i * 3 + 1] = y - n[1] * d;
     points[i * 3 + 2] = z - n[2] * d;
@@ -386,19 +451,27 @@ function bakeSurface(parts, grid, { mirrored = false } = {}) {
 
 // The skin of thin plates (an ear), laid straight over each, front and back,
 // rather than found by the grid, which is too coarse for anything so thin.
-function bakePlates(parts) {
+export function bakePlates(parts) {
   const sculpture = new Sculpture(parts);
   const points = [];
   const normals = [];
   const tris = [];
-  const ROWS = 12;
-  const COLS = 8;
+  // (Finer, and more so round its two ends, where it is to be seen close by.)
+  const fine = parts.some((p) => p.fine);
+  const ROWS = fine ? 30 : 12;
+  const COLS = fine ? 14 : 8;
   for (const p of parts) {
     const span = p.ra + p.len + p.rb;
+    const along = (r) => {
+      if (!fine) return -p.ra + (r / ROWS) * span;
+      if (r <= 8) return -p.ra * Math.cos((r / 8) * Math.PI * 0.5);
+      if (r >= ROWS - 8) return p.len + p.rb * Math.sin(((r - ROWS + 8) / 8) * Math.PI * 0.5);
+      return ((r - 8) / (ROWS - 16)) * p.len;
+    };
     for (const face of [1, -1]) {
       const from = points.length / 3;
       for (let r = 0; r <= ROWS; r++) {
-        const s = -p.ra + (r / ROWS) * span;
+        const s = along(r);
         const half = s < 0 ? Math.sqrt(Math.max(0, p.ra * p.ra - s * s)) : s > p.len ? Math.sqrt(Math.max(0, p.rb * p.rb - (s - p.len) ** 2)) : lerp(p.ra, p.rb, s / p.len);
         for (let c = 0; c <= COLS; c++) {
           const k = (c / COLS) * 2 - 1;
@@ -425,12 +498,12 @@ function bakePlates(parts) {
       }
     }
   }
-  return { sculpture, points: new Float32Array(points), normals: new Float32Array(normals), tris, count: points.length / 3 };
+  return { sculpture, points: new Float32Array(points), normals: new Float32Array(normals), tris, count: points.length / 3, fine };
 }
 
 // How much sky a point on the skin can see, from how far it stands clear of
 // everything out along its way out.
-function occlusion(fields, x, y, z, n) {
+export function occlusion(fields, x, y, z, n) {
   let shut = 0;
   for (const [h, k] of [
     [0.018, 0.5],
@@ -462,6 +535,8 @@ function furLength(f, tags, n) {
   len += (f.plume ?? 0) * smooth(0.5, -0.6, n[1]) * t[TAG.tail];
   len += (f.ruff ?? 0) * (t[TAG.neck] + t[TAG.throat] * 0.8 + t[TAG.chest] * 0.7);
   len += (f.mane ?? 0) * t[TAG.chest] * smooth(0.5, -0.1, n[1]);
+  // A mane standing along the top of its neck.
+  len += (f.standing ?? 0) * t[TAG.neck] * smooth(0.42, 0.12, Math.abs(n[0])) * smooth(0, 0.4, n[1] - n[2]);
   return len;
 }
 
@@ -469,11 +544,12 @@ function furLength(f, tags, n) {
 const DETAIL = 1.3;
 
 // A breed's skin, made the first time one is seen.
-const made = new Map();
+const made = new Store();
 export function bakeBreed(key) {
   let b = made.get(key);
   if (b) return b;
   const s = breedOf(key);
+  if (key.startsWith('real-')) settleEyes(s);
   const a = anatomy(s);
   const k = (s.detail ?? 1) * DETAIL;
   const headY = [a.atlas[1] - 0.2, a.atlas[1] + 0.3];
@@ -602,6 +678,8 @@ export function bakeBreed(key) {
       fur[o * 4 + 2] = (cz / cl) * len * lie;
       fur[o * 4 + 3] = len;
       ao[o] = occlusion(m === main ? [main.sculpture] : [main.sculpture, m.sculpture], x, y, z, n);
+      // (The hollow of an ear against its head is dim, not black.)
+      if (m.fine) ao[o] = 0.42 + 0.58 * ao[o];
     }
     for (const t of m.tris) index[ti++] = t + at;
     at += m.count;
@@ -692,6 +770,8 @@ function pointInfo(b) {
     const ey = v.fy - h.eyeY / a.HL;
     const ez = v.fz - (h.eyeZ * a.SL) / a.HL;
     v.eyeD = Math.hypot(ex, ey, ez);
+    v.eyeOut = ex;
+    v.eyeUp = ey;
     v.browD = Math.hypot(ex + 0.012, ey - (h.eyeR * 1.7) / a.HL, ez + 0.012);
     // Along its neck, from its body (0) to its head (1), and how far round it
     // from its throat (-1) to its crest (1).
@@ -756,6 +836,9 @@ export function coatOn(key, coatKey) {
     if (v.tag.nose > 0.5) {
       color = nose;
       leather = 1;
+    } else if (b.s.hoof && v.tag.paw > 0.4) {
+      color = pad;
+      leather = smooth(1.75, 1.5, v.y / a.pts.fPaw[1]) * smooth(0.4, 0.7, v.tag.paw);
     } else if (v.tag.paw > 0.5 && v.ny < -0.45) {
       color = pad;
       leather = smooth(-0.45, -0.75, v.ny);
@@ -814,7 +897,9 @@ function irisTexture(hex) {
   if (t) return t;
   const S = 96;
   const data = new Uint8Array(S * S * 4);
-  const c = new THREE.Color(hex);
+  // (A cat's, 'colour|slit': its pupil tall and narrow by day.)
+  const [tone, way] = hex.split('|');
+  const c = new THREE.Color(tone);
   const base = c.clone().convertLinearToSRGB();
   const edge = base.clone().multiplyScalar(0.45);
   for (let y = 0; y < S; y++) {
@@ -824,12 +909,12 @@ function irisTexture(hex) {
       const r = Math.hypot(dx, dy) * 2;
       const a = Math.atan2(dy, dx);
       const streak = 0.82 + 0.3 * (Math.sin(a * 23) * 0.5 + Math.sin(a * 47 + 1) * 0.5) * 0.5;
-      const k = smooth(0.42, 0.9, r);
+      const k = way ? smooth(0.66, 0.95, r) : smooth(0.42, 0.9, r);
       let R = lerp(base.r * 1.25, edge.r, k) * streak;
       let G = lerp(base.g * 1.25, edge.g, k) * streak;
       let B = lerp(base.b * 1.25, edge.b, k) * streak;
       // Black at its pupil, and dark at its rim.
-      const pupil = smooth(0.46, 0.4, r);
+      const pupil = way ? smooth(1.06, 0.94, Math.hypot(dx / 0.1, dy / 0.31)) : smooth(0.46, 0.4, r);
       R *= 1 - pupil;
       G *= 1 - pupil;
       B *= 1 - pupil;
@@ -855,7 +940,7 @@ function irisTexture(hex) {
 }
 
 // A ball with its picture looking out along +z.
-const eyeBall = () =>
+export const eyeBall = () =>
   geo('dog-eye', () => {
     const g = new THREE.SphereGeometry(1, 24, 18);
     const p = g.attributes.position;
@@ -865,7 +950,7 @@ const eyeBall = () =>
   });
 
 const eyeMaterials = new Map();
-function eyeMaterial(hex) {
+export function eyeMaterial(hex) {
   let m = eyeMaterials.get(hex);
   if (!m) {
     m = toyMaterial({ map: irisTexture(hex), roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.6 });
@@ -883,14 +968,18 @@ function makeEyes(frame, s, coat, lidColor) {
   const SL = h.len * (1 - h.muzzle);
   const color = coat.eye ?? h.eyeColor ?? '#3d2413';
   const rim = coat.rim ?? coat.nose ?? '#1c1412';
+  const real = s.key?.startsWith('real-');
   for (const side of [-1, 1]) {
     const e = new THREE.Group();
     e.position.set(side * h.eyeX, h.eyeY, h.eyeZ * SL);
     e.rotation.set(-(h.eyeUp ?? 0.05), side * (h.eyeOut ?? 0.42), 0, 'YXZ');
+    // (Sunk into its lids, on some.)
+    if (h.eyeIn) e.translateZ(-h.eyeIn * h.eyeR);
     const r = h.eyeR;
     e.add(mesh(eyeBall(), eyeMaterial(color), 0, 0, 0, r));
     // A wet glint.
-    e.add(mesh(sphere(1, 6, 4), GLINT, side * r * -0.1 + r * 0.25, r * 0.42, r * 0.9, r * 0.13));
+    if (real) e.add(mesh(sphere(1, 12, 8), GLINT, r * 0.22, r * 0.4, r * 0.88, r * 0.085));
+    else e.add(mesh(sphere(1, 6, 4), GLINT, side * r * -0.1 + r * 0.25, r * 0.42, r * 0.9, r * 0.13));
     // Almond-shaped between two lids: the upper in the colour of its fur with a
     // dark edge, which comes down over the eye; the lower dark, which stays.
     const lid = new THREE.Group();
@@ -899,7 +988,8 @@ function makeEyes(frame, s, coat, lidColor) {
     e.add(lid);
     lids.push(lid);
     const low = mesh(lidCap(), matt(rim), 0, 0, 0, r * 1.05);
-    low.rotation.x = Math.PI - (h.eyeLow ?? 0.5);
+    // (On the animals of a Real Island, down under the middle of its eye.)
+    low.rotation.x = Math.PI + (real ? 1 : -1) * (h.eyeLow ?? 0.5);
     e.add(low);
     eyes.add(e);
   }
@@ -941,7 +1031,7 @@ function makeTongue(s) {
 function makeCollar(b, parent, color) {
   const { a, s } = b;
   // (Its own material, for its owner's colour.)
-  const band = toon(color).clone();
+  const band = ownOf(toon(color));
   const c = mix(a.neck1, a.atlas, s.collarAt ?? 0.15);
   const way = unit([a.atlas[0] - a.neck0[0], a.atlas[1] - a.neck0[1], a.atlas[2] - a.neck0[2]]);
   const sculpt = new Sculpture(a.parts);
@@ -1360,6 +1450,8 @@ export class DogRig {
         w.tongue = this.pant > 0.25 ? 1 : 0;
         break;
     }
+    // What this kind does its own way: a horse grazes, and never pants.
+    this.s.poses?.(pose, w, this, glance);
     return w;
   }
 
@@ -1378,7 +1470,7 @@ export class DogRig {
     }
     this.since += dt;
     // Out of breath after a run: it pants for a while.
-    this.pant = clamp(this.pant + dt * (pose === 'run' ? 0.5 : -0.05));
+    this.pant = this.s.poses ? 0 : clamp(this.pant + dt * (pose === 'run' ? 0.5 : -0.05));
     const want = this.poseFor(pose);
     const k = 1 - Math.exp(-dt * 8);
     const c = this.cur;

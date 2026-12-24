@@ -8,11 +8,18 @@
 // which live with them, are in vehicle-models.js. (The giant mosquito, the
 // one big animal that flies, is a monster now: mosquito-model.js.)
 import * as THREE from '../../vendor/three.module.js';
-import { bake, bakeCached, blobShadow, capsule, cone, cylinder, lathe, mesh, onSurface, sphere, toon, torus } from './toon.js';
+import { bake, bakeCached, blobShadow, capsule, cone, cylinder, lathe, mesh, onSurface, ownOf, sphere, toon, torus } from './toon.js';
 import { DogRig } from './dog-model.js';
 import { dragon as realDragon } from './dragon-model.js';
 import { drive, VEHICLE_BUILDERS } from './vehicle-models.js';
 import { RIDE_BUILDERS } from './ride-models.js';
+import { BEASTS } from './life/beasts.js';
+import { drake } from './life/companions.js';
+import { FOWL } from './life/fowl.js';
+import { INSECTS } from './life/insects.js';
+import { SEA } from './life/sea.js';
+import { SMALL } from './life/small.js';
+import { VEHICLES } from './life/vehicles.js';
 
 const BLACK = '#2b2530';
 const WHITE = '#ffffff';
@@ -410,7 +417,7 @@ function bee() {
 // The soft halo round a firefly's lantern: a warm dot that fades out at the
 // edge, added onto whatever is behind it so it shows from far off at night.
 let fireflyHalo = null;
-function haloMaterial() {
+export function haloMaterial() {
   if (fireflyHalo) return fireflyHalo;
   const glow = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
   // No page to paint on (the tests): a plain glow does.
@@ -738,7 +745,7 @@ const OCTOPUS = ['#ff7eb6', '#b07cff', '#ff9a4d', '#ff6b6b'];
 function octopus(id) {
   const color = OCTOPUS[id % OCTOPUS.length];
   // Its own material, to change colour when it is happy.
-  const skin = toon(color).clone();
+  const skin = ownOf(toon(color));
   const g = new THREE.Group();
   const body = new THREE.Group();
   g.add(body);
@@ -975,7 +982,7 @@ function fourLegs(pivot, { x, front, back, hip, len, r, color, hoof = null, paw 
 // as its rider's T-shirt: so its own material. A big animal's is a thick
 // blanket with a golden cushion on it.
 function saddle(pivot, top, rx, rz, z = 0, blanket = false) {
-  const pad = toon('#ff6f6f').clone();
+  const pad = ownOf(toon('#ff6f6f'));
   const s = new THREE.Group();
   s.position.set(0, top, z);
   s.add(mesh(sphere(), pad, 0, blanket ? -0.03 : -0.012, 0, rx, blanket ? 0.09 : 0.05, rz));
@@ -1898,12 +1905,17 @@ function kangaroo(id) {
 
 const BUILDERS = { bunny, chick, sheep, duck, butterfly, bird, owl, bee, firefly, seagull, fish, dolphin, whale, turtle, crab, octopus, clam, penguin, seal, pony, cow, elephant, giraffe, reindeer, polarbear, unicorn, dog, dragon, lion, tiger, zebra, hippo, rhino, panda, flamingo, monkey, kangaroo, camel, magpie, ...VEHICLE_BUILDERS, ...RIDE_BUILDERS };
 
+let real = null;
+const realOnes = () => (real ??= { ...BEASTS, ...FOWL, ...INSECTS, ...SEA, ...SMALL, dragon: drake, ...VEHICLES });
+
 export class CritterModel {
   constructor(type, id, theme = 'sunny') {
-    const parts = (BUILDERS[type] ?? bunny)(id, theme);
+    // (On a Real Island, the animals themselves: render/life/.)
+    const parts = ((theme === 'real' && realOnes()[type]) || BUILDERS[type] || bunny)(id, theme);
     Object.assign(this, parts);
     this.type = type;
     this.id = id;
+    this.theme = theme;
     this.time = Math.random() * 10;
     this.hopPhase = 0;
     this.tiny = parts.tiny ?? false;
@@ -1944,10 +1956,18 @@ export class CritterModel {
       drive(this, dt, state, moving, air);
       return;
     }
+    // (A creature that moves in a way of its own: render/life/.)
+    if (this.live) {
+      this.live(this, dt, state, moving, air);
+      return;
+    }
     if (this.dogRig) {
       const pose = state === 'fly' ? 'jump' : state === 'hop' ? 'walk' : state;
       const go = this.hs > 4 || pose === 'run' ? 'run' : moving || pose === 'walk' ? 'walk' : pose;
-      this.dogRig.play(dt, pose === 'idle' || pose === 'walk' || pose === 'run' ? go : pose, this.hs);
+      const doing = pose === 'idle' || pose === 'walk' || pose === 'run' ? go : pose;
+      this.dogRig.play(dt, doing, this.hs);
+      this.trick = Math.max(0, this.trick - dt);
+      this.dogRig.trunk?.(t, doing, dt, this.trick > 0);
       return;
     }
     if (this.gait) {

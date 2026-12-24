@@ -7362,7 +7362,7 @@ export class Game extends EventTarget {
   // The stick in a player's hand, shown (and where it is kept, by player).
   showStick(pid) {
     this.hideStick(pid);
-    const stick = marshmallowStick();
+    const stick = marshmallowStick(0, Boolean(this.renderer.life));
     this.sticks.set(pid, stick);
     const p = this.players.get(pid);
     if (p?.avatar) p.avatar.holdStick(stick);
@@ -7961,6 +7961,7 @@ export class Game extends EventTarget {
         else av.root.rotation.set(0, seat.yaw, 0);
         if (mine) this.aboard.frame = { yaw: seat.yaw, up: seat.up ?? 1 };
         av.ride = r;
+        av.along = true;
         if (mine) av.update(dt, ANIM.ride, speed);
         av.shadow.visible = false;
       });
@@ -8095,6 +8096,7 @@ export class Game extends EventTarget {
       a.root.position.set(x, y, z);
       a.root.rotation.y = ride.yaw;
       a.ride = ride.r;
+      a.along = false;
       a.update(dt, ANIM.ride, speed);
       a.shadow.visible = false;
     }
@@ -10220,6 +10222,7 @@ export class Game extends EventTarget {
       p.inSeat = p.sitting || s.anim === ANIM.lie || s.anim === ANIM.curl;
       const mount = p.seated ? [...this.critters.values()].find((c) => c.rider === p.id || c.lastRider === p.id || c.passengers.includes(p.id)) : null;
       a.ride = mount ? CRITTER_INFO[mount.type].ride : null;
+      a.along = Boolean(mount?.passengers.includes(p.id));
       if (s.anim === ANIM.rope) this.friendsRope(a, s);
       a.update(dt, s.anim, Math.min(speed, 12));
       this.renderer.placeShadow(a.shadow, s.x, s.y, s.z);

@@ -427,6 +427,9 @@ const TOUGH = { day: { spiky: 0.2, mosquito: 0.12, spider: 0.08, mole: 0.1, skyb
 // How often the one that comes out is a beast (beasts.js), and of those how
 // often one of the mightiest: by day hardly ever, and none of those.
 const WILD = { day: { share: 0.04, mighty: 0 }, night: { share: 0.12, mighty: 0.25 } };
+// On a Real Island only creatures there are come out, never a toy: these, by
+// day and at night, and crabs the rest of the time.
+export const WILDLIFE = { day: { fox: 0.2, spider: 0.12, mosquito: 0.15, boar: 0.05, hawk: 0.03, stinger: 0.03 }, night: { fox: 0.2, spider: 0.25, mosquito: 0.2, wolf: 0.08, stinger: 0.06, boar: 0.06 } };
 // How often the one that comes out on a volcano island is a Lava Ghost.
 const GHOST_SHARE = 0.3;
 // How often the one that comes out on a desert island is a Mummy.
@@ -807,7 +810,16 @@ export class MonsterSim {
   // Which kind comes out next, by day or at night (see TOUGH). A Lava Ghost
   // comes out only on a volcano island, near the lava lakes and the sea of it,
   // and a Mummy only on a desert island. Now and then it is a beast (see WILD).
+  // A Real Island has kinds of its own (see WILDLIFE).
   pickKind(night, theme = null) {
+    if (theme === 'real') {
+      let r = this.kindRng.next();
+      for (const [kind, share] of Object.entries(WILDLIFE[night ? 'night' : 'day'])) {
+        if (r < share) return kind;
+        r -= share;
+      }
+      return 'snapper';
+    }
     if (theme === 'volcano' && this.kindRng.chance(GHOST_SHARE)) return 'ghost';
     if (theme === 'desert' && this.kindRng.chance(MUMMY_SHARE)) return 'mummy';
     const wild = WILD[night ? 'night' : 'day'];

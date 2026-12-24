@@ -25,7 +25,7 @@ import { Terrain } from './terrain.js';
 // sharing `main`'s materials, set down where it goes. Its chunks are left
 // to draw (update).
 function blocksOf(main, parent, box, theme) {
-  const world = new World({ W: box.W, H: box.H, D: box.D, sea: -1, theme });
+  const world = new World({ W: box.W, H: box.H, D: box.D, sea: main.real?.across ? main.world.sea - box.y0 : -1, theme });
   if (box.fill) box.fill(world);
   else {
     for (let x = 0; x < box.W; x++) {
@@ -43,6 +43,12 @@ function blocksOf(main, parent, box, theme) {
   t.light.computeAll();
   dirtyAll(t);
   t.group.position.set(box.x0, box.y0, box.z0);
+  return asThere(main, t);
+}
+
+// On a Real Island, drawn as that is (life/across.js).
+function asThere(main, t) {
+  if (main.real?.across) t.real = main.real.across(t.world, t.light, t.group);
   return t;
 }
 
@@ -59,7 +65,7 @@ function realOf(main, parent, world, place) {
   t.light.computeAll();
   dirtyAll(t);
   setPlace(t, place);
-  return t;
+  return asThere(main, t);
 }
 
 // Where an island across the sea lies, set down by `place` (placeFar):
@@ -195,8 +201,11 @@ export class SeaBridges {
   // Each frame: a far island waiting to be drawn is set up, then drawn a
   // few chunks at a time, nearest first; and parts lost in the fog are not
   // drawn at all.
-  frame(eye, fogFar) {
+  // (camera: where from, and shadows, how far out the near ones reach, for
+  // what is drawn as the real thing: life/across.js.)
+  frame(eye, fogFar, { dt = 0, camera = null, shadows = 0 } = {}) {
     if (this.queue.length) this.queue.shift()();
+    if (this.main.real?.across) for (const t of [...this.spans.values()].map((p) => p.span).concat([...this.fars.values()].map((e) => e.far))) t?.real?.frame(dt, camera, 3, shadows);
     for (const part of this.spans.values()) {
       const pos = part.span.group.position;
       part.span.update({ x: eye.x - pos.x, z: eye.z - pos.z }, 3);

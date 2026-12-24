@@ -3,6 +3,7 @@
 // splashes. All drawn as camera-facing pictures from one small sheet.
 import * as THREE from '../../vendor/three.module.js';
 import { arrow } from './avatar.js';
+import { UNLIT, UNLIT_PARS } from './unlit.js';
 
 const KINDS = ['puff', 'heart', 'sparkle', 'note', 'zzz', 'square', 'drop', 'star', 'bang', 'burst', 'streak', 'coin'];
 // Each picture is drawn on UNIT by UNIT, on a CELL by CELL part of the sheet:
@@ -167,6 +168,7 @@ const VERT = /* glsl */ `
   varying vec2 vUv;
   varying vec4 vColor;
   uniform float uKinds;
+  ${UNLIT_PARS}
   void main() {
     vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
@@ -175,7 +177,8 @@ const VERT = /* glsl */ `
     vec3 p = center + (right * (position.x * c - position.y * s) + up * (position.x * s + position.y * c)) * info.x;
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
     vUv = vec2((uv.x + info.y) / uKinds, uv.y);
-    vColor = color;
+    // (Puffs and drops take the light there is; the rest shines.)
+    vColor = vec4(color.rgb * (info.y < 0.5 || abs(info.y - ${KINDS.indexOf('drop')}.0) < 0.5 ? uUnlit[1] : uUnlit[0]), color.a);
   }
 `;
 
@@ -194,6 +197,7 @@ const SLASH_FRAG = /* glsl */ `
   uniform vec3 uColor;
   uniform float uHead;
   uniform float uTrail;
+  ${UNLIT_PARS}
   varying vec2 vTs;
   void main() {
     float d = uHead - vTs.x;
@@ -204,7 +208,8 @@ const SLASH_FRAG = /* glsl */ `
     if (vTs.y < inner) discard;
     float across = (vTs.y - inner) / max(wide, 0.001);
     float hot = max(1.0 - smoothstep(0.0, 0.3, t), smoothstep(0.62, 0.95, across));
-    gl_FragColor = vec4(mix(uColor, vec3(1.0), hot), smoothstep(0.0, 0.3, across) * (1.0 - t * t));
+    gl_FragColor = vec4(mix(uColor, vec3(1.0), hot) * uUnlit[0], smoothstep(0.0, 0.3, across) * (1.0 - t * t));
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
@@ -227,6 +232,7 @@ const FRAG = /* glsl */ `
     vec4 t = texture2D(map, vUv);
     if (t.a * vColor.a < 0.02) discard;
     gl_FragColor = vec4(t.rgb * vColor.rgb, t.a * vColor.a);
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
@@ -252,7 +258,8 @@ class Layer {
     g.instanceCount = 0;
     this.geometry = g;
     const mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: map }, uKinds: { value: KINDS.length } },
+      uniforms: { map: { value: map }, uKinds: { value: KINDS.length }, uUnlit: { value: UNLIT } },
+      toneMapped: false,
       vertexShader: VERT,
       fragmentShader: FRAG,
       transparent: true,
@@ -396,7 +403,8 @@ export class Effects {
       if (this.slashes.length >= SLASH_POOL) s = this.slashes.reduce((a, b) => (a.age > b.age ? a : b));
       else {
         const mat = new THREE.ShaderMaterial({
-          uniforms: { uColor: { value: new THREE.Color() }, uHead: { value: 0 }, uTrail: { value: SLASH_TRAIL } },
+          uniforms: { uColor: { value: new THREE.Color() }, uHead: { value: 0 }, uTrail: { value: SLASH_TRAIL }, uUnlit: { value: UNLIT } },
+          toneMapped: this.toned,
           vertexShader: SLASH_VERT,
           fragmentShader: SLASH_FRAG,
           transparent: true,
@@ -427,6 +435,17 @@ export class Effects {
     s.age = 0;
     s.secs = secs;
     s.group.visible = true;
+  }
+
+  // On a Real Island (on), seen through a camera's eye like all the rest,
+  // where the picture goes straight to the screen (unlit.js).
+  setToned(on) {
+    this.toned = on;
+    for (const m of [this.world.mesh.material, this.over.mesh.material, ...this.slashes.map((s) => s.mat)]) {
+      if (m.toneMapped === on) continue;
+      m.toneMapped = on;
+      m.needsUpdate = true;
+    }
   }
 
   // What is showing in the world (not what is drawn over everything).

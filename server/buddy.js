@@ -2688,7 +2688,7 @@ export class Visit extends EventEmitter {
     const now = this.now();
     const steps = (s) => Math.round(Math.hypot(s[0] - b.x, s[2] - b.z));
     const lines = [];
-    const kind = { sunny: 'sunny', snowy: 'snowy', candy: 'candy', flat: 'flat', park: 'fun park', race: 'racing', zoo: 'zoo', escape: 'escape' }[w.theme] ?? w.theme;
+    const kind = { sunny: 'sunny', real: 'real-looking', snowy: 'snowy', candy: 'candy', flat: 'flat', park: 'fun park', race: 'racing', zoo: 'zoo', escape: 'escape' }[w.theme] ?? w.theme;
     const owner = this.ownerName();
     const when = `In the game it is ${isNight(this.env.time ?? 0.4) ? 'night' : 'day'}${this.env.weather && this.env.weather !== 'clear' ? ` and ${this.env.weather}` : ''}. ${whenReal(now)}`;
     if (this.home) {

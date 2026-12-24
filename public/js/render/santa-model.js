@@ -13,6 +13,7 @@ import { GROWN_UP } from '../shared/words.js';
 import { Avatar, furry } from './avatar.js';
 import { toyFigure } from './capsule-toys.js';
 import { CritterModel } from './critter-models.js';
+import { caneStuff, cordStuff, firGarland, giftStuff, harnessed, realCane, reinStuff, sackStuff, sleighStuff } from './life/santa.js';
 import { overshoot, partyMaterials, presentShape } from './party-model.js';
 import { bake, blobShadow, cone, cylinder, geo, glowSprite, lathe, mesh, roundedBox, sphere, toon, torus, toyMaterial } from './toon.js';
 
@@ -56,7 +57,9 @@ export const SANTA_LOOK = { animal: GROWN_UP, fur: 'tan', shirt: 0, skin: 'fair'
 // How much wider he is drawn than anyone else.
 const WIDE = 1.14;
 
-export function santaFigure() {
+// (real: as on a Real Island, life/santa.js: him, his sleigh and his team.)
+export function santaFigure(real = false) {
+  if (real) return new Avatar({ ...SANTA_LOOK, shape: { key: 'santa-real', width: 1.27, belly: 0.17, low: 0.34 } }, { name: 'Santa Claus', real });
   const av = new Avatar(SANTA_LOOK, { name: 'Santa Claus' });
   // Short and wide, with a big jolly head, all its hair as white as his beard,
   // and black gloves.
@@ -115,7 +118,7 @@ const star = () => {
 };
 
 // The sleigh's parts, fused into one shape for each material: { key: shape }.
-const sleighShapes = () => {
+const sleighShapes = (real = false) => {
   const parts = {};
   const put = (key, g, m = new THREE.Matrix4()) => (parts[key] ??= []).push({ g: indexed(g), m });
   const side = new THREE.Shape();
@@ -154,7 +157,7 @@ const sleighShapes = () => {
     // A garland hung along it in swags, with red berries and gold balls.
     const top = line2(TOP_EDGE);
     const swags = 3;
-    for (let i = 0; i <= 54; i++) {
+    for (let i = 0; i <= 54 && !real; i++) {
       const u = 0.09 + (i / 54) * 0.82;
       const p = top.getPoint(u);
       const hang = Math.abs(Math.sin((i / 54) * swags * Math.PI)) * 0.15;
@@ -206,34 +209,57 @@ const sackShape = () => {
   g.computeVertexNormals();
   return g;
 };
+const CANES = [[0.3, 0.02, -0.28, 0.5], [-0.33, -0.05, 0.35, 2.4]];
+const caneHook = () => new THREE.CatmullRomCurve3([v3(0, -0.2, 0), v3(0, 0.12, 0), v3(0, 0.3, 0), v3(0.02, 0.38, 0), v3(0.08, 0.42, 0), v3(0.14, 0.38, 0), v3(0.155, 0.31, 0)]);
 const canes = () => {
   const [red, white] = [[], []];
-  for (const [x, z, tilt, turn] of [[0.3, 0.02, -0.28, 0.5], [-0.33, -0.05, 0.35, 2.4]]) {
+  for (const [x, z, tilt, turn] of CANES) {
     const at = placed(x, 0.86, z, { rz: tilt, ry: turn });
-    const hook = new THREE.CatmullRomCurve3([v3(0, -0.2, 0), v3(0, 0.12, 0), v3(0, 0.3, 0), v3(0.02, 0.38, 0), v3(0.08, 0.42, 0), v3(0.14, 0.38, 0), v3(0.155, 0.31, 0)]);
+    const hook = caneHook();
     const steps = 18;
     for (let i = 0; i < steps; i++) (i % 2 ? red : white).push({ g: cylinder(1, 1, 1, 8), m: at.clone().multiply(between(hook.getPointAt(i / steps), hook.getPointAt((i + 1.12) / steps > 1 ? 1 : (i + 1.12) / steps), 0.026)) });
   }
   return { red: bake(red), white: bake(white) };
 };
 
-function sleigh() {
+// Where a real garland hangs, down one side of it.
+const SWAGS = 3;
+const garlandAt = (s) => {
+  const top = line2(TOP_EDGE);
+  return Array.from({ length: 73 }, (_, i) => {
+    const p = top.getPoint(0.09 + (i / 72) * 0.82);
+    return { p: v3(s * (HALF + 0.07), p.y - 0.035 - Math.abs(Math.sin((i / 72) * SWAGS * Math.PI)) * 0.15, p.x), out: v3(s, 0, 0) };
+  });
+};
+const hollyShape = () => {
+  const parts = [];
+  for (const s of [-1, 1]) garlandAt(s).forEach(({ p }, i) => {
+    if (i % 5 === 2) for (let k = 0; k < 3; k++) parts.push({ g: sphere(1, 12, 9), m: placed(p.x + s * (0.034 + 0.006 * (k % 2)), p.y + 0.018 * Math.sin(k * 2.1 + i), p.z + 0.018 * Math.cos(k * 2.1 + i), { sx: 0.0115 }) });
+  });
+  return bake(parts);
+};
+
+function sleigh(real = false) {
   const g = new THREE.Group();
   g.name = "Santa's sleigh";
   const shapes = {};
   const names = ['paint', 'gold', 'lamplight', 'pine', 'pine2', 'berry', 'velvet', 'dark'];
   // (All of them made the first time any is asked for.)
   let all = null;
-  for (const k of names) shapes[k] = geo(`santa-sleigh|${k}`, () => (all ??= sleighShapes())[k]);
-  const mats = { paint: paint(), gold: gold(), lamplight: lamplight(), pine: toon('#2c7a45'), pine2: toon('#3d9455'), berry: toon('#e0303f'), velvet: own('velvet', { color: GREEN, roughness: 0.85, envMapIntensity: 0.4 }), dark: toon('#4a3512') };
-  for (const k of names) g.add(new THREE.Mesh(shapes[k], mats[k]));
+  for (const k of names) if (!real || !['pine', 'pine2', 'berry'].includes(k)) shapes[k] = geo(`santa-sleigh|${real}|${k}`, () => (all ??= sleighShapes(real))[k]);
+  const mats = real ? sleighStuff() : { paint: paint(), gold: gold(), lamplight: lamplight(), pine: toon('#2c7a45'), pine2: toon('#3d9455'), berry: toon('#e0303f'), velvet: own('velvet', { color: GREEN, roughness: 0.85, envMapIntensity: 0.4 }), dark: toon('#4a3512') };
+  if (real) {
+    shapes.pine = firGarland('sleigh', [...garlandAt(-1), ...garlandAt(1)]);
+    shapes.berry = geo('santa-holly', hollyShape);
+  }
+  for (const k of names) if (shapes[k]) g.add(new THREE.Mesh(shapes[k], mats[k]));
   // The sack, the presents peeping out of it, and the candy canes.
   const sack = new THREE.Group();
   sack.position.set(0, 0.44, -0.77);
   sack.rotation.x = -0.12;
-  sack.add(new THREE.Mesh(geo('santa-sack', sackShape), burlap()));
-  sack.add(mesh(torus(0.36, 0.022), toon('#c23a2c'), 0, 0.74, 0, 1.1, 0.64, 1).rotateX(Math.PI / 2));
-  const gloss = presentMaterials().gloss;
+  sack.add(new THREE.Mesh(geo('santa-sack', sackShape), real ? sackStuff() : burlap()));
+  sack.add(mesh(torus(0.36, 0.022), real ? cordStuff() : toon('#c23a2c'), 0, 0.74, 0, 1.1, 0.64, 1).rotateX(Math.PI / 2));
+  const gloss = real ? giftStuff() : presentMaterials().gloss;
   for (const [v, x, y, z, s, rx, ry, rz] of [[0, -0.16, 0.74, 0.02, 0.44, 0.12, 0.4, 0.18], [1, 0.17, 0.72, -0.02, 0.42, -0.1, -0.3, -0.22], [2, 0.0, 0.92, -0.03, 0.4, 0.2, 0.9, 0.05], [3, 0.3, 0.68, 0.08, 0.3, 0.3, 0.2, -0.5], [4, -0.32, 0.7, -0.06, 0.3, -0.2, 0.8, 0.5]]) {
     const { box, lid, lidY } = presentShape(v);
     const p = new THREE.Group();
@@ -244,7 +270,12 @@ function sleigh() {
     sack.add(p);
   }
   let two = null;
-  for (const [k, color] of [['red', '#e0303f'], ['white', '#fbfaf6']]) sack.add(new THREE.Mesh(geo(`santa-cane|${k}`, () => (two ??= canes())[k]), toon(color)));
+  if (real) CANES.forEach(([x, z, tilt, turn], i) => {
+    const cane = new THREE.Mesh(realCane(`sack|${i}`, caneHook(), 0.026), caneStuff());
+    cane.applyMatrix4(placed(x, 0.86, z, { rz: tilt, ry: turn }));
+    sack.add(cane);
+  });
+  else for (const [k, color] of [['red', '#e0303f'], ['white', '#fbfaf6']]) sack.add(new THREE.Mesh(geo(`santa-cane|${k}`, () => (two ??= canes())[k]), toon(color)));
   g.add(sack);
   // The lanterns' glow, brighter in the dark (santa-view.js).
   const glows = [-1, 1].map((s) => {
@@ -290,8 +321,9 @@ function fuse(model, key) {
 // A reindeer of his, strapped up: a red band round its middle with bells on it.
 // Which of them is the red-nosed one goes by its number (critter-models.js).
 const NUMBERS = [1, 2, 3, 4, 6];
-function reindeer(i) {
-  const m = new CritterModel('reindeer', NUMBERS[i]);
+function reindeer(i, real = false) {
+  const m = new CritterModel('reindeer', NUMBERS[i], real ? 'real' : undefined);
+  if (real) return harnessed(m);
   const strap = geo('santa-strap', () => bake([{ g: torus(1, 0.075), m: placed(0, 0, 0.16, { sx: 0.312, sy: 0.286, sz: 0.55 }) }, { g: torus(1, 0.075), m: placed(0, 0.04, 0.42, { rx: -0.35, sx: 0.262, sy: 0.27, sz: 0.5 }) }]));
   const bells = geo('santa-bells', () => bake(Array.from({ length: 7 }, (_, j) => ({ g: sphere(1, 12, 9), m: placed(Math.sin((j - 3) * 0.42) * 0.335, Math.cos((j - 3) * 0.42) * 0.308, 0.16, { sx: 0.036 }) }))));
   m.pivot.add(new THREE.Mesh(strap, toon(RED)), new THREE.Mesh(bells, gold()));
@@ -307,7 +339,7 @@ const TINY = 0.2;
 const tmp = { a: v3(0, 0, 0), b: v3(0, 0, 0), d: v3(0, 0, 0), q: new THREE.Quaternion(), s: v3(1, 1, 1), m: new THREE.Matrix4() };
 
 export class SantaModel {
-  constructor() {
+  constructor(real = false) {
     // Laid out in the island's own places, each part put where it is: the group
     // itself stays at its corner.
     this.group = new THREE.Group();
@@ -318,25 +350,26 @@ export class SantaModel {
     this.riding = null;
     this.todo = [
       () => {
-        this.sleigh = sleigh();
+        this.sleigh = sleigh(real);
         // (Its shadow as long as it is.)
         this.shadow = blobShadow(1, 0.24);
         this.group.add(this.sleigh.group);
         this.shadows.push(this.shadow);
       },
       () => {
-        this.santa = santaFigure();
+        this.santa = santaFigure(real);
+        this.wide = real ? 1 : WIDE;
         this.group.add(this.santa.root);
         this.shadows.push(this.santa.shadow);
       },
       ...TEAM.map((_, i) => () => {
-        const m = reindeer(i);
+        const m = reindeer(i, real);
         this.team.push(m);
         this.group.add(m.group);
         this.shadows.push(m.shadow);
       }),
       () => {
-        this.reins = new THREE.InstancedMesh(cylinder(1, 1, 1, 6), toon('#7c2a22'), REINS);
+        this.reins = new THREE.InstancedMesh(cylinder(1, 1, 1, 6), real ? reinStuff() : toon('#7c2a22'), REINS);
         this.reins.frustumCulled = false;
         this.reins.count = 0;
         this.group.add(this.reins, ...this.shadows);
@@ -422,7 +455,7 @@ export class SantaModel {
 
   // His tummy shaking as he talks and laughs: how much, 0 to 1.
   shake(k) {
-    this.santa.root.scale.set(WIDE * (1 + 0.035 * k), 1 - 0.02 * k, WIDE * (1 + 0.05 * k));
+    this.santa.root.scale.set(this.wide * (1 + 0.035 * k), 1 - 0.02 * k, this.wide * (1 + 0.05 * k));
   }
 
   dispose() {
@@ -440,9 +473,11 @@ export class SantaModel {
 
 // A present he hands someone, opening by itself where it lands: { group, v
 // (which of the PRESENTS), open(e): how it looks e seconds after it is opened
-// (less than 0: shut), and its toy, hopping out }.
-export function giftModel(toy, v) {
-  const { gloss, figure } = presentMaterials();
+// (less than 0: shut), and its toy, hopping out }. `real`: wrapped as on a
+// Real Island.
+export function giftModel(toy, v, real = false) {
+  const { gloss: toyGloss, figure } = presentMaterials();
+  const gloss = real ? giftStuff() : toyGloss;
   const { box, lid, lidY } = presentShape(v);
   const group = new THREE.Group();
   group.name = "Santa's present";

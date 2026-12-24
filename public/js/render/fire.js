@@ -24,9 +24,14 @@ const VERT = /* glsl */ `
   }
 `;
 
+// On an island drawn as the real thing (render/life/), how bright real fire
+// burns, for the camera's eye to take in; 0 anywhere else.
+export const flameReal = { value: 0 };
+
 // Also the campfire's flames (render/campfire-model.js).
 export const FLAME_FRAG = /* glsl */ `
   uniform float uTime;
+  uniform float uReal;
   varying vec2 vUv;
   varying float vSeed;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -46,10 +51,37 @@ export const FLAME_FRAG = /* glsl */ `
     }
     return v;
   }
+  // A real fire: thin sheets of burning gas, bright at their edges and clear
+  // between, torn off at the top, blue and hardly there where they start.
+  vec4 realFire(float x, float y, float t) {
+    float lean = (noise(vec2(t * 0.5, vSeed * 9.0)) - 0.5) * 0.7 * y * y;
+    x -= lean;
+    vec2 q = vec2(x * 1.5 + vSeed * 7.0, y * 1.25 - t * 1.15);
+    vec2 warp = vec2(fbm(q * 1.6) - 0.5, fbm(q * 1.6 + 5.2) - 0.5);
+    float a = fbm(q + warp * 1.5);
+    float b = fbm(q * vec2(2.3, 1.1) + warp * 2.4 + vec2(0.0, -t * 0.9) + 3.1);
+    // How far the fire reaches here: broad at the foot, drawn in to a tongue.
+    float reach = mix(0.86, 0.2, smoothstep(0.0, 0.95, y)) * smoothstep(-0.02, 0.1, y + 0.05);
+    float in_ = 1.0 - abs(x) / max(reach, 0.02);
+    float d = in_ * 1.15 - 0.24 - y * 0.62 + (a - 0.5) * (1.1 + y * 1.5);
+    float sheet = smoothstep(0.0, 0.3, d) * mix(0.35, 1.0, smoothstep(0.32, 0.62, b + 0.25 * d));
+    sheet *= smoothstep(0.0, 0.14, y) * (1.0 - smoothstep(0.82, 1.0, y));
+    float hot = clamp(d * 1.25 + (b - 0.5) * 0.5 - y * 0.1, 0.0, 1.0);
+    vec3 c = mix(vec3(0.85, 0.09, 0.008), vec3(1.0, 0.31, 0.035), smoothstep(0.0, 0.32, hot));
+    c = mix(c, vec3(1.0, 0.56, 0.16), smoothstep(0.3, 0.85, hot));
+    c = mix(vec3(0.12, 0.2, 0.75), c, smoothstep(0.02, 0.16, y + hot * 0.1));
+    return vec4(c * sheet * (0.35 + 1.35 * hot) * uReal, sheet * 0.28);
+  }
   void main() {
     float x = vUv.x * 2.0 - 1.0;
     float y = vUv.y;
     float t = uTime * (1.6 + vSeed * 0.6) + vSeed * 17.0;
+    if (uReal > 0.0) {
+      vec4 f = realFire(x, y, t);
+      if (f.a < 0.004) discard;
+      gl_FragColor = f;
+      return;
+    }
     // Rising noise, pulled up faster than it drifts sideways.
     float n = fbm(vec2(x * 1.8 + vSeed * 5.0, y * 2.6 - t * 1.9));
     float sway = (noise(vec2(t * 0.7, vSeed * 9.0)) - 0.5) * 0.35 * y;
@@ -95,7 +127,7 @@ export class FireView {
     g.instanceCount = 0;
     this.geometry = g;
     this.material = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 } },
+      uniforms: { uTime: { value: 0 }, uReal: flameReal },
       vertexShader: VERT,
       fragmentShader: FLAME_FRAG,
       transparent: true,

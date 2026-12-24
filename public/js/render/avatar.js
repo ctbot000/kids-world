@@ -13,6 +13,8 @@ import { BENCH_H, HIGH, LOW } from '../shared/piano.js';
 import { soulWeapon } from '../shared/souls.js';
 import { buildOf, FUR_COLORS, GROWN_UP, HAIR_COLORS, headOf, isPerson, lookScale, lookTall, SKIN_TONES } from '../shared/words.js';
 import { fishingRod } from './fishing-rod.js';
+import { FIST_Q, holdOf } from './life/holds.js';
+import { animalTail, fleshOut, FURS, HAIRS as REAL_HAIRS, putShoeExtras, putSkates, realAnimal, realArm, realExtra, realHat, realHead, realMug, realOutfit, realWings, redress, SKINS } from './life/people.js';
 import { STICK_LEN } from './mallow-model.js';
 import { heldRope, placeRope } from './jump-rope.js';
 import { soulWeaponModel } from './soul-models.js';
@@ -2967,7 +2969,7 @@ const GRIP = (() => {
 // hand's turn on the body (its fingers pointing forward and down, the palm
 // down and back, over the grip); bar, where the middle of the grip is in
 // the hand, under the palm and in the curl of the fingers.
-const FIST = { q: new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2 + 0.5, 0, 0)), bar: new THREE.Vector3(0, -0.062, -0.032) };
+const FIST = { q: FIST_Q, bar: new THREE.Vector3(0, -0.062, -0.032) };
 const scratch = { q: new THREE.Quaternion(), q2: new THREE.Quaternion(), e: new THREE.Euler(), v: new THREE.Vector3() };
 
 // The bench you sit on at the piano, its padded top where the root is and
@@ -2986,9 +2988,11 @@ function pianoBench() {
 }
 
 export class Avatar {
-  constructor(look, { name = '' } = {}) {
+  // real: in flesh, cloth and hair, as on a Real Island (render/life/people.js).
+  constructor(look, { name = '', real = false } = {}) {
     this.root = new THREE.Group();
     this.root.name = `avatar ${name}`;
+    this.real = real;
     this.look = null;
     this.phase = 0;
     this.blinkAt = 2 + Math.random() * 3;
@@ -2999,6 +3003,8 @@ export class Avatar {
     this.speed = 0;
     // On an animal: how far round it the legs reach (see shared/critters.js).
     this.ride = null;
+    // Riding along in a friend's vehicle, not driving it.
+    this.along = false;
     this.setLook(look);
     // At the piano: each hand where on the keys it is (0 the lowest key, 1
     // the highest; the left plays below the high C, the right from it) and
@@ -3008,7 +3014,7 @@ export class Avatar {
       { u: 0.3, to: 0.3, at: -Infinity, finger: 2 },
       { u: 0.7, to: 0.7, at: -Infinity, finger: 2 },
     ];
-    this.bench = pianoBench();
+    this.bench = real ? redress(pianoBench()) : pianoBench();
     // Each one's own place in idle rhythms (typing and its pauses), so
     // people side by side are never in step; and when their next sip is.
     this.quirk = Math.random() * 1000;
@@ -3040,7 +3046,8 @@ export class Avatar {
     const size = lookScale(look);
     this.size = size;
     // A kid's (or a grown-up's) skin is where an animal's fur is: face, neck and hands.
-    const fur = person ? (SKIN_TONES[look.skin] ?? SKIN_TONES.golden) : (FUR_COLORS[look.fur] ?? FUR_COLORS.white);
+    const [tones, furs, hairs] = this.real ? [SKINS, FURS, REAL_HAIRS] : [SKIN_TONES, FUR_COLORS, HAIR_COLORS];
+    const fur = person ? (tones[look.skin] ?? tones.golden) : (furs[look.fur] ?? furs.white);
     const skin = toon(fur);
     const shirt = shirtColor(look.shirt);
     const shirtMat = toon(shirt);
@@ -3049,6 +3056,11 @@ export class Avatar {
     body.scale.setScalar(size);
     this.body = body;
     this.root.add(body);
+    // (A real body has none of a toy's parts, only its joints.)
+    const { real } = this;
+    this.bones?.dispose();
+    this.bones = null;
+    const toy = (to, m) => real || to.add(m);
 
     const frog = look.animal === 'frog';
     // Trousers to go with the t-shirt, or with clothes that come with their own.
@@ -3069,16 +3081,16 @@ export class Avatar {
     for (const side of [-1, 1]) {
       const leg = new THREE.Group();
       leg.position.set(side * B.hipX, B.hip, 0);
-      leg.add(mesh(thighShape(B), pantsMat));
+      toy(leg, mesh(thighShape(B), pantsMat));
       const knee = new THREE.Group();
       knee.position.y = B.knee - B.hip;
-      knee.add(mesh(shinShape(B), pantsMat));
-      if (!frog) knee.add(mesh(torus(B.shin[2] + 0.001, 0.0105), seam, 0, B.hem - B.knee + 0.011, 0).rotateX(Math.PI / 2));
-      knee.add(mesh(sneakerSole(B.foot), toon(shoes?.sole ?? (frog ? darken(fur, 0.25) : '#f6f1ea')), 0, -B.knee, 0));
-      knee.add(mesh(sneakerUpper(B.foot), toon(shoes?.upper ?? (frog ? darken(fur, 0.1) : shoeFor(shirt))), 0, -B.knee, 0));
-      if (shoes || !frog) knee.add(mesh(sneakerTrim(B.foot), toon(shoes?.trim ?? '#ffffff'), 0, -B.knee, 0));
-      if (skates) this.wheels.push(...skateParts(knee, look.skates, B));
-      else if (bought) this.flames.push(...shoeExtras(knee, look.shoes, B, side));
+      toy(knee, mesh(shinShape(B), pantsMat));
+      if (!frog) toy(knee, mesh(torus(B.shin[2] + 0.001, 0.0105), seam, 0, B.hem - B.knee + 0.011, 0).rotateX(Math.PI / 2));
+      toy(knee, mesh(sneakerSole(B.foot), toon(shoes?.sole ?? (frog ? darken(fur, 0.25) : '#f6f1ea')), 0, -B.knee, 0));
+      toy(knee, mesh(sneakerUpper(B.foot), toon(shoes?.upper ?? (frog ? darken(fur, 0.1) : shoeFor(shirt))), 0, -B.knee, 0));
+      if (shoes || !frog) toy(knee, mesh(sneakerTrim(B.foot), toon(shoes?.trim ?? '#ffffff'), 0, -B.knee, 0));
+      if (skates) this.wheels.push(...(real ? putSkates(knee, SKATES[look.skates], B) : skateParts(knee, look.skates, B)));
+      else if (bought) this.flames.push(...(real ? putShoeExtras(knee, { ...SHOES[look.shoes], bouncy: look.shoes === 'bouncy' }, B, side, boltShape) : shoeExtras(knee, look.shoes, B, side)));
       leg.add(knee);
       body.add(leg);
       this.legs.push(leg);
@@ -3088,8 +3100,8 @@ export class Avatar {
     this.torso.position.y = B.hip;
     body.add(this.torso);
     // The seat of the jeans, with a pocket either side behind.
-    this.torso.add(mesh(loft(B.seat), pantsMat));
-    if (!frog) {
+    toy(this.torso, mesh(loft(B.seat), pantsMat));
+    if (!frog && !real) {
       const [y, , , back] = B.seat[3];
       const w = B.seat[3][1];
       this.torso.add(mesh(geo(`pockets|${w}`, () => bake([-1, 1].map((side) => ({ g: roundedBox(w * 0.46, w * 0.42, 0.012, 0.005), m: at(side * w * 0.4, y - 0.03, -back * 0.92, 1, 1, 1, 0.12, -side * 0.35, 0) })))), seam));
@@ -3099,17 +3111,17 @@ export class Avatar {
     // round the neck, and a star on the chest.
     const hem = B.shirt[0];
     const collar = B.shirt[B.shirt.length - 1];
-    this.torso.add(mesh(loft(B.shirt, { segs: 28, ends: [false, true] }), shirtMat));
-    this.torso.add(mesh(torus(hem[1], 0.009), band, 0, hem[0] + 0.006, (hem[2] - hem[3]) / 2, 1, (hem[2] + hem[3]) / 2 / hem[1], 1).rotateX(Math.PI / 2));
-    this.torso.add(mesh(torus(collar[1], 0.0105), band, 0, collar[0] - 0.004, 0.002, 1, collar[2] / collar[1], 1).rotateX(Math.PI / 2 - 0.12));
+    toy(this.torso, mesh(loft(B.shirt, { segs: 28, ends: [false, true] }), shirtMat));
+    toy(this.torso, mesh(torus(hem[1], 0.009), band, 0, hem[0] + 0.006, (hem[2] - hem[3]) / 2, 1, (hem[2] + hem[3]) / 2 / hem[1], 1).rotateX(Math.PI / 2));
+    toy(this.torso, mesh(torus(collar[1], 0.0105), band, 0, collar[0] - 0.004, 0.002, 1, collar[2] / collar[1], 1).rotateX(Math.PI / 2 - 0.12));
     const [badgeY, badgeSize] = B.badge;
     const chest = B.shirt.find(([y]) => y >= badgeY) ?? B.shirt[4];
     const badge = mesh(starShape(), toon(lighten(shirt, 0.65)), 0, badgeY, chest[2] - 0.002, badgeSize);
     badge.rotation.x = -0.12;
-    this.torso.add(badge);
+    toy(this.torso, badge);
     // A neck in the skin colour, up into the head.
     const [neckY, neckR, neckTop] = B.neck;
-    this.torso.add(mesh(lathe([[0, neckY], [neckR * 1.08, neckY + 0.004], [neckR * 1.02, neckY + 0.04], [neckR, (neckY + neckTop) / 2], [neckR * 0.97, neckTop], [0, neckTop + 0.004]], 16), skin));
+    toy(this.torso, mesh(lathe([[0, neckY], [neckR * 1.08, neckY + 0.004], [neckR * 1.02, neckY + 0.04], [neckR, (neckY + neckTop) / 2], [neckR * 0.97, neckTop], [0, neckTop + 0.004]], 16), skin));
     // Arms: a shoulder in its short sleeve, a bare arm down to the elbow, and
     // the forearm down to the hand.
     this.arms = [];
@@ -3120,12 +3132,12 @@ export class Avatar {
       arm.position.set(side * B.shoulder[1], B.shoulder[0], 0);
       // Turned about its length last (only ever to hold a mug: reachTo).
       arm.rotation.order = 'XZY';
-      arm.add(mesh(sleeveShape(B), shirtMat));
-      arm.add(mesh(torus(B.arm[2] * 1.22, 0.0068), band, 0, -B.sleeve + 0.005, 0).rotateX(Math.PI / 2));
-      arm.add(mesh(upperArmShape(B), skin));
+      toy(arm, mesh(sleeveShape(B), shirtMat));
+      toy(arm, mesh(torus(B.arm[2] * 1.22, 0.0068), band, 0, -B.sleeve + 0.005, 0).rotateX(Math.PI / 2));
+      toy(arm, mesh(upperArmShape(B), skin));
       const elbow = new THREE.Group();
       elbow.position.y = -B.arm[0];
-      elbow.add(mesh(forearmShape(B), skin));
+      toy(elbow, mesh(forearmShape(B), skin));
       const hand = new THREE.Group();
       hand.position.y = -B.arm[1];
       const rest = mesh(handShape(B.hand, side), skin);
@@ -3160,7 +3172,7 @@ export class Avatar {
     }
     // A toy weapon in the right hand, its grip in the palm.
     this.handsPlaying = false;
-    this.weapon = look.weapon ? weapon(look.weapon) : null;
+    this.weapon = look.weapon ? ((real && realArm(look.weapon)) || weapon(look.weapon)) : null;
     this.weaponKind = this.weapon ? look.weapon : null;
     // The Toy Bow's nocked arrow, gone from the string once it is shot.
     this.nock = this.weapon?.getObjectByName('arrow') ?? null;
@@ -3181,7 +3193,21 @@ export class Avatar {
     skull.scale.setScalar(H.k);
     this.head.add(skull);
     this.skull = skull;
-    if (person) {
+    if (real) fleshOut(this, look, B, { skin: fur, animal: person ? null : look.animal, shirt, pants, frog, shoes: { upper: shoes?.upper ?? (frog ? darken(fur, 0.1) : shoeFor(shirt)), sole: shoes?.sole ?? (frog ? darken(fur, 0.25) : '#f6f1ea'), trim: shoes?.trim ?? '#ffffff' }, bought: Boolean(skates ?? bought), pivot: H.pivot });
+    let realFace = null;
+    if (real && !person) {
+      const { eyes, sway } = realAnimal(this, look, fur);
+      this.eyes = eyes;
+      this.lidShut = 0;
+      this.sway = sway;
+    } else if (real) {
+      const hairColor = hairs[look.hairColor] ?? hairs.brown;
+      const { f, lids, sway } = realHead(this, look, B, { skin: fur, hairColor, head: headOf(look), place: { at: [0, B.hip + H.y, H.z], k: H.k }, covered: CROWN_HATS.includes(look.hat), fall: grown ? 1.15 : 1 });
+      realFace = f;
+      this.eyes = lids;
+      this.lidShut = lids.userData.shut;
+      this.sway = sway;
+    } else if (person) {
       const hairColor = HAIR_COLORS[look.hairColor] ?? HAIR_COLORS.brown;
       const f = faceFor(grown ? FACE_SHAPES.grown : FACE_SHAPES.kid, headOf(look));
       this.eyes = personFace(skull, f, fur, { ears: look.hair !== 'bob' && look.hair !== 'long', extra: grown ? (look.face ?? 'none') : 'none', hairColor, girl: look.gender === 'girl', shades: look.acc === 'sunglasses' });
@@ -3195,19 +3221,26 @@ export class Avatar {
       // An alien's antennae bob the way a ponytail swings.
       this.sway = skull.children.filter((o) => o.userData.ear && o.userData.rest !== undefined);
     }
-    this.hat = hat(skull, look.hat, shirt, person ? (look.hair === 'curly' ? 0.07 : 0.025) : 0, person);
+    this.hat = real ? realHat(this, look, shirt, realFace) : hat(skull, look.hat, shirt, person ? (look.hair === 'curly' ? 0.07 : 0.025) : 0, person);
     // Clothes from the shop, over all of it.
-    this.outfit = look.outfit ? dressUp(this, look.outfit, B) : null;
+    this.outfit = !look.outfit ? null : real ? realOutfit(this, look, B) : dressUp(this, look.outfit, B);
     // Flying gear on your back, over the clothes.
     const caped = look.outfit === 'cape' || look.outfit === 'robe';
-    this.wings = look.wings ? wingsOn(this, look.wings, B, caped) : null;
+    this.wings = !look.wings ? null : real ? realWings(this, look, B, caped) : wingsOn(this, look.wings, B, caped);
     // An accessory, over the clothes.
-    if (look.acc) accessorize(this, look.acc, B, look);
+    if (look.acc && real) realExtra(this, look, B);
+    else if (look.acc) accessorize(this, look.acc, B, look);
     // Under wings or a jet pack, a cape or a robe flies out less, to keep
     // clear of them.
     if (this.wings && caped && this.outfit) this.outfit = { ...this.outfit, flap: this.outfit.flap * 0.35 };
     const back = B.seat.reduce((most, ring) => Math.max(most, ring[3]), 0);
-    this.tail = tail(this.torso, look.animal, fur, new THREE.Vector3(0, -0.02, -back + 0.01));
+    const root = new THREE.Vector3(0, -0.02, -back + 0.01);
+    this.tail = real ? animalTail(look.animal, fur) : tail(this.torso, look.animal, fur, root);
+    if (real && this.tail) {
+      this.tail.position.copy(root);
+      this.tail.scale.setScalar(0.72);
+      this.torso.add(this.tail);
+    }
     // A cape or a robe hangs over a tail, which would poke through it.
     if (this.tail && (look.outfit === 'cape' || look.outfit === 'robe')) this.tail.visible = false;
     // Where the top of your head is sitting on the ground (dizzy), and how
@@ -3609,6 +3642,30 @@ export class Avatar {
         const reach = this.ride?.reach ?? 0.35;
         const knee = Math.max(1, reach);
         legs = [[-reach, -spread, knee, spread * 0.75], [-reach, spread, knee, -spread * 0.75]];
+        // On a Real Island, both hands on the wheel (or whatever there is in
+        // front to hold), and no bouncing in the seat.
+        const hold = this.real ? holdOf(this.ride) : null;
+        const [hip, apart, bent] = (this.along ? hold?.along : hold?.legs) ?? [];
+        if (hip) legs = [[hip, -apart, bent, apart * 0.75], [hip, apart, bent, -apart * 0.75]];
+        if (hold && this.along) {
+          // (A friend sitting behind, hands on their knees.)
+          bob = -this.rideDrop;
+          lean = 0.02;
+          armFwdL = armFwdR = -0.62;
+          armRaiseL = armRaiseR = 0.02;
+          bendL = bendR = 0.5;
+        } else if (hold) {
+          bob = Math.abs(Math.sin(this.phase)) * 0.006 - this.rideDrop;
+          lean = 0.04 + k * 0.03;
+          let held;
+          for (let i = 0; i < 9; i++) {
+            held = this.gripReach(bob, lean, hold.at, hold.q[1]);
+            if (held.ok) break;
+            lean += 0.05;
+          }
+          [armFwdR, armTwistR, armRaiseR, bendR] = held.arm;
+          [armFwdL, armTwistL, armRaiseL, bendL] = held.arm;
+        }
       }
     } else {
       bob = Math.sin(t * 2) * 0.006;
@@ -3765,7 +3822,7 @@ export class Avatar {
     elbowL.rotation.x = -bendL;
     elbowR.rotation.x = -bendR;
     this.holdMug(anim === ANIM.coffee);
-    this.holdBars(riding && Boolean(this.ride?.grips) && !this.emote && swung >= swing.secs, lean);
+    this.holdBars(riding && Boolean(this.ride?.grips || (this.real && !this.along && holdOf(this.ride))) && !this.emote && swung >= swing.secs, lean);
     this.holdRod(anim === ANIM.fish && !this.emote);
     if (this.stick) this.keepStick();
     this.holdRope(anim === ANIM.rope && !this.emote);
@@ -3812,6 +3869,7 @@ export class Avatar {
       const out = running ? 1 : moving ? 0.45 : anim === ANIM.fly || anim === ANIM.air || anim === ANIM.swim ? 1.3 : 0;
       const target = rest + flap * out + (out ? Math.sin(t * 9) * 0.05 * flap : Math.sin(t * 1.6) * 0.02);
       part.rotation.x += (target - part.rotation.x) * Math.min(1, dt * 8);
+      this.outfit.bend?.(part.rotation.x, t);
     }
     // A ponytail swings to and fro, pigtails from side to side; more on the move.
     // Wings beat flying and stir standing; a jet pack blazes flying, rocket
@@ -3849,7 +3907,8 @@ export class Avatar {
     if (this.eyes) {
       this.blinkAt -= dt;
       const closed = this.blinkAt < 0.12 || this.emote === 'sleepy' || this.emote === 'laugh' || ((lying || curled) && !this.emote);
-      if (this.lidShut) this.eyes.rotation.x = closed ? this.lidShut : 0;
+      if (typeof this.eyes.userData.blink === 'function') this.eyes.userData.blink(closed);
+      else if (this.lidShut) this.eyes.rotation.x = closed ? this.lidShut : 0;
       else this.eyes.scale.y = closed ? 0.12 : 1;
       if (this.blinkAt < 0) this.blinkAt = 2.5 + Math.random() * 3;
     }
@@ -3942,7 +4001,7 @@ export class Avatar {
     if (!grip) return;
     if (holding !== (this.mug?.parent === grip.group)) {
       if (holding) {
-        this.mug ??= coffeeMug();
+        this.mug ??= this.real ? realMug(MUG_R, MUG_H, MUG_HOLE) : coffeeMug();
         this.mug.position.copy(GRIP.mug);
         this.mug.quaternion.copy(GRIP.mugQ);
         grip.group.add(this.mug);
@@ -4000,9 +4059,10 @@ export class Avatar {
     }
     if (!holding) return;
     const body = scratch.q2.setFromEuler(scratch.e.set(lean, 0, 0));
+    const turn = this.ride.grips ? null : holdOf(this.ride)?.q;
     for (let i = 0; i < 2; i++) {
       const arm = scratch.q.setFromEuler(this.arms[i].rotation).multiply(new THREE.Quaternion().setFromEuler(this.elbows[i].rotation));
-      this.hands[i].userData.fist.group.quaternion.copy(body.clone().multiply(arm).invert().multiply(FIST.q));
+      this.hands[i].userData.fist.group.quaternion.copy(body.clone().multiply(arm).invert().multiply(turn?.[i] ?? FIST.q));
     }
   }
 
@@ -4014,7 +4074,7 @@ export class Avatar {
     const hand = this.hands[1];
     if (holding !== Boolean(this.rod?.parent)) {
       if (holding) {
-        this.rod ??= fishingRod();
+        this.rod ??= this.real ? redress(fishingRod()) : fishingRod();
         this.body.add(this.rod);
         this.weapon?.removeFromParent();
       } else {
@@ -4082,7 +4142,7 @@ export class Avatar {
     const hand = this.hands[1];
     if (holding !== Boolean(this.rope?.parent)) {
       if (holding) {
-        this.rope ??= heldRope();
+        this.rope ??= this.real ? redress(heldRope()) : heldRope();
         this.body.add(this.rope);
         this.weapon?.removeFromParent();
       } else {
@@ -4104,13 +4164,13 @@ export class Avatar {
   // grip at a lean, the body bob up: the grip from the root, in the body's
   // own size, less the fist's hold on it, turned back by the lean into the
   // torso; ok, whether the arm reaches it.
-  gripReach(bob, lean) {
+  gripReach(bob, lean, grips = this.ride.grips, turn = FIST.q) {
     const B = this.build;
-    const { grips, seat, z = 0 } = this.ride;
+    const { seat, z = 0 } = this.ride;
     const size = this.size;
     const at = new THREE.Vector3(grips[0], grips[1] - (seat - HIPS) - bob, grips[2] - z)
       .divideScalar(size)
-      .sub(scratch.v.copy(FIST.bar).multiplyScalar(B.hand).applyQuaternion(FIST.q));
+      .sub(scratch.v.copy(FIST.bar).multiplyScalar(B.hand).applyQuaternion(turn));
     at.y -= B.hip;
     at.applyEuler(scratch.e.set(-lean, 0, 0));
     const [a, b] = B.arm;
@@ -4164,9 +4224,16 @@ export class Avatar {
     // Only what shows: a weapon put away or a hidden hat does not count.
     const box = new THREE.Box3();
     const part = new THREE.Box3();
+    const point = new THREE.Vector3();
     const visit = (o) => {
       if (!o.visible) return;
       if (o.isMesh) {
+        if (o.isSkinnedMesh) {
+          // (Cloth goes with the bones in it, wherever they are.)
+          const n = o.geometry.attributes.position.count;
+          for (let i = 0; i < n; i += 5) box.expandByPoint(o.getVertexPosition(i, point).applyMatrix4(o.matrixWorld));
+          return;
+        }
         if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
         box.union(part.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
       }
@@ -4184,6 +4251,7 @@ export class Avatar {
 
   dispose() {
     this.root.removeFromParent();
+    this.bones?.dispose();
     this.shadow.removeFromParent();
     this.shadow.geometry.dispose();
     this.shadow.material.dispose();

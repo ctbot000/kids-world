@@ -5,6 +5,7 @@
 // is what balls and tubes stuck together can never look like.
 //
 // No three.js here: only numbers, so that it can be measured anywhere.
+import { grainNow } from './grain.js';
 
 export const lerp = (a, b, k) => a + (b - a) * k;
 export const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
@@ -14,18 +15,18 @@ export const smooth = (a, b, v) => {
 };
 
 // Melting two distances together, over a width of k.
-const smin = (a, b, k) => {
+export const smin = (a, b, k) => {
   if (k <= 0) return Math.min(a, b);
   const h = Math.max(k - Math.abs(a - b), 0) / k;
   return Math.min(a, b) - h * h * k * 0.25;
 };
-const smax = (a, b, k) => -smin(-a, -b, k);
+export const smax = (a, b, k) => -smin(-a, -b, k);
 
 // What every part knows: which bone it moves with and what it counts as
 // (tag, for the coat and the fur); the way the hair on it runs (a part's own
 // axis, the way flow says); how far its pull on the skin reaches (reach); and
 // on which side of the body it is (side), so a left leg never pulls the right.
-class Part {
+export class Part {
   constructor({ k = 0.03, bone = 0, tip = -1, tag = 'torso', flow = 1, side = 0, reach = 0.05, hair = null, cut = false }) {
     this.k = k;
     this.bone = bone;
@@ -144,6 +145,7 @@ export class Plate extends Part {
     this.th = th;
     this.cup = o.cup ?? 0;
     this.curl = o.curl ?? 0;
+    this.fine = Boolean(o.fine);
     this.l2 = len * len;
     this.rr = ra - rb;
     this.a2 = this.l2 - this.rr * this.rr;
@@ -215,6 +217,30 @@ export class Sculpture {
     return d;
   }
 
+  // The same in a box `half` across from its middle to its corners, the
+  // distance `mid` there: only the parts near enough to count in it.
+  within(x, y, z, half, mid) {
+    this.wide ??= Math.max(0, ...this.parts.map((p) => p.k));
+    const far = mid + half * 2.4 + this.wide * 2;
+    const near = Object.create(Sculpture.prototype);
+    near.wide = this.wide;
+    near.parts = [];
+    near.cuts = this.cuts;
+    near.cx = [];
+    near.cy = [];
+    near.cz = [];
+    near.cr = [];
+    for (let i = 0; i < this.parts.length; i++) {
+      if (Math.hypot(x - this.cx[i], y - this.cy[i], z - this.cz[i]) - this.cr[i] > far) continue;
+      near.parts.push(this.parts[i]);
+      near.cx.push(this.cx[i]);
+      near.cy.push(this.cy[i]);
+      near.cz.push(this.cz[i]);
+      near.cr.push(this.cr[i]);
+    }
+    return near;
+  }
+
   // The box round it all, widened by margin.
   bounds(margin) {
     const lo = [Infinity, Infinity, Infinity];
@@ -232,11 +258,14 @@ export class Sculpture {
 // Lines across a range from lo to hi, about `cell` apart, but as close as
 // each near [from, to, cell] asks for where it does.
 export function gridLines(lo, hi, cell, near = []) {
+  // (Where it is to be finer, a nose or an eye, coarse by less.)
+  const grain = grainNow();
+  const close = 1 + (grain - 1) * 0.3;
   const at = [lo];
   let c = lo;
   while (c < hi) {
-    let step = cell;
-    for (const [from, to, fine] of near) if (c + fine > from && c < to) step = Math.min(step, fine);
+    let step = cell * grain;
+    for (const [from, to, fine] of near) if (c + fine > from && c < to) step = Math.min(step, fine * close);
     c += step;
     at.push(c);
   }
@@ -245,6 +274,7 @@ export function gridLines(lo, hi, cell, near = []) {
 
 // The same, the same both sides of 0.
 export function mirrorLines(hi, cell, near = []) {
+  // (Down the middle as fine as ever: a nose is no wider than that.)
   const half = gridLines(cell / 2, hi, cell, near);
   return [...half.map((v) => -v).reverse(), ...half];
 }
@@ -299,10 +329,12 @@ export function skinOver(sculpture, xs, ys, zs, { mirrored = false } = {}) {
         const half = Math.hypot(xs[i1] - xs[bi], ys[j1] - ys[bj], zs[k1] - zs[bk]) / 2;
         const mid = sculpture.at(mx, my, mz);
         const clear = Math.abs(mid) > half * 1.6;
-        for (let k = bk; k <= k1; k++) {
-          for (let j = bj; j <= j1; j++) {
-            for (let i = bi; i <= i1; i++) {
-              field[i + j * nx + k * nxy] = clear ? mid : sculpture.at(xs[i], ys[j], zs[k]);
+        const near = clear || !sculpture.within ? sculpture : sculpture.within(mx, my, mz, half, mid);
+        // (Not the far sides: they are the next box's.)
+        for (let k = bk; k < Math.min(nz, bk + BLOCK); k++) {
+          for (let j = bj; j < Math.min(ny, bj + BLOCK); j++) {
+            for (let i = bi; i < Math.min(nx, bi + BLOCK); i++) {
+              field[i + j * nx + k * nxy] = clear ? mid : near.at(xs[i], ys[j], zs[k]);
             }
           }
         }
@@ -314,19 +346,28 @@ export function skinOver(sculpture, xs, ys, zs, { mirrored = false } = {}) {
   }
   const index = new Int32Array(nx * ny * nz).fill(-1);
   const points = [];
+  const tris = [];
+  // Which box of the grid each point is in (see nearBy).
+  const boxes = [];
+  const bx = Math.ceil(nx / BLOCK);
+  const by = Math.ceil(ny / BLOCK);
+  const dist2 = (a, b) => (points[a * 3] - points[b * 3]) ** 2 + (points[a * 3 + 1] - points[b * 3 + 1]) ** 2 + (points[a * 3 + 2] - points[b * 3 + 2]) ** 2;
+  const quad = (a, b, c, d, inside) => {
+    if (a < 0 || b < 0 || c < 0 || d < 0) return;
+    if (!inside) [b, d] = [d, b];
+    // Across the shorter way.
+    if (dist2(a, c) <= dist2(b, d)) tris.push(a, b, c, a, c, d);
+    else tris.push(a, b, d, b, c, d);
+  };
+  const d = new Float64Array(8);
   for (let k = 0; k < nz - 1; k++) {
     for (let j = 0; j < ny - 1; j++) {
       for (let i = 0; i < nx - 1; i++) {
         const o = i + j * nx + k * nxy;
-        let mask = 0;
-        const d = [];
-        for (let c = 0; c < 8; c++) {
-          const [a, b, e] = CORNERS[c];
-          const v = field[o + a + b * nx + e * nxy];
-          d.push(v);
-          if (v < 0) mask |= 1 << c;
-        }
-        if (mask === 0 || mask === 255) continue;
+        // All in, or all out: no skin here.
+        const v = field[o] < 0;
+        if (v === field[o + 1] < 0 && v === field[o + nx] < 0 && v === field[o + nxy] < 0 && v === field[o + nx + 1] < 0 && v === field[o + nxy + 1] < 0 && v === field[o + nx + nxy] < 0 && v === field[o + nx + nxy + 1] < 0) continue;
+        for (let c = 0; c < 8; c++) d[c] = field[o + CORNERS[c][0] + CORNERS[c][1] * nx + CORNERS[c][2] * nxy];
         let sx = 0;
         let sy = 0;
         let sz = 0;
@@ -343,30 +384,33 @@ export function skinOver(sculpture, xs, ys, zs, { mirrored = false } = {}) {
         }
         index[o] = points.length / 3;
         points.push(sx / n, sy / n, sz / n);
+        boxes.push(Math.floor(i / BLOCK) + bx * (Math.floor(j / BLOCK) + by * Math.floor(k / BLOCK)));
+        // The patches across the lines from this corner of it (the three other
+        // boxes round each are made already).
+        if (j > 0 && k > 0 && v !== field[o + 1] < 0) quad(index[o - nx - nxy], index[o - nxy], index[o], index[o - nx], v);
+        if (i > 0 && k > 0 && v !== field[o + nx] < 0) quad(index[o - 1 - nxy], index[o - 1], index[o], index[o - nxy], v);
+        if (i > 0 && j > 0 && v !== field[o + nxy] < 0) quad(index[o - 1 - nx], index[o - nx], index[o], index[o - 1], v);
       }
     }
   }
-  const tris = [];
-  const dist2 = (a, b) => (points[a * 3] - points[b * 3]) ** 2 + (points[a * 3 + 1] - points[b * 3 + 1]) ** 2 + (points[a * 3 + 2] - points[b * 3 + 2]) ** 2;
-  const quad = (a, b, c, d, inside) => {
-    if (a < 0 || b < 0 || c < 0 || d < 0) return;
-    if (!inside) [b, d] = [d, b];
-    // Across the shorter way.
-    if (dist2(a, c) <= dist2(b, d)) tris.push(a, b, c, a, c, d);
-    else tris.push(a, b, d, b, c, d);
+  // The sculpture as far as it counts round a point of the skin.
+  const near = new Map();
+  const nearBy = (at) => {
+    if (!sculpture.within) return sculpture;
+    const b = boxes[at];
+    let part = near.get(b);
+    if (!part) {
+      const i = (b % bx) * BLOCK;
+      const j = (Math.floor(b / bx) % by) * BLOCK;
+      const k = Math.floor(b / (bx * by)) * BLOCK;
+      const [i1, j1, k1] = [Math.min(nx - 1, i + BLOCK), Math.min(ny - 1, j + BLOCK), Math.min(nz - 1, k + BLOCK)];
+      const [x, y, z] = [(xs[i] + xs[i1]) / 2, (ys[j] + ys[j1]) / 2, (zs[k] + zs[k1]) / 2];
+      const half = Math.hypot(xs[i1] - xs[i], ys[j1] - ys[j], zs[k1] - zs[k]) / 2;
+      near.set(b, (part = sculpture.within(x, y, z, half + 0.008, Math.max(0, sculpture.at(x, y, z)))));
+    }
+    return part;
   };
-  for (let k = 0; k < nz; k++) {
-    for (let j = 0; j < ny; j++) {
-      for (let i = 0; i < nx; i++) {
-        const o = i + j * nx + k * nxy;
-        const v = field[o] < 0;
-        if (i < nx - 1 && j > 0 && j < ny - 1 && k > 0 && k < nz - 1 && v !== field[o + 1] < 0) quad(index[o - nx - nxy], index[o - nxy], index[o], index[o - nx], v);
-        if (j < ny - 1 && i > 0 && i < nx - 1 && k > 0 && k < nz - 1 && v !== field[o + nx] < 0) quad(index[o - 1 - nxy], index[o - 1], index[o], index[o - nxy], v);
-        if (k < nz - 1 && i > 0 && i < nx - 1 && j > 0 && j < ny - 1 && v !== field[o + nxy] < 0) quad(index[o - 1 - nx], index[o - nx], index[o], index[o - 1], v);
-      }
-    }
-  }
-  return { points: new Float32Array(points), tris };
+  return { points: new Float32Array(points), tris, nearBy };
 }
 
 // The way out of the surface at (x, y, z).

@@ -3018,7 +3018,7 @@ export class Room {
     if (!def) return;
     const now = this.now();
     if (msg.cmd === 'start') {
-      if (!def.start(now, this.online)) return;
+      if (!def.start(now, this.online, this.world.theme === 'real')) return;
       this.broadcast({ t: 'dwave', k: 'start', wave: def.wave, by: p.id });
       this.sendDefense();
       return;

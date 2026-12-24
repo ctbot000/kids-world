@@ -630,6 +630,8 @@ export function flyerCounts(theme) {
   if (theme === 'snowy') return { bird: 3, owl: 2, seagull: 2 };
   // Nothing circles the smoke of a volcano but the odd bird.
   if (theme === 'volcano') return { bird: 2, owl: 1 };
+  // Over a Real Island's cliffs, the gulls.
+  if (theme === 'real') return { bird: 4, owl: 1, bee: 3, seagull: 4 };
   return { bird: 3, owl: 1, bee: 3, seagull: 2 };
 }
 
@@ -757,6 +759,7 @@ export function bigCounts(theme) {
   if (theme === 'candy') return { unicorn: 3, pony: 1 };
   if (theme === 'flat') return { pony: 2, cow: 2, dog: 1 };
   if (theme === 'desert') return { camel: 2 };
+  if (theme === 'real') return { pony: 3, cow: 2, dog: 1 };
   if (theme === 'volcano') return {};
   return { pony: 2, cow: 2, elephant: 1, giraffe: 1, dog: 1 };
 }

@@ -4,6 +4,7 @@
 // out from the ground. (`toon` keeps the name it had when they were flat
 // cartoon paint.)
 import * as THREE from '../../vendor/three.module.js';
+import { Store } from './grain.js';
 
 const cache = new Map();
 
@@ -17,6 +18,11 @@ export const toyLight = {
 };
 // The studio's light (an environment map), once the renderer has made it.
 let studio = null;
+
+// What an island drawn as the real thing does to every toy's shader besides
+// (render/life/light.js lifePatch): its light, its weather and its air. key
+// tells such a shader from a toy's own.
+export const toyFinish = { patch: null, key: '' };
 
 // three's physical material, with the studio's light scaled by toyLight and
 // the rim light added. A copy (clone) is one too, with the same shader.
@@ -33,6 +39,11 @@ export class ToyMaterial extends THREE.MeshPhysicalMaterial {
         outgoingLight += uRimColor * uRim * toyRim * mix(vec3(1.0), diffuseColor.rgb, 0.5);
         #include <opaque_fragment>`,
       );
+    toyFinish.patch?.(shader, this);
+  }
+
+  customProgramCacheKey() {
+    return `${super.customProgramCacheKey()}|${toyFinish.key}`;
   }
 }
 
@@ -68,22 +79,34 @@ export function toyMaterial(params) {
 }
 
 // Any material of a kind of its own, lit by the studio all the same, now and
-// when the studio's light comes.
+// when the studio's light comes. (Known by a weak reference: one model's own
+// is let go of with it.)
 export function litByStudio(m) {
   m.envMap = studio;
-  made.add(m);
+  made.add(new WeakRef(m));
   return m;
 }
+
+// A copy of a toy's material for one model alone, to have a colour of its own.
+export const ownOf = (m) => litByStudio(m.clone());
 
 // The studio's light as it is now (made with the renderer, before any island).
 export const studioLight = () => studio;
 
-// The studio's light, for every toy there is and every one to come.
-export function setStudio(texture) {
+// The studio's light, for every toy there is and every one to come. (fresh:
+// their shaders made again for it, as one from a picture of another size
+// needs.)
+export function setStudio(texture, fresh = true) {
   studio = texture;
-  for (const m of [...cache.values(), ...made]) {
+  const light = (m) => {
     m.envMap = texture;
-    m.needsUpdate = true;
+    if (fresh) m.needsUpdate = true;
+  };
+  for (const m of cache.values()) light(m);
+  for (const ref of made) {
+    const m = ref.deref();
+    if (m) light(m);
+    else made.delete(ref);
   }
 }
 
@@ -124,7 +147,7 @@ export function jellyColor(group) {
 }
 
 // Shared shapes, made once.
-const geos = new Map();
+const geos = new Store();
 export function geo(key, make) {
   let g = geos.get(key);
   if (!g) {

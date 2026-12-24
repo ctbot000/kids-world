@@ -401,13 +401,24 @@ export class UI {
   // ------------------------------------------------ icons
 
   icon(id) {
-    let entry = this.icons.get(id);
+    // (On a Real Island, a photo of the real thing.)
+    const real = this.handlers.theme?.() === 'real';
+    const key = real ? `real ${id}` : id;
+    let entry = this.icons.get(key);
     if (!entry) {
-      entry = { url: null, promise: this.sweetIcon(id) ?? blockIcon(this.atlas, id, 64) };
+      entry = { url: null, promise: this.sweetIcon(id) ?? (real ? this.realIcon(id) : null) ?? blockIcon(this.atlas, id, 64) };
       entry.promise.then((url) => (entry.url = url));
-      this.icons.set(id, entry);
+      this.icons.set(key, entry);
     }
     return entry;
+  }
+
+  // What a Real Island makes of a block, a moment later: the renderer builds
+  // it and takes its picture (Renderer.portrait), furniture from its front.
+  realIcon(id) {
+    if (!this.handlers.portrait) return null;
+    const turn = B.BLOCKS[id].front === undefined ? -0.6 : Math.PI - 0.6;
+    return new Promise((resolve) => this.drawPic({ look: null, options: { block: id, turn, size: 128 }, done: (src) => resolve(src ?? blockIcon(this.atlas, id, 64)) }));
   }
 
   // A real sweet's is a picture of the thing itself, as the renderer draws
@@ -5742,7 +5753,8 @@ export class UI {
   lookPic(look, options, icon) {
     const draw = this.handlers.portrait;
     if (!draw) return icon;
-    const key = JSON.stringify([look, options]);
+    // (On a Real Island everything is drawn as real.)
+    const key = JSON.stringify([look, options, options?.critter || options?.stamp ? this.handlers.theme?.() : this.handlers.theme?.() === 'real']);
     this.pics ??= new Map();
     const cls = `look-pic${options?.body ? ' body' : ''}`;
     const url = this.pics.get(key);

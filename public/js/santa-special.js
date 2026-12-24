@@ -273,7 +273,7 @@ export class SpecialShow {
 
   makeDeer() {
     const look = this.mine ? this.g.profile.look : this.g.players.get(this.pid)?.look;
-    const m = new PetModel(DEER, shirtColor(look?.shirt));
+    const m = new PetModel(DEER, shirtColor(look?.shirt), { real: Boolean(this.renderer.life) });
     m.blinkAt = 0.95;
     m.shadow.visible = false;
     this.renderer.entities.add(m.group, m.shadow);

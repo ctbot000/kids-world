@@ -27,6 +27,7 @@ export const GATE_FINISH = {
 export const MIST = {
   '': ['#b9c0c8', '#eef1f4'],
   sunny: ['#5fc4f0', '#9ff0e0'],
+  real: ['#4f86a0', '#dbe6e6'],
   snowy: ['#cfe8ff', '#ffffff'],
   candy: ['#ff9fd2', '#c9a6ff'],
   desert: ['#ffcf5c', '#ffb48a'],

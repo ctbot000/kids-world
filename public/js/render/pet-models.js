@@ -11,7 +11,8 @@ import { PET_COATS } from '../shared/words.js';
 import { CritterModel, eyesOn, wingPair } from './critter-models.js';
 import { breedOf, isBreed } from './dog-breeds.js';
 import { DogRig } from './dog-model.js';
-import { bakeCached, blobShadow, capsule, cone, cylinder, glowSprite, lathe, mesh, onSurface, sphere, toon, torus } from './toon.js';
+import { realPet } from './life/companions.js';
+import { bakeCached, blobShadow, capsule, cone, cylinder, glowSprite, lathe, mesh, onSurface, ownOf, sphere, toon, torus } from './toon.js';
 
 const BLACK = '#2b2530';
 const PINK = '#ff9fb8';
@@ -110,7 +111,7 @@ function fourLegs(pivot, { x, front, back, top, len, r, color, paw, hoof = false
 // A collar round the neck at (x, y, z) of radius r, leaning back by lean,
 // in its own material (the owner's T-shirt colour), with a golden tag.
 function collar(parent, { y, z, r, lean, tag = true }) {
-  const band = toon('#ff6f6f').clone();
+  const band = ownOf(toon('#ff6f6f'));
   const c = new THREE.Group();
   c.position.set(0, y, z);
   c.rotation.x = Math.PI / 2 - lean;
@@ -618,9 +619,11 @@ const seatTops = new Map();
 // How high the top of a mount is there, standing still, measured once on a
 // model of its own: the highest point under where the pet sits (its saddle
 // left out, and anything up over it, such as a rotor or a balloon).
-function seatTop(type) {
-  if (seatTops.has(type)) return seatTops.get(type);
-  const m = new CritterModel(type, 0);
+// (On a Real Island the animals and vehicles have other shapes.)
+function seatTop(type, real) {
+  const key = real ? `${type}|real` : type;
+  if (seatTops.has(key)) return seatTops.get(key);
+  const m = new CritterModel(type, 0, real ? 'real' : undefined);
   // At rest, not caught mid-roll (a model starts at a random time, and a boat rocks).
   m.time = 0;
   m.update(0, 'idle', false, 0);
@@ -639,7 +642,7 @@ function seatTop(type) {
   // Over its body as it stands, which bobs as it goes (see petSeat).
   top -= m.body.position.y;
   m.dispose();
-  seatTops.set(type, top);
+  seatTops.set(key, top);
   return top;
 }
 
@@ -654,7 +657,7 @@ export function petSeat(mount) {
   const g = mount.group;
   const z = SEATS[mount.type] ?? -0.5;
   const yaw = g.rotation.y;
-  return { x: g.position.x + Math.sin(yaw) * z, y: g.position.y + seatTop(mount.type) + (mount.body?.position.y ?? 0), z: g.position.z + Math.cos(yaw) * z, yaw };
+  return { x: g.position.x + Math.sin(yaw) * z, y: g.position.y + seatTop(mount.type, mount.theme === 'real') + (mount.body?.position.y ?? 0), z: g.position.z + Math.cos(yaw) * z, yaw };
 }
 
 // How far its middle is out of each pose, for easing from one to the next.
@@ -667,9 +670,11 @@ function realDog(kind, coat, collarColor) {
 }
 
 export class PetModel {
-  // pet: { kind, coat }; collarColor: the colour of its owner's T-shirt.
-  constructor(pet, collarColor = '#ff6f6f') {
-    const parts = BUILDERS[pet.kind] ? BUILDERS[pet.kind](pet.coat) : realDog(isBreed(pet.kind) ? pet.kind : 'puppy', pet.coat, collarColor);
+  // pet: { kind, coat }; collarColor: the colour of its owner's T-shirt; real:
+  // as the animal itself, on a Real Island (render/life/).
+  constructor(pet, collarColor = '#ff6f6f', { real = false } = {}) {
+    this.play = null;
+    const parts = BUILDERS[pet.kind] ? (real && realPet(pet.kind, pet.coat, collarColor)) || BUILDERS[pet.kind](pet.coat) : realDog(isBreed(pet.kind) ? pet.kind : 'puppy', pet.coat, collarColor);
     Object.assign(this, parts);
     this.kind = BUILDERS[pet.kind] || isBreed(pet.kind) ? pet.kind : 'puppy';
     this.coat = pet.coat;
@@ -717,6 +722,10 @@ export class PetModel {
     }
     this.since += dt;
     this.track(Math.max(dt, 1e-3));
+    if (this.play) {
+      this.play(dt, pose, this);
+      return;
+    }
     if (this.dog) {
       this.dog.play(dt, pose, this.hs);
       return;

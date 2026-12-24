@@ -10,7 +10,7 @@
 // renderer's (render/renderer.js campfires).
 import * as THREE from '../../vendor/three.module.js';
 import { at, bake } from './gashapon-model.js';
-import { FLAME_FRAG } from './fire.js';
+import { FLAME_FRAG, flameReal } from './fire.js';
 
 // How each part takes the light: three's physical material settings.
 export const CAMPFIRE_FINISH = {
@@ -47,7 +47,7 @@ export const FLAME_VERT = /* glsl */ `
 // on a birthday cake (render/party-model.js).
 export const flameMaterial = () =>
   new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uReal: flameReal },
     vertexShader: FLAME_VERT,
     fragmentShader: FLAME_FRAG,
     transparent: true,

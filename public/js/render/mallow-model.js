@@ -5,6 +5,7 @@
 // the marshmallow up +y, the way the fishing rod is held.
 import * as THREE from '../../vendor/three.module.js';
 import { mallowColor } from '../shared/mallow.js';
+import { realMallow } from './life/mallow.js';
 import { cone, cylinder, mesh, toyMaterial } from './toon.js';
 
 // How long the stick is from its grip to the marshmallow's middle.
@@ -12,8 +13,10 @@ export const STICK_LEN = 0.52;
 
 // A marshmallow on a stick, its grip at the origin and the marshmallow up
 // +y. `brown` is how brown the marshmallow is already (shared/mallow.js);
-// group.userData.setBrown(brown) browns it further as it toasts.
-export function marshmallowStick(brown = 0) {
+// group.userData.setBrown(brown) browns it further as it toasts. `real`: as on
+// a Real Island (render/life/mallow.js).
+export function marshmallowStick(brown = 0, real = false) {
+  if (real) return realMallow(STICK_LEN, brown);
   const g = new THREE.Group();
   g.name = 'marshmallow';
   // The stick's own wood, and the marshmallow's material, which browns.

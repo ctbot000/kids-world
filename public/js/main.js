@@ -1384,6 +1384,7 @@ const titleHandlers = {
     else showDemoAvatar();
   },
   portrait: (look, options) => renderer.portrait(look, options),
+  theme: () => renderer.world?.theme,
   lookOpen: () => lookAtMe(true),
   lookDone: () => lookAtMe(false),
 };

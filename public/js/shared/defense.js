@@ -60,19 +60,21 @@ export const STONE_BACK = 2;
 export const LEAK = { blob: 1, mosquito: 1, king: 5, stinger: 2, cyclops: 3, rex: 3 };
 // The beasts among the blobs of each wave, each taking the place of two.
 export const WAVE_BEASTS = { 4: ['wolf'], 5: ['rattle'], 6: ['wolf', 'stinger'], 7: ['hawk', 'rattle'], 8: ['stinger', 'wolf', 'hawk'], 9: ['cyclops', 'wolf'], 10: ['rex', 'hawk', 'stinger'] };
+// The same on a Real Island, where every monster is a creature there is.
+export const WILD_WAVES = { 4: ['wolf'], 5: ['boar'], 6: ['wolf', 'stinger'], 7: ['hawk', 'boar'], 8: ['stinger', 'wolf', 'hawk'], 9: ['boar', 'wolf'], 10: ['boar', 'hawk', 'stinger'] };
 // What comes in wave n (1 to WAVES): how many little monsters (and one
 // more for each friend past the first, up to four), how many hearts each
 // has, how long between them, King Grumble's hearts (0: he stays home),
 // and how many mosquitos fly among them (none in the first wave, then more
-// and more, up to five).
-export function waveOf(n, players = 1) {
+// and more, up to five). wild: on a Real Island.
+export function waveOf(n, players = 1, wild = false) {
   return {
     blobs: 5 + n + Math.min(4, Math.max(0, players - 1)),
     hearts: Math.round(3 + 1.6 * (n - 1) + 0.12 * (n - 1) ** 2),
     every: Math.max(700, 1500 - 70 * n),
     king: n === Math.ceil(WAVES / 2) ? 40 : n === WAVES ? 120 : 0,
     mosquitos: n < 2 ? 0 : Math.min(5, 1 + Math.floor((n - 2) / 2)),
-    beasts: WAVE_BEASTS[n] ?? [],
+    beasts: (wild ? WILD_WAVES : WAVE_BEASTS)[n] ?? [],
   };
 }
 // The states a defense goes through: waiting for Start, a wave marching,
@@ -547,10 +549,10 @@ export class DefenseSim {
   }
 
   // Start pressed: the next wave's monsters on their way. players: how
-  // many friends are on the island.
-  start(now, players = 1) {
+  // many friends are on the island; wild: whether it is a Real Island.
+  start(now, players = 1, wild = false) {
     if (this.state !== 'ready') return false;
-    const w = waveOf(this.wave, players);
+    const w = waveOf(this.wave, players, wild);
     // The mosquitos spread through the wave, one between each run of blobs,
     // so they never all come at once.
     const total = w.blobs + w.mosquitos;

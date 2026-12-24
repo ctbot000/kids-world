@@ -31,6 +31,8 @@ import { PartBeam, soulShows, SpiritWolf } from './soul-fx.js';
 import { Meteor, RainbowBeam, ZapBolt } from './weapon-fx.js';
 import { isBoss } from '../shared/bosses.js';
 import { ANIM, Avatar, shirtHex, weapon } from './avatar.js';
+import { coarsely } from './grain.js';
+import { realArm } from './life/arms.js';
 import { CritterModel } from './critter-models.js';
 import { Drawings } from './drawings.js';
 import { RoboKits } from './robokits.js';
@@ -77,6 +79,9 @@ import { GigView, GIG_THEMES } from './gig/view.js';
 import { gigKey } from '../shared/gig/index.js';
 import { isVista } from './vista/themes.js';
 import { isReal } from './real.js';
+import { isLife } from './life/index.js';
+import { realCreature } from './life/monsters.js';
+import { sendAhead } from './life/paint.js';
 import { isCartoon } from './cartoon.js';
 
 // All of the biggest edit there can be, a huge tent on a hillside say.
@@ -117,6 +122,9 @@ export const QUALITY = {
   medium: { post: true, pixels: 2.6e6, samples: 0, ao: 0.4e6, aoSamples: 8, dof: false, shadows: 1024, fur: 10 },
   low: { post: false, pixels: Infinity, samples: 0, ao: 0, aoSamples: 0, dof: false, shadows: 0, fur: 5 },
 };
+// And of at most this many on a Real Island.
+const plainDepth = new THREE.MeshDepthMaterial();
+const LIFE_PIXELS = { high: 2.6e6, medium: 1.9e6, low: 2.6e6 };
 // Watching an island unseen (free), the camera backs off this far at most,
 // and sees at least this far, so a whole island is in sight.
 const FREE_DIST = 140;
@@ -131,14 +139,15 @@ const NOD_SHADOW_EXTENT = 24;
 // the screen's colours: dull colours a little richer (vibrance), a gentle S
 // of contrast, the shade a touch cooler and the light a touch warmer, and
 // the corners a little darker, as a page's are.
-function gradePass() {
-  return new ShaderPass(
+function gradePass(how = {}) {
+  const pass = new ShaderPass(
     new THREE.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: null },
         vibrance: { value: 0.25 },
         contrast: { value: 0.12 },
         vignette: { value: 0.2 },
+        lift: { value: 1 },
         cool: { value: new THREE.Color(0.95, 0.98, 1.06) },
         warm: { value: new THREE.Color(1.04, 1.01, 0.95) },
       },
@@ -148,6 +157,7 @@ function gradePass() {
         uniform float vibrance;
         uniform float contrast;
         uniform float vignette;
+        uniform float lift;
         uniform vec3 cool;
         uniform vec3 warm;
         varying vec2 vUv;
@@ -157,7 +167,7 @@ function gradePass() {
           float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
           float sat = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
           col = mix(vec3(l), col, 1.0 + vibrance * (1.0 - sat));
-          col = clamp(col, 0.0, 1.0);
+          col = pow(clamp(col, 0.0, 1.0), vec3(lift));
           col = mix(col, col * col * (3.0 - 2.0 * col), contrast);
           col *= mix(cool, warm, smoothstep(0.15, 0.85, l));
           vec2 d = (vUv - 0.5) * vec2(1.0, 0.8);
@@ -166,6 +176,27 @@ function gradePass() {
         }`,
     }),
   );
+  for (const [k, v] of Object.entries(how)) pass.uniforms[k].value = v;
+  return pass;
+}
+// On a Real Island, as a good lens and film have it: a little softer in the
+// shade, a little less gaudy, a shade darker in the corners.
+const PHOTO = { vibrance: -0.14, contrast: 0.1, vignette: 0.13, lift: 0.93, cool: new THREE.Color(0.985, 0.995, 1.015), warm: new THREE.Color(1.012, 1.002, 0.985) };
+
+// A stamp's blocks standing on a clod of turf a block wider all round than
+// they are.
+function stampOnTurf(key) {
+  const cells = stampByKey(key)?.cells ?? [];
+  const xs = cells.map((c) => c[0]);
+  const zs = cells.map((c) => c[2]);
+  const foot = Math.min(0, ...cells.map((c) => c[1]));
+  const out = [];
+  for (let x = Math.min(...xs) - 1; x <= Math.max(...xs) + 1; x++) {
+    for (let z = Math.min(...zs) - 1; z <= Math.max(...zs) + 1; z++) {
+      for (let y = foot - 1; y < 0; y++) out.push([x, y, z, y === -1 ? GRASS : DIRT]);
+    }
+  }
+  return [...out, ...cells.map(([x, y, z, id]) => [x, y, z, id])];
 }
 
 // Snow lying about: all the way from none to thick in 150 seconds of snow
@@ -423,16 +454,26 @@ export class Renderer {
     // light is, a film's, toned down into the screen's range, and the haze
     // far off.
     this.real = this.terrain.real;
-    this.gl.toneMapping = this.real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    // (A Real Island, life/: its own light, and a camera's eye for it.)
+    const wasLife = Boolean(this.life);
+    this.life = this.real?.life ? this.real : null;
+    this.effects.setToned(Boolean(this.life));
+    this.scene.environment = null;
+    this.gl.toneMapping = this.life ? THREE.CustomToneMapping : this.real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     this.gl.toneMappingExposure = 1;
     this.realFog = this.real ? new THREE.FogExp2(0xbfd8ee, 0.004) : null;
-    if ((wasReal !== Boolean(this.real) || wasCartoon !== Boolean(this.cartoon) || wasNod !== Boolean(this.nod) || wasBook !== Boolean(this.book) || wasGig !== Boolean(this.gig) || wasVista !== this.vistaOn) && this.level) {
+    if ((wasReal !== Boolean(this.real) || wasLife !== Boolean(this.life) || wasCartoon !== Boolean(this.cartoon) || wasNod !== Boolean(this.nod) || wasBook !== Boolean(this.book) || wasGig !== Boolean(this.gig) || wasVista !== this.vistaOn) && this.level) {
       this.buildFinish();
       this.resize();
     }
     this.focus.cloudY = world.H + 22;
     this.view.ready = false;
     this.plotMark.visible = false;
+    if (this.life) {
+      this.sendAhead();
+      this.life.paint();
+      this.unseen = true;
+    }
   }
 
   // An island of the Lost Kingdom shown: its renderer made (once) and given
@@ -501,7 +542,9 @@ export class Renderer {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     if (w < 2 || h < 2) return;
-    const ratio = Math.max(1, Math.min(this.ratio, Math.sqrt(this.finish.pixels / (w * h))));
+    // (Every dot of a Real Island costs more than twice as much to draw.)
+    const most = this.life ? Math.min(this.finish.pixels, LIFE_PIXELS[this.level] ?? Infinity) : this.finish.pixels;
+    const ratio = Math.max(1, Math.min(this.ratio, Math.sqrt(most / (w * h))));
     this.gl.setPixelRatio(ratio);
     this.gl.setSize(w, h, false);
     if (this.vistaReady) this.vista.resize(w, h, ratio);
@@ -562,8 +605,9 @@ export class Renderer {
       Object.assign(shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 1, far: this.real || this.cartoon || this.vistaOn ? 320 : 120 });
       shadow.camera.updateProjectionMatrix();
       const texel = (2 * extent) / q.shadows;
-      shadow.bias = -0.0005;
-      shadow.normalBias = 1.5 * texel;
+      // (On a Real Island a shadow starts right at the foot of what casts it.)
+      shadow.bias = this.life ? -0.0001 : -0.0005;
+      shadow.normalBias = (this.life ? 0.8 : 1.5) * texel;
       shadow.radius = 2;
     }
     // (The Lost Kingdom's picture is finished by its own renderer: vista/post.js.)
@@ -586,10 +630,17 @@ export class Renderer {
       ao.setGBuffer(scene.depthTexture);
       const sizeAo = ao.setSize.bind(ao);
       ao.setSize = (w, h) => {
-        const k = Math.min(1, Math.sqrt(q.ao / (w * h)));
+        const k = Math.min(1, Math.sqrt((this.life ? q.ao * 0.65 : q.ao) / (w * h)));
         sizeAo(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
       };
-      ao.updateGtaoMaterial({ radius: 0.8, distanceExponent: 1.6, thickness: 1.5, scale: 1.6, samples: q.aoSamples, distanceFallOff: 1 });
+      // (On a Real Island only close by, where things touch: how much sky each
+      // block sees is known already, life/light.js.)
+      ao.updateGtaoMaterial({ radius: this.life ? 0.42 : 0.8, distanceExponent: 1.6, thickness: this.life ? 0.3 : 1.5, scale: this.life ? 1.25 : 1.6, samples: this.life ? Math.min(8, q.aoSamples) : q.aoSamples, distanceFallOff: 1 });
+      if (this.life) {
+        // (Nor far off, where there is too little depth left to tell by.)
+        const m = ao.gtaoMaterial;
+        m.fragmentShader = m.fragmentShader.replace('vec3 viewNormal = getViewNormal(vUv);', 'if (-viewPos.z > 90.0) { gl_FragColor = vec4(1.0); return; }\n$&').replace('ao = pow(ao, scale);', 'ao = mix(pow(ao, scale), 1.0, smoothstep(45.0, 90.0, -viewPos.z));');
+      }
       ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
       post.passes.push(ao);
     }
@@ -600,6 +651,15 @@ export class Renderer {
     // On Toon Isle, a soft glow round whatever shines (lamps, sparkles, the
     // sun on the sea), and after the screen's colours, a storybook's.
     // (And in the Land of Nod, where lamps and stars and waves of light do.)
+    if (this.life) {
+      // (On a Real Island, the glare a lens has round the sun, its glints on
+      // the sea, fire and lamps: what counts as bright goes by its exposure.)
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.14, 0.7, 2);
+      // (One dot that came to nothing would be spread over the whole picture.)
+      const m = this.bloomPass.materialHighPassFilter;
+      m.fragmentShader = m.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = clamp(texture2D(tDiffuse, vUv), 0.0, 400.0);');
+      post.passes.push(this.bloomPass);
+    }
     if (this.cartoon || this.nod || this.gig) {
       // (On a stage of Melody Isle, only its lights: gig/view.js glow.)
       this.bloomPass = this.gig ? new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.5, 2.0) : this.nod ? new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.65, 1.25) : new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.5, 1.8);
@@ -609,6 +669,7 @@ export class Renderer {
     // that, where FXAA expects them.
     post.passes.push(new OutputPass());
     if (this.cartoon || this.nod) post.passes.push(gradePass());
+    if (this.life) post.passes.push(gradePass(PHOTO));
     if (!q.samples) post.passes.push(new FXAAPass());
     this.post = post;
   }
@@ -658,6 +719,10 @@ export class Renderer {
       return;
     }
     const post = this.post;
+    if (this.unseen) {
+      this.unseen = false;
+      this.sendAhead();
+    }
     if (!post) {
       gl.render(this.scene, this.camera);
       return;
@@ -672,6 +737,50 @@ export class Renderer {
       pass.render(gl, write, read, 0, false);
       if (pass.needsSwap) read = write;
     });
+    gl.setRenderTarget(null);
+  }
+
+  // The shaders of all there is to draw on a Real Island, of the shadows it
+  // casts and of the passes after it, sent to be compiled together
+  // (life/paint.js), not one after another as each is met: as soon as the
+  // land is there, for each who comes (model) before it is first drawn, and
+  // for all there is just before that.
+  sendAhead(model = null) {
+    const { gl, scene, camera, post, life } = this;
+    scene.fog = this.realFog;
+    scene.environment = life.env ?? life.sky.standIn;
+    const samples = life.samples();
+    const seen = model ? [] : [...samples];
+    (model ?? scene).traverseVisible((o) => {
+      if (o.material) seen.push(o);
+    });
+    const send = (each) => gl.compile({ traverse: each, traverseVisible() {} }, camera, scene);
+    gl.setRenderTarget(post?.scene ?? null);
+    send((f) => seen.forEach(f));
+    if (this.finish.shadows) {
+      // (As three draws them: in no haze, in a thing's own depth material or
+      // a plain one, of its far side, with its see-through parts left out.)
+      scene.fog = null;
+      send((f) => {
+        for (const o of seen) {
+          if (!o.castShadow) continue;
+          const m = Array.isArray(o.material) ? o.material[0] : o.material;
+          const depth = o.customDepthMaterial ?? plainDepth;
+          Object.assign(depth, { side: m.shadowSide ?? [THREE.BackSide, THREE.FrontSide, THREE.DoubleSide][m.side], map: m.map, alphaMap: m.alphaMap, alphaTest: m.alphaToCoverage ? 0.5 : m.alphaTest });
+          f(Object.create(o, { material: { value: depth } }));
+        }
+      });
+      scene.fog = this.realFog;
+    }
+    if (model) {
+      gl.setRenderTarget(null);
+      return;
+    }
+    life.far.sendAhead(samples);
+    const passes = (post?.passes ?? []).filter((pass) => pass.enabled);
+    for (const pass of passes) {
+      if (!(pass instanceof OutputPass)) sendAhead(gl, Object.values(pass).flat().filter((m) => m?.isMaterial), pass === passes.at(-1));
+    }
     gl.setRenderTarget(null);
   }
 
@@ -693,10 +802,11 @@ export class Renderer {
 
   addAvatar(pid, look, name) {
     this.removeAvatar(pid);
-    const a = new Avatar(look, { name });
+    const a = new Avatar(look, { name, real: Boolean(this.life) });
     a.pos = new THREE.Vector3();
     a.yaw = 0;
     this.entities.add(a.root, a.shadow);
+    if (this.unseen) this.sendAhead(a.root);
     this.avatars.set(pid, a);
     return a;
   }
@@ -718,16 +828,24 @@ export class Renderer {
   // a collar the colour of their T-shirt. critter: no one at all, but an
   // animal or vehicle of that type, for the toy box; stamp: the blocks of
   // that stamp, built on a patch of grass and seen from above; sweet: a real
-  // sweet of that kind (shared/sweets.js). undefined while something in it
+  // sweet of that kind (shared/sweets.js); block: that block, as a Real
+  // Island draws it (null on any other, or for one it cannot draw on its
+  // own: ui.js has the toy's picture). undefined while something in it
   // is still being made (render/sweets/oven.js): ask again next frame.
-  portrait(look, { body = false, turn = body ? 0.45 : 0, top = 0, near = 1.05, aim = 0.16 * near, size = 96, held = false, pet = false, critter = null, stamp = null, sweet = null } = {}) {
+  portrait(look, { body = false, turn = body ? 0.45 : 0, top = 0, near = 1.05, aim = null, size = 96, held = false, pet = false, critter = null, stamp = null, sweet = null, block = null } = {}) {
     const aspect = body ? 0.6 : 1;
-    const what = held ? look?.weapon : pet ? [look?.pet?.kind, look?.pet?.coat, look?.shirt] : critter || stamp ? [critter, stamp, this.world?.theme] : sweet ? { sweet } : (look ?? {});
-    const key = `${JSON.stringify([body, turn, top, near, aim, size, held, pet])}|${JSON.stringify(what)}`;
+    const what = held ? look?.weapon : pet ? [look?.pet?.kind, look?.pet?.coat, look?.shirt] : critter || stamp || block ? [critter, stamp, block, this.world?.theme] : sweet ? { sweet } : (look ?? {});
+    // (On a Real Island everyone, and all they have, is drawn as real.)
+    const real = Boolean(this.life);
+    const key = `${JSON.stringify([body, turn, top, near, aim, size, held, pet, real])}|${JSON.stringify(what)}`;
     let url = this.faces?.get(key);
     if (url) return url;
     const treat = sweet ? sweetModel(sweet) : null;
     if (sweet && !treat) return undefined;
+    // (Stood up as they are and seen from the side: the grain of their
+    // stuff goes by where they are.)
+    const built = real && (block || stamp) ? this.life.photo(block ? [[0, 0, 0, block]] : stampOnTurf(stamp)) ?? (block ? this.terrain.modelPhoto(block) : null) : null;
+    if (block && !built) return null;
     this.faces ??= new Map();
     // Every pick in Change me makes a new set; keep only so many.
     if (this.faces.size > 600) this.faces.clear();
@@ -737,10 +855,15 @@ export class Renderer {
       const scene = new THREE.Scene();
       const sun = new THREE.DirectionalLight(0xffffff, 2.2);
       sun.position.set(1.5, 3, 4);
-      scene.add(new THREE.HemisphereLight(0xdff2ff, 0x9fcf7f, 1.6), sun);
-      this.faceKit = { scene, sun, camera: new THREE.PerspectiveCamera(30, 1, 0.05, 20), sizes: new Map() };
+      const sky = new THREE.HemisphereLight(0xdff2ff, 0x9fcf7f, 1.6);
+      scene.add(sky, sun);
+      this.faceKit = { scene, sun, sky, camera: new THREE.PerspectiveCamera(30, 1, 0.05, 20), sizes: new Map() };
     }
-    const { scene, sun, camera } = this.faceKit;
+    const { scene, sun, sky, camera } = this.faceKit;
+    // (Real cloth and skin, brighter than toys' colours are, in less light;
+    // real things in the round light of the studio.)
+    sun.intensity = built ? 1.7 : real ? 1.5 : 2.2;
+    sky.intensity = built ? 0 : real ? 0.75 : 1.6;
     let frame = this.faceKit.sizes.get(`${W}x${H}`);
     if (!frame) {
       const target = new THREE.WebGLRenderTarget(W, H, { samples: 4 });
@@ -756,10 +879,12 @@ export class Renderer {
     camera.updateProjectionMatrix();
     // The light turns with them, to light whichever side is seen.
     sun.position.set(1.5, 3, 4).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn > Math.PI / 2 ? Math.PI : 0);
-    const a = held || pet || critter || stamp || sweet ? null : new Avatar(look);
-    const animal = pet ? new PetModel(look.pet, shirtHex(look.shirt)) : null;
-    const beast = critter ? new CritterModel(critter, 1, this.world?.theme) : null;
-    const thing = held ? weapon(look.weapon) : (animal?.group ?? beast?.group ?? treat ?? (stamp ? this.stampModel(stamp) : null));
+    const [a, animal, beast, thing] = coarsely(real ? (size > 200 ? 1.25 : 1.8) : 1, () => {
+      const animal = pet ? new PetModel(look.pet, shirtHex(look.shirt), { real }) : null;
+      const beast = critter ? new CritterModel(critter, 1, this.world?.theme) : null;
+      const thing = held ? ((real && realArm(look.weapon)) || weapon(look.weapon)) : (animal?.group ?? beast?.group ?? treat ?? built?.group ?? (stamp ? this.stampModel(stamp) : null));
+      return [thing ? null : new Avatar(look, { real }), animal, beast, thing];
+    });
     a?.update(0, ANIM.idle, 0);
     animal?.update(0, 'sit');
     beast?.update(0, 'idle', false);
@@ -771,13 +896,15 @@ export class Renderer {
       // A weapon pointing up and to the right, turned a little to show its
       // sides; a pet turned as asked: framed to fit whatever its shape.
       if (held) thing.rotation.set(0.35, 0.5, -0.8);
-      else thing.rotation.y = turn;
+      else if (!built) thing.rotation.y = turn;
       // A critter's hidden parts (what it carries, a splash) left out, and the
       // glow of a soul weapon, or of a reindeer's nose.
-      const box = critter || stamp || held || animal?.glow ? shownBox(thing) : new THREE.Box3().setFromObject(thing);
+      const box = built?.box ?? (critter || stamp || held || animal?.glow) ? (built?.box ?? shownBox(thing)) : new THREE.Box3().setFromObject(thing);
       const mid = box.getCenter(new THREE.Vector3());
-      const far = (box.getSize(new THREE.Vector3()).length() / 2 / Math.sin(THREE.MathUtils.degToRad(15))) * (stamp ? 0.78 : animal?.dog ? 0.68 : 0.82);
-      camera.position.set(mid.x, mid.y + far * (stamp ? 0.55 : 0.15), mid.z + far);
+      const far = (box.getSize(new THREE.Vector3()).length() / 2 / Math.sin(THREE.MathUtils.degToRad(15))) * (built ? 0.9 : stamp ? 0.78 : animal?.dog ? 0.68 : 0.82);
+      const round = built ? -turn : 0;
+      camera.position.set(mid.x + Math.sin(round) * far, mid.y + far * (stamp || block ? 0.55 : 0.15), mid.z + Math.cos(round) * far);
+      if (built) sun.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), round);
       camera.lookAt(mid);
       camera.far = Math.max(20, far * 3);
       camera.updateProjectionMatrix();
@@ -789,12 +916,24 @@ export class Renderer {
       camera.lookAt(0, high / 2 - 0.01, 0);
     } else {
       // Framed from the chin to just over the hat, seen a little from above.
-      const mid = head - aim;
-      camera.position.set(0, mid + 0.06 * near, near);
+      let far = near;
+      let mid = head - (aim ?? 0.16 * near);
+      if (real && aim === null) {
+        // (A real head is smaller, and as high up as it is.)
+        const at = a.head.getWorldPosition(new THREE.Vector3()).y;
+        const box = shownBox(a.head);
+        const low = Math.max(box.min.y, at - (look.animal === 'kid' || look.animal === 'grownup' ? 0.26 : 0.2));
+        far = Math.max(0.62, ((box.max.y - low) / 2 + 0.03) / Math.tan(THREE.MathUtils.degToRad(15)) + 0.14) * (near / 1.05);
+        mid = (box.max.y + low) / 2;
+      }
+      camera.position.set(0, mid + 0.06 * far, far);
       camera.lookAt(0, mid, 0);
     }
+    this.life?.portrait(true);
+    scene.environment = built ? this.life.studio : null;
+    scene.environmentIntensity = 0.62;
     const day = [toyLight.studio.value, toyLight.rim.value, toyLight.rimColor.value.clone()];
-    toyLight.studio.value = 1;
+    toyLight.studio.value = real ? 0.55 : 1;
     toyLight.rim.value = 0.25;
     toyLight.rimColor.value.set(1, 0.97, 0.9);
     const gl = this.gl;
@@ -802,17 +941,20 @@ export class Renderer {
     gl.setRenderTarget(target);
     gl.setClearColor(0x000000, 0);
     gl.clear();
+    if (real) gl.compile(scene, camera);
     gl.render(scene, camera);
     gl.readRenderTargetPixels(target, 0, 0, W, H, pixels);
     gl.setRenderTarget(was.target);
     gl.setClearColor(was.color, was.alpha);
     [toyLight.studio.value, toyLight.rim.value] = day;
     toyLight.rimColor.value.copy(day[2]);
+    this.life?.portrait(false);
     a?.dispose();
     thing?.removeFromParent();
+    built?.dispose();
     animal?.dispose();
     beast?.dispose();
-    if (stamp) this.faceKit.stamps?.clear();
+    if (stamp) this.faceKit?.stamps?.clear();
     camera.far = 20;
     // Read back bottom row first: turned the right way up.
     const ctx = canvas.getContext('2d');
@@ -861,9 +1003,9 @@ export class Renderer {
   // The island's sea bridges out past its edge (shared/sea-bridges.js
   // lanesOf: `lanes` on `world`, the island with code `here`), drawn on out
   // over the sea to the islands they lead to (fars, by code: what far.js
-  // knows of them) — on an island of blocks.
+  // knows of them) — on an island of blocks, or a Real one.
   setSeaBridges(world, lanes, here = '', fars = new Map()) {
-    this.seaBridges.set(world, this.plainBlocks(world) ? lanes : [], here, fars);
+    this.seaBridges.set(world, this.plainBlocks(world) || (this.life && world === this.world) ? lanes : [], here, fars);
   }
 
   plainBlocks(world) {
@@ -878,7 +1020,7 @@ export class Renderer {
   // where it was (sea-bridges.js placeFar, from the island you left).
   // Whether it could; if not, setWorld (and build it) as ever.
   crossOver(world, place) {
-    const plain = (theme) => !isReal(theme) && !isCartoon(theme) && !isVista(theme) && !nodKey(theme) && !bookKey(theme) && !gigKey(theme);
+    const plain = (theme) => !isReal(theme) && !isLife(theme) && !isCartoon(theme) && !isVista(theme) && !nodKey(theme) && !bookKey(theme) && !gigKey(theme);
     if (!this.plainBlocks(this.world) || !plain(world.theme)) return false;
     const far = this.seaBridges.takeFar(world);
     if (!far) return false;
@@ -918,6 +1060,7 @@ export class Renderer {
     this.removeCritter(id);
     const m = new CritterModel(type, id, this.world?.theme);
     this.entities.add(m.group, m.shadow);
+    if (this.unseen) this.sendAhead(m.group);
     this.critters.set(id, m);
     return m;
   }
@@ -932,7 +1075,7 @@ export class Renderer {
   // A player's pet ({ kind, coat }), in a collar of this colour.
   addPet(pid, pet, collar) {
     this.removePet(pid);
-    const m = new PetModel(pet, collar);
+    const m = new PetModel(pet, collar, { real: Boolean(this.life) });
     this.entities.add(m.group, m.shadow);
     this.pets.set(pid, m);
     return m;
@@ -962,8 +1105,9 @@ export class Renderer {
   // (beasts.js).
   addMonster(id, kind = 'blob') {
     this.removeMonster(id);
-    // The Wild Isle's animals as real ones (real-animals.js).
-    const m = isRealAnimal(kind, Boolean(this.real) || this.vistaOn) ? new RealAnimal(kind, this.world?.theme) : kind === 'nest' ? new NestModel() : kind === 'king' ? new KingModel(this.world?.theme, STOMP.reach) : isBoss(kind) ? makeBoss(kind, this.world?.theme) : isBeast(kind) ? makeBeast(kind, this.world?.theme) : kind === 'mosquito' ? new MosquitoModel(this.world?.theme, id) : kind === 'queen' ? new QueenMosquitoModel(this.world?.theme, id) : kind === 'spider' ? new SpiderModel(this.world?.theme, id) : kind === 'mole' ? new MoleModel(this.world?.theme, id) : kind === 'snapper' ? new SnapperModel(this.world?.theme, id) : kind === 'shroom' ? new ShroomModel(this.world?.theme, id) : kind === 'mummy' ? new MummyModel(this.world?.theme, id) : kind === 'skybat' ? new SkyBatModel(this.world?.theme, id) : kind === 'balloon' ? new BalloonBlobModel(this.world?.theme, id) : kind === 'jelly' ? new JellyModel(this.world?.theme, id) : kind === 'saucer' ? new SaucerModel(this.world?.theme, id) : kind === 'raven' ? new RavenModel() : kind === 'falcon' ? new FalconModel() : kind === 'wisp' ? new WispModel() : new MonsterModel(this.world?.theme, kind, id);
+    // The Wild Isle's animals as real ones (real-animals.js), and a Real
+    // Island's (life/monsters.js).
+    const m = (this.life && realCreature(kind, id)) || (isRealAnimal(kind, Boolean(this.real) || this.vistaOn) ? new RealAnimal(kind, this.world?.theme) : kind === 'nest' ? new NestModel() : kind === 'king' ? new KingModel(this.world?.theme, STOMP.reach) : isBoss(kind) ? makeBoss(kind, this.world?.theme) : isBeast(kind) ? makeBeast(kind, this.world?.theme) : kind === 'mosquito' ? new MosquitoModel(this.world?.theme, id) : kind === 'queen' ? new QueenMosquitoModel(this.world?.theme, id) : kind === 'spider' ? new SpiderModel(this.world?.theme, id) : kind === 'mole' ? new MoleModel(this.world?.theme, id) : kind === 'snapper' ? new SnapperModel(this.world?.theme, id) : kind === 'shroom' ? new ShroomModel(this.world?.theme, id) : kind === 'mummy' ? new MummyModel(this.world?.theme, id) : kind === 'skybat' ? new SkyBatModel(this.world?.theme, id) : kind === 'balloon' ? new BalloonBlobModel(this.world?.theme, id) : kind === 'jelly' ? new JellyModel(this.world?.theme, id) : kind === 'saucer' ? new SaucerModel(this.world?.theme, id) : kind === 'raven' ? new RavenModel() : kind === 'falcon' ? new FalconModel() : kind === 'wisp' ? new WispModel() : new MonsterModel(this.world?.theme, kind, id));
     this.entities.add(m.group, m.shadow);
     this.monsters.set(id, m);
     return m;
@@ -1212,6 +1356,7 @@ export class Renderer {
     // Snap in at once (never show the inside of a wall), ease back out.
     this.camDist = dist < (this.camDist ?? dist) ? dist : this.camDist + (dist - this.camDist) * Math.min(1, dt * 3);
     this.camera.position.copy(v.smooth).addScaledVector(dir, this.camDist);
+    if (this.life && collide && !this.free) this.life.ground.keepOver(this.camera.position);
     this.camera.lookAt(v.smooth);
     this.finishCamera(dt);
     if (Math.abs(v.shiftNow) > 1e-3) {
@@ -1703,7 +1848,8 @@ export class Renderer {
     this.hemi.color.copy(env.top).lerp(tmpC.setRGB(1, 0.98, 0.94), 0.5);
     this.hemi.groundColor.setRGB(0.55, 0.62, 0.45).multiplyScalar(0.5 + 0.5 * env.day);
     this.hemi.intensity = 1.05 + 0.65 * env.day + 0.8 * flash;
-    if (this.real) {
+    if (this.life) this.lifeFrame(dt, state, env, flash);
+    else if (this.real) {
       // A real sky (real.js) instead of the cartoon one, and real light: a
       // bright sun, the sky's own blue light, the haze far off.
       this.real.frame(dt, env, state.weather, this.camera, this.nearFade);
@@ -1740,8 +1886,8 @@ export class Renderer {
     }
     // The toys give back less of the studio's light at night, and the light
     // round their edges takes the sky's colour.
-    toyLight.studio.value = 0.3 + 0.7 * env.day;
-    toyLight.rim.value = 0.08 + 0.17 * env.day;
+    toyLight.studio.value = this.life ? 1 : 0.3 + 0.7 * env.day;
+    toyLight.rim.value = this.life ? 0 : 0.08 + 0.17 * env.day;
     toyLight.rimColor.value.copy(env.top).lerp(WHITE, 0.55);
     if (this.finish.shadows) {
       this.sweepIn -= dt;
@@ -1766,7 +1912,7 @@ export class Renderer {
     this.terrain.update(state.focus, 6);
     this.terrain.updateVisibility(this.camera.position, fogFar);
     this.terrain.animate(this.time, state.time, state.satIn, state.swinging);
-    this.seaBridges.frame(this.camera.position, fogFar);
+    this.seaBridges.frame(this.camera.position, fogFar, { dt, camera: this.camera, shadows: this.finish.shadows > 0 ? this.shadowExtent : 0 });
     this.fires.update(dt, state.focus);
     this.campfireSparks(dt, state.focus);
     this.effects.update(dt);
@@ -1788,6 +1934,41 @@ export class Renderer {
       this.scene.updateMatrixWorld();
       this.camera.updateMatrixWorld();
     }
+  }
+
+  // Each frame on a Real Island (life/): the real sky, and all the light
+  // there is from it.
+  lifeFrame(dt, state, env, flash) {
+    const { life } = this;
+    life.frame(dt, env, state.weather, this.camera, this.nearFade, { focus: state.focus, snow: this.snow, flash, reach: this.shadowExtent, shadows: this.finish.shadows > 0, feet: this.feetNear(this.camera.position) });
+    for (const o of [this.sky.dome, this.sky.sun, this.sky.moon, this.sky.clouds, this.sky.rainbow]) o.visible = false;
+    if (this.scene.environment !== life.env) {
+      this.scene.environment = life.env;
+      setStudio(life.env);
+    }
+    this.realFog.color.copy(env.fog);
+    this.realFog.density = 0.0012;
+    this.scene.fog = this.realFog;
+    this.sun.color.copy(life.sun);
+    this.sun.intensity = 1;
+    this.aimSun(state.focus, life.sunWay);
+    this.hemi.color.setRGB(0.75, 0.85, 1);
+    this.hemi.groundColor.setRGB(0.5, 0.5, 0.5);
+    this.hemi.intensity = 18 * flash;
+    this.gl.toneMappingExposure = life.exposure;
+    if (this.bloomPass) this.bloomPass.threshold = 1.7 / life.exposure;
+  }
+
+  // Those on foot nearest the camera, for the grass to bend round.
+  feetNear(eye) {
+    const all = [];
+    for (const m of [this.avatars, this.critters, this.pets, this.monsters]) {
+      for (const o of m.values()) {
+        const p = (o.root ?? o.group)?.position;
+        if (p && Math.abs(p.x - eye.x) < 16 && Math.abs(p.z - eye.z) < 16) all.push(p);
+      }
+    }
+    return all.sort((a, b) => a.distanceToSquared(eye) - b.distanceToSquared(eye)).slice(0, 4);
   }
 
   // Each frame on an island of the Lost Kingdom (vista/): the sun and the

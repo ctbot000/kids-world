@@ -15,12 +15,14 @@ import * as B from './blocks.js';
 import { busesClearOf, CRITTER_INFO, maxCritters, placeAircraft, placeBig, placeBuses, placeDragon, placeFlyers, placePolar, placeScooters, placeSea, placeVehicles, scaleCounts } from './critters.js';
 import { fbm } from './noise.js';
 import { makeGrowWorld } from './grow.js';
+import { layLand } from './realland.js';
 import { Rng, hash2 } from './rng.js';
 import { fruitTree, oakTree, pineTree, candyTree, cactus, palmTree, katsuraTree, placeTemplate } from './stamps.js';
 import { World } from './world.js';
 
 export const THEMES = [
   { key: 'sunny', name: 'Sunny Island', icon: '🏝️', blurb: 'Beaches, fruit trees and flowers' },
+  { key: 'real', name: 'Real Island', icon: '🌊', blurb: 'Everything looks real: the sea, the woods, even what you build' },
   { key: 'snowy', name: 'Snowy Island', icon: '❄️', blurb: 'Snow, pine trees and frozen ponds' },
   { key: 'candy', name: 'Candy Island', icon: '🍭', blurb: 'Frosting hills and lollipop trees' },
   { key: 'desert', name: 'Desert Island', icon: '🏜️', blurb: 'Golden dunes, cacti and a palm oasis' },
@@ -123,6 +125,10 @@ export function palette(theme) {
       return { rockAt: 99, top: B.GRASS, under: B.DIRT, deep: B.STONE, beach: B.PEBBLES, cliff: B.STONE, flowers: [B.BLUEBELL, B.DAISY, B.MUSHROOM], grass: B.TALL_GRASS, path: B.PEBBLES };
     case 'desert':
       return { top: B.SAND, under: B.SAND, deep: B.STONE, beach: B.SAND, flowers: [], grass: 0 };
+    // A Real Island, drawn as the real thing (render/life/): dark volcanic
+    // rock under it all (realland.js).
+    case 'real':
+      return { top: B.GRASS, under: B.DIRT, deep: B.BASALT, beach: B.SAND, flowers: [B.DAISY, B.COSMOS, B.BLUEBELL], grass: B.TALL_GRASS };
     case 'volcano':
       return { top: B.BASALT, under: B.STONE, deep: B.STONE, beach: B.BASALT, flowers: [B.TULIP, B.COSMOS], grass: 0 };
     default:
@@ -136,6 +142,7 @@ export function generate({ seed = 1, theme = 'sunny', name = 'My Island', size =
   // A Grow Island is open sea and nothing else, whatever its size (grow.js).
   if (theme === 'grow') return { world: makeGrowWorld({ seed, name, sea, H }), critters: [], fruit: null, mines: [], defense: null };
   const world = new World({ W, H, D, sea, theme, seed, name });
+  if (theme === 'real') return generateReal(world, seed, defense);
   // How much more there is of everything than on a cozy island: by area, and side to side.
   const area = (W * D) / (128 * 128);
   const more = (n) => Math.round(n * area);
@@ -653,6 +660,57 @@ export function generate({ seed = 1, theme = 'sunny', name = 'My Island', size =
       if (!CRITTER_INFO[critters[i].type].vehicle) critters.splice(i, 1);
     }
   }
+  return { world, critters, fruit, mines, defense: road };
+}
+
+// A Real Island: its land and all that grows on it (realland.js), then its
+// animals, jewels, mines, vehicles and (for tower defense) road, found
+// places for as on any other island.
+function generateReal(world, seed, defense) {
+  const rng = new Rng(seed);
+  const pal = palette('real');
+  const fruit = rng.pick(B.FRUIT_ITEMS);
+  const { heights, mountains, trees, spawn, land } = layLand(world, seed, fruit);
+  const { W, D } = world;
+  const critters = [];
+  const spot = (test) => {
+    for (let tries = 0; tries < 600; tries++) {
+      const x = rng.int(4, W - 5);
+      const z = rng.int(4, D - 5);
+      if (test(x, z)) return { x: x + 0.5, y: world.top(x, z) + 1, z: z + 0.5 };
+    }
+    return null;
+  };
+  const meadow = (x, z) => {
+    const h = heights[x * D + z];
+    return h > world.sea + 1 && world.get(x, h, z) === B.GRASS && !B.SOLID[world.get(x, h + 1, z)] && world.top(x, z) === h && Math.hypot(x - spawn.x, z - spawn.z) > 4;
+  };
+  for (const [type, n] of Object.entries(scaleCounts({ bunny: 5, sheep: 4, duck: 3, butterfly: 5 }, world))) {
+    for (let i = 0; i < n; i++) {
+      const p = type === 'duck' ? land.pond : null;
+      const s = p ? { x: p.x + rng.range(-2, 2), y: world.sea + p.level + 1, z: p.z + rng.range(-2, 2) } : spot(meadow);
+      if (s) critters.push({ type, ...s });
+    }
+  }
+  critters.push(...placeFlyers(world, rng), ...placeSea(world, rng), ...placeBig(world, rng));
+  const mines = digMines(world, heights, mountains, pal, new Rng(seed ^ 0x51ed2705), spawn);
+  if (mines.length) clearWays(world, mines, trees, critters);
+  hideGems(world, new Rng(seed ^ 0x2c1b3c6d));
+  const vehicles = placeVehicles(world, new Rng(seed ^ 0x4cf5ad43), mines);
+  critters.push(...vehicles);
+  let road = null;
+  if (defense) {
+    const made = buildDefense(world, new Rng(seed ^ 0x3c6ef372 ^ 0x9e3779b9), { pal, trees, critters, mines });
+    if (made) {
+      road = made.defense;
+      critters.splice(0, critters.length, ...made.critters);
+    }
+  }
+  const buses = placeBuses(world, new Rng(seed ^ 0x3243f6a8), busesClearOf(vehicles, [], road));
+  critters.push(...buses);
+  const aircraft = placeAircraft(world, new Rng(seed ^ 0x13198a2e), busesClearOf([...vehicles, ...buses], [], road));
+  critters.push(...aircraft);
+  critters.push(...placeScooters(world, new Rng(seed ^ 0x85ebca6b), busesClearOf([...vehicles, ...buses, ...aircraft], [], road)));
   return { world, critters, fruit, mines, defense: road };
 }
 

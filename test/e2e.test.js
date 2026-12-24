@@ -874,6 +874,64 @@ test('a pinch only zooms, never builds, a third finger down included; the finger
   await page.browserContext().close();
 });
 
+test('a Real Island from the menu: all of it and everyone on it drawn real, a brick put down with a click stands there as painted stone, the toy box shows the real things, and it is real again once opened again', { skip }, async () => {
+  const page = await openPlayer(base + '?p2p=1');
+  await makeIsland(page, { online: false, theme: 'Real Island' });
+  const drawn = () =>
+    page.evaluate(() => {
+      const { game, renderer } = window.kidsWorld;
+      return { theme: game.world.theme, real: Boolean(renderer.life), me: Boolean(game.players.get(game.pid).avatar.real) };
+    });
+  assert.deepEqual(await drawn(), { theme: 'real', real: true, me: true });
+  // What is drawn of the cell: how high the island's own models reach in it.
+  const { cell, at } = await spotNear(page, 3, 0, { bare: true });
+  const above = { ...cell, y: cell.y + 1 };
+  const reach = (c) =>
+    page.evaluate(async (c) => {
+      const THREE = await import('./vendor/three.module.js');
+      const kw = window.kidsWorld;
+      kw.step(1 / 60, 5);
+      const ray = new THREE.Raycaster(new THREE.Vector3(c.x + 0.5, c.y + 1.5, c.z + 0.5), new THREE.Vector3(0, -1, 0), 0, 1.4);
+      const [hit] = ray.intersectObject(kw.renderer.life.plots.group, true).filter((h) => h.object.visible);
+      return hit ? Math.round((hit.point.y - c.y) * 100) / 100 : 0;
+    }, c);
+  assert.equal(await reach(above), 0, 'nothing there yet');
+  await page.keyboard.press('6');
+  await page.mouse.click(at.x, at.y);
+  await until(page, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) !== 0, above);
+  const put = await blockAt(page, above);
+  assert.equal(BLOCKS[put].category, 'bricks', 'the red brick of the hotbar, put down with a click');
+  let high = 0;
+  for (let tries = 0; high < 0.9 && tries < 40; tries++) high = await reach(above);
+  assert.equal(high, 1, 'and drawn, a block high');
+  // The toy box: pictures of the real things, not the toy ones.
+  await page.click('#btn-toybox');
+  await clickButton(page, 'Home', '#modal');
+  await until(page, () => {
+    const { icons } = window.kidsWorld.ui;
+    const real = [...icons.keys()].filter((k) => String(k).startsWith('real'));
+    return real.length > 10 && real.every((k) => icons.get(k).url?.startsWith('data:image/'));
+  });
+  await page.keyboard.press('Escape');
+  // Leaving saves it; it opens again as it was, and still real.
+  await page.click('#btn-settings');
+  await clickButton(page, 'Leave island', '#modal');
+  await until(page, () => !document.getElementById('title').hidden);
+  await clickButton(page, 'My islands');
+  await clickButton(page, 'Play', '#modal');
+  await inGame(page);
+  assert.deepEqual(await drawn(), { theme: 'real', real: true, me: true });
+  assert.equal(await blockAt(page, above), put, 'the brick is where it was');
+  // And an ordinary island after it is a toy one, with you a toy again.
+  await page.click('#btn-settings');
+  await clickButton(page, 'Leave island', '#modal');
+  await until(page, () => !document.getElementById('title').hidden);
+  await makeIsland(page, { online: false });
+  assert.deepEqual(await drawn(), { theme: 'sunny', real: false, me: false });
+  assert.deepEqual(pageErrors, []);
+  await page.browserContext().close();
+});
+
 test('a gem rock is dug out with a click into the basket, for keeps; a jewel from the basket is put down and picked up again', { skip }, async () => {
   const page = await openPlayer(base + '?p2p=1');
   await makeIsland(page, { online: false });
@@ -7921,7 +7979,7 @@ test('the Stock Exchange stamp from the toy box goes down with a click: its tick
   await until(page, () => window.kidsWorld.market.snapshot);
   const painted = await page.evaluate(async () => {
     const kw = window.kidsWorld;
-    const { strip, screen } = kw.renderer.terrain.stockMaterials;
+    const { strip, screen } = kw.renderer.terrain.stuff('stock');
     const { COMPANIES } = await import('/js/shared/stocks.js');
     let tickers = 0;
     kw.renderer.terrain.group.traverse((o) => {

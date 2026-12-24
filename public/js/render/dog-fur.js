@@ -7,7 +7,7 @@
 // a dog in full fur costs the GPU less than a pet made of thirty balls. Fewer
 // layers are drawn the smaller it looks, and none at all from far off.
 import * as THREE from '../../vendor/three.module.js';
-import { litByStudio, ToyMaterial } from './toon.js';
+import { litByStudio, toyFinish, ToyMaterial } from './toon.js';
 
 // The layers, the ones to leave out first at the end. Drawn in this order, any
 // first few are spread evenly from root to tip.
@@ -94,6 +94,8 @@ uniform float uDither;
 uniform float uLocks;
 uniform int uPattern;
 uniform vec2 uPatScale;
+uniform float uLeather;
+uniform float uFine;
 varying vec3 vRest;
 varying vec4 vCoat;
 varying vec4 vSkin;
@@ -151,6 +153,57 @@ float coatPattern(vec3 p) {
     float n = patNoise(q + vec3(0.0, 0.0, 0.0)) + 0.5 * patNoise(q * 3.0);
     return smoothstep(0.2, -0.75, sin(n * 9.0 + p.z * uPatScale.x * 1.5)) * 0.8;
   }
+  if (uPattern == 4) {
+    // Giraffe: brown patches, a pale net between them.
+    vec3 q = p * uPatScale.x;
+    q += (vec3(patNoise(q * 1.3), patNoise(q * 1.3 + 9.0), patNoise(q * 1.3 + 17.0)) - 0.5) * 0.7;
+    vec3 i = floor(q);
+    float d1 = 9.0;
+    float d2 = 9.0;
+    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+      vec3 c = i + vec3(float(x), float(y), float(z));
+      float d = length(q - (c + 0.15 + 0.7 * furHash(c + 3.0).xyz));
+      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+    }
+    return smoothstep(uPatScale.y, uPatScale.y + 0.07, d2 - d1);
+  }
+  if (uPattern == 7) {
+    // A thick hide: a net of fine creases, and longer folds across it.
+    vec3 q = p * uPatScale.x * 1.9;
+    q += (vec3(patNoise(q * 0.4), patNoise(q * 0.4 + 9.0), patNoise(q * 0.4 + 17.0)) - 0.5) * 2.2;
+    vec3 i = floor(q);
+    float d1 = 9.0;
+    float d2 = 9.0;
+    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+      vec3 c = i + vec3(float(x), float(y), float(z));
+      float d = length((q - (c + 0.15 + 0.7 * furHash(c + 3.0).xyz)) * vec3(0.8, 1.35, 0.8));
+      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+    }
+    float net = 1.0 - smoothstep(0.0, uPatScale.y, d2 - d1);
+    vec3 w = p + (vec3(patNoise(p * 9.0), patNoise(p * 9.0 + 5.0), patNoise(p * 9.0 + 11.0)) - 0.5) * 0.09;
+    float fold = 1.0 - smoothstep(0.0, 0.07, abs(patNoise(w * vec3(4.0, 34.0, 5.0)) - 0.5));
+    fold *= smoothstep(0.35, 0.65, patNoise(p * 5.0 + 3.0));
+    return max(net * 0.42, fold * 0.95);
+  }
+  if (uPattern == 5 || uPattern == 6) {
+    // Zebra: stripes across its body, bending to run round its legs and rump.
+    // Tiger: the same, broken and thin.
+    vec3 q = p * uPatScale.x;
+    float leg = smoothstep(0.62, 0.42, p.y);
+    float rump = smoothstep(-0.12, -0.5, p.z) * (1.0 - leg);
+    float head = smoothstep(0.62, 0.85, p.z);
+    float along = p.z + (p.y - 0.75) * (0.25 - rump * 1.5);
+    along = mix(along, p.y * 1.25, leg);
+    along = mix(along, p.z * 0.8 - p.y * 0.75, head);
+    float n = patNoise(p * vec3(5.0, 4.0, 7.0)) - 0.5 + (patNoise(p * 14.0) - 0.5) * 0.25;
+    float s = sin(along * uPatScale.x * 6.2831853 + n * (uPattern == 6 ? 4.2 : 2.0) + sign(p.x) * (uPattern == 6 ? 1.1 : 0.25));
+    float wide = uPatScale.y;
+    if (uPattern == 6) {
+      wide += (patNoise(p * vec3(6.0, 5.0, 3.0) + 5.0) - 0.35) * 1.6 + smoothstep(0.75, 0.5, p.y) * 0.35;
+      return smoothstep(wide, wide + 0.3, s);
+    }
+    return smoothstep(wide - 0.12, wide + 0.12, s);
+  }
   return 1.0;
 }
 `;
@@ -206,7 +259,8 @@ const FRAGMENT_COLOR = /* glsl */ `
   if (pick.z > top) { top = pick.z; fine = uPal[2]; }
   if (pick.w > top) { fine = uPal[3]; }
   // From far off, each hair too small to see, the colours just add up.
-  float near = (1.0 - smoothstep(0.004, 0.02, across)) * smoothstep(0.0, 0.016, furLen);
+  float near = (1.0 - smoothstep(0.004, 0.02, across)) * smoothstep(0.0, 0.016, furLen) * uFine;
+  float creased = uPattern == 7 ? coatPattern(vRest) * (1.0 - smoothstep(0.01, 0.05, across)) : 0.0;
   vec3 col = mix(even, fine, mix(0.25, 1.0, near));
   col *= mix(1.0, 0.86 + 0.26 * hair.w, near);
   #ifdef FUR_LAYER
@@ -218,7 +272,13 @@ const FRAGMENT_COLOR = /* glsl */ `
   // Darker in the folds, where the light does not reach; and leather.
   col *= mix(0.42, 1.0, vAO);
   col = mix(col, vSkin.rgb * mix(0.55, 1.0, vAO), vSkin.a);
-  diffuseColor.rgb = col;
+  // (Deep in a mouth on a Real Island, no light at all.)
+  #ifdef FUR_DEEP
+    float furDeep = 1.0 - smoothstep(0.05, 0.2, vAO);
+  #else
+    const float furDeep = 0.0;
+  #endif
+  diffuseColor.rgb = col * (1.0 - furDeep);
 `;
 
 // A coat's two materials: for the skin itself and for its layers of fur.
@@ -227,19 +287,30 @@ class FurMaterial extends ToyMaterial {
     super.onBeforeCompile(shader);
     Object.assign(shader.uniforms, this.userData.uniforms);
     shader.vertexShader = (VERTEX_TOP + shader.vertexShader).replace('#include <begin_vertex>', VERTEX_BEGIN);
-    shader.fragmentShader = (FRAGMENT_TOP + shader.fragmentShader)
+    shader.fragmentShader = ((toyFinish.key ? '#define FUR_DEEP\n' : '') + FRAGMENT_TOP + shader.fragmentShader)
       .replace('#include <color_fragment>', FRAGMENT_COLOR)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= 1.0 - furDeep;\nmaterial.specularF90 *= 1.0 - furDeep;')
       // A wet nose and lips; matt fur that the light scatters in.
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.28, vSkin.a * vSkin.a);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, uLeather, vSkin.a * vSkin.a);')
       .replace(
         '#include <normal_fragment_begin>',
         `#include <normal_fragment_begin>
-        normal = normalize(normal + (hair.yzx - 0.5) * 0.5 * near * (1.0 - vSkin.a));`,
+        normal = normalize(normal + (hair.yzx - 0.5) * 0.5 * near * (1.0 - vSkin.a));
+        if (uPattern == 7) {
+          // Its creases, pressed in.
+          vec3 sx = dFdx(-vViewPosition);
+          vec3 sy = dFdy(-vViewPosition);
+          vec3 r1 = cross(sy, normal);
+          vec3 r2 = cross(normal, sx);
+          float det = dot(sx, r1);
+          vec3 lean = sign(det) * (-dFdx(creased) * r1 - dFdy(creased) * r2) * 0.012 * uFine;
+          normal = normalize(abs(det) * normal - lean);
+        }`,
       );
   }
 
   customProgramCacheKey() {
-    return `dog-fur-${this.defines?.FUR_LAYER ? 1 : 0}`;
+    return `dog-fur-${this.defines?.FUR_LAYER ? 1 : 0}|${toyFinish.key}`;
   }
 }
 
@@ -256,9 +327,12 @@ export function furMaterials(coat, fur) {
     uLocks: { value: fur.locks ?? 0.14 },
     uPattern: { value: coat.pattern ?? 0 },
     uPatScale: { value: new THREE.Vector2(coat.patScale ?? 8, coat.patAt ?? 0.5) },
+    uLeather: { value: coat.wet ?? 0.28 },
+    // How much each hair stands out from the next.
+    uFine: { value: fur.fine ?? 1 },
   };
   const make = (layer) => {
-    const m = new FurMaterial({ color: '#ffffff', metalness: 0, roughness: 0.82, envMapIntensity: 0.34 });
+    const m = new FurMaterial({ color: '#ffffff', metalness: 0, roughness: fur.rough ?? 0.82, envMapIntensity: fur.sheen ?? 0.34 });
     m.userData.uniforms = uniforms;
     if (layer) m.defines = { ...m.defines, FUR_LAYER: 1 };
     return litByStudio(m);
