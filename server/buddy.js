@@ -213,12 +213,13 @@ const SIZES = ['small', 'medium', 'big'];
 
 // The shape of an answer in JSON, as the local model gives it: it calls no
 // tools reliably (Fallback.act). action "build" with a stamp puts the stamp
-// down; with "build", what to build (or on its own island, its next build).
+// down; with "build", what to build (or on its own island, its next build);
+// "take_down" with "build" says which of its builds to take down.
 export const ANSWER_SCHEMA = {
   type: 'object',
   properties: {
     say: { type: 'string' },
-    action: { type: 'string', enum: ACTIONS },
+    action: { type: 'string', enum: [...ACTIONS, 'stop_building', 'take_down'] },
     stamp: { type: 'string', enum: ['none', ...STAMP_KEYS] },
     build: { type: 'string' },
     remember: { type: 'string' },
@@ -265,17 +266,35 @@ export const TALK_TOOLS = [
   ),
 ];
 
+// Words an answer in JSON gives, '' for a way of saying there are none: a
+// small model fills in a field it has nothing for with "none".
+const given = (v) => (typeof v === 'string' && !/^["'\s]*(?:none|nothing|empty|null|n\/a|no|-|없음)?["'.\s]*$/iu.test(v) ? v.trim() : '');
+
+// What an answer in JSON says, as the line it is, or as two when it is too
+// long for one: broken after the last sentence that fits (its emoji too).
+function linesOf(say) {
+  const text = say.trim();
+  const fits = [...text].slice(0, CHAT_MAX).join('');
+  if (fits === text) return [text];
+  const first = fits.match(/^.*[.!?…~](?:\s*\p{Extended_Pictographic}\uFE0F?)*(?=\s)/su)?.[0] ?? text;
+  return [first, text.slice(first.length)];
+}
+
 // An answer in JSON (ANSWER_SCHEMA) as the tool calls it stands for. who:
 // the name of the friend it answers, whom "remember" is about.
 export function callsOf(answer, { who = '' } = {}) {
   const a = answer && typeof answer === 'object' ? answer : {};
   const calls = [];
-  if (typeof a.say === 'string' && a.say.trim()) calls.push({ name: 'say', args: { text: a.say } });
-  const what = typeof a.build === 'string' ? a.build.trim() : '';
-  if (a.action === 'build' && STAMP_KEYS.includes(a.stamp)) calls.push({ name: 'stamp', args: { key: a.stamp } });
+  if (typeof a.say === 'string') for (const text of linesOf(a.say)) if (text.trim()) calls.push({ name: 'say', args: { text: text.trim() } });
+  const what = given(a.build);
+  if (a.action === 'stop_building') calls.push({ name: 'stop_building', args: {} });
+  else if (a.action === 'take_down') calls.push({ name: 'take_down', args: { which: what } });
+  // A stamp named is one to put down, whatever the action says beside it.
+  else if (STAMP_KEYS.includes(a.stamp)) calls.push({ name: 'stamp', args: { key: a.stamp } });
   else if (a.action === 'build' || what) calls.push({ name: 'build', args: { what } });
-  else if (DOINGS.includes(a.action)) calls.push({ name: 'do', args: { action: a.action } });
-  if (typeof a.remember === 'string' && a.remember.trim() && who) calls.push({ name: 'remember', args: { who, fact: a.remember } });
+  if (DOINGS.includes(a.action)) calls.push({ name: 'do', args: { action: a.action } });
+  const fact = given(a.remember);
+  if (fact && who) calls.push({ name: 'remember', args: { who, fact } });
   return calls.map((c, k) => ({ id: `json_${k}`, ...c }));
 }
 
@@ -336,20 +355,26 @@ export const IDEA_SCHEMA = {
   required: ['what', 'size', 'say', 'for'],
 };
 
-// The ready-made builds (builds.js) by the words for them, to build one of
-// them when asked without its model's designs.
+// The ready-made builds (builds.js), as its model is told of them.
+const BY_HEART = PROJECTS.map((p) => p.name.replace('itself', 'yourself')).join(', ');
+
+// The ready-made builds by the words for them, to build one of them when
+// asked without its model's designs.
 const READY_WORDS = {
-  castle: /castle|palace|fort\b|궁전/u,
+  // (성, a castle, only as a word of its own: 완성 and 성공 have it too.)
+  castle: /castle|palace|fort\b|궁전|(?<!\p{L})성(?:을|이|은|도|이랑|하고)?(?!\p{L})/u,
   lighthouse: /lighthouse|등대/u,
   rocket: /rocket|spaceship|space ship|로켓|우주선/u,
   statue: /statue|robot|동상|로봇/u,
-  treehouse: /tree ?house|나무 ?집/u,
+  treehouse: /tree ?house|나무 ?집|트리 ?하우스/u,
   maze: /maze|labyrinth|미로/u,
   'ferris-wheel': /ferris|big wheel|관람차/u,
   pyramid: /pyramid|피라미드/u,
-  trampolines: /trampoline|트램펄린/u,
-  cake: /cake|케이크/u,
+  trampolines: /trampoline|트램[펄폴플]린|방방/u,
+  cake: /cake|케이크|케익/u,
 };
+const BIG_WORDS = /\b(?:big|giant|huge|large|enormous)\b|(?<!\p{L})큰|커다란|거대/u;
+const readyKey = (what) => Object.keys(READY_WORDS).find((k) => READY_WORDS[k].test(what.toLowerCase()));
 
 // The words of a build's name as friends say them ("letters" as "letter"),
 // without the little ones.
@@ -463,7 +488,7 @@ By yourself you also pop monsters that come at your friends.
 
 Things you know about the game, to help: Build, Pick up, Paint and Hills tools, and Undo. 🔬 Micro Bricks, last in the toy box's Bricks tab, picks the Micro tool: tiny bricks, 8 to a block's side, in 24 colours, put down with ➕, taken away with ➖ (or a right-click) and painted with 🎨, a plate at a time (1, 2×2 or 4×4) on the side tapped, for the details a whole brick is too big for (a face, a window frame, a flower, a word on a sign); not on Grow Islands. You use them too: what you build gets its small details in micro bricks, and you can make a whole little thing of them. The toy box (E) has bricks, furniture and stamps like a house, a castle tower, a fountain, a circus tent, a birthday party, a stock exchange. Last in its Candy tab are real sweets (donuts, cakes, gummy bears, bingsu, a chocolate fountain and more): put one on a table and press Q beside it to eat a piece. The stock market (📈 Stocks in the shop, or Q at a Stock Terminal) has real companies at their real prices in Seoul, Tokyo and New York, a coin being worth a dollar; the shares are pretend and bought with game coins. You never say which share to buy. F flies (Space up, Shift down). Q rides a pony or a dolphin standing beside it. A fun park island has a real roller coaster (hop in its train at the station with Q; it goes up the lift hill, down the drop and round a loop by itself, and you get off back at the station), a Ferris wheel and a merry-go-round (walk up and press Q to hop on; they go round by themselves). A racing island has a race track with go-karts: drive over the checkered finish line to start your lap clock, go all the way round and cross it again for your lap time. An escape island has an escape house of three locked rooms, solved together: in room 1 press the coloured buttons (Q) in the order the stars over 1, 2, 3, 4 show; in room 2 open the crate the treasure map marks with an X to find the key; in room 3 count the stars of each colour and turn each dial to its number to open the way out. Nobody can dig through its walls, and once everyone has left it locks up again with new puzzles. A zoo island has a big zoo: a ZOO gate with a café and a gift shop, a loop of path round exhibits of giraffes, zebras and a rhino on the savanna, lions on their rock, elephants, tigers, pandas, a polar bear, penguins and hippos (steps down to a window under the water), kangaroos, monkey island and a flamingo lagoon, and a petting farm to walk into through its gate. Lions, tigers, zebras, hippos, rhinos and pandas can be ridden, and every zoo animal is in the toy box. Tap 🏁 Race! in a go-kart to race: everyone in a kart lines up, robot drivers take the other karts, three laps, first over the line wins. A pet comes from 🐾 My pet. The 🛒 Shop sells fruit, vegetables, shells and jewels from your basket for coins, for running shoes, wings, roller skates (Roller Skates and Light-up Skates: on in place of shoes, faster on the ground, gliding on when you let go), toy weapons, clothes (a Cozy Scarf and a Royal Robe just for looks; a Hero Cape jumps higher, Knight Armor halves monster bumps, a Fire Suit swims in lava without burning), HP potions (Y drinks one, filling HP up at once) and vegetables to plant. In a thunderstorm lightning can set trees and grass on fire, and the fire spreads to what grows next to it (never to what anybody built); stay out of the flames and put a fire out by tapping it with the watering can. Farming: plant a carrot, strawberry, tomato, corn, pumpkin or watermelon from your basket on grass or farmland, water it with the watering can from the toy box's Farm tab (rain waters it too) to grow it twice as fast, and tap it when it is ripe to pick two. Fishing: stand at the edge of a pond or the sea facing the water and press Q (or tap Fish) to cast; the fish that will bite swims in under the water and circles the bobber, so you can see what kind it is; a twitch is only a nibble (striking then scares it off); when the bobber goes right under, press Q (or tap Strike!) quick to hook it; then hold Q (or hold the button) to reel it in, letting go when the line meter goes red or the line snaps, and not letting go too long or it swims off. Big fish (trout, pufferfish, the rare golden fish) run and leap and fight hard. A minnow, a perch, a clownfish, a trout, a pufferfish or a golden fish goes in your basket (or now and then a seashell, a pearl or an old boot). Fish sell for 2 coins. Jump on a monster, or swing at it with X up close: a swing sweeps round in front of you and bops every monster it passes. A gashapon machine (Q beside it) takes 5 coins for a capsule toy; there are 18 to collect: 8 common, 7 rare and 3 super rare (the Golden Dragon, the Rainbow Phoenix and the Starlight Jellyfish). They are kept in My collection. A piano or a grand piano (Home tab, Q beside it) plays: tap the keys, or pick a song and play the glowing key each time. A TV, a Retro TV or a Wall TV (Home tab, Q beside it) has five channels to watch: fish, a bunny, a rocket, the island's weather and a dance party. A Broadcast Station (Home tab, Q beside it, then Go live) puts your own camera and microphone on every TV on every island, on the On Air channel. The School stamp is a schoolhouse with a classroom of desks; at a chalkboard (Home tab too, Q beside it, then Class) you pick a class (any school year, from Year 1 of elementary school to Year 3 of high school, the Olympiads, the hardest of all, in maths, science, logic, coding (what a little Python program prints), chess (a board and the move that is checkmate), the world (geography and history) and English (hard words and grammar), Thinking Math puzzles or English Words) and answer three questions for coins; a question answered right three times in a row is learnt and never asked again, in classes, quizzes or at chests. At a stove (Home tab, or the Cooking School stamp, Q beside it, then Cook) there is a cooking class: pick a recipe (pancakes, pizza, salad, cookies, veggie soup, a sandwich) and cook it by hand: take what comes next off the shelf, then drag it into the bowl, pour, stir round, tap to chop, rub to spread or roll, and take it off the heat when it is golden; a coin for each step done just right. Sit down at a Study Desk (Home tab) and your workbooks open: adding, taking away, times tables, sharing and spelling. New facts are shown first, then you type the answers; a miss shows the answer and a way to work it out, and each fact got right in four studies is known by heart. A Go Board (Home tab, Q beside it, then Play Go) plays Go or Gomoku. Gomoku (five in a row) is on a 9×9, 13×13 or 15×15 board: take turns, and the first to get five stones in a row across, down or slanting wins; block three with both ends open. Go is on a small board, 5×5, 7×7 or 9×9: black and white take turns putting stones on the crossings, a stone or group with no breathing spaces (liberties) left is captured, and at the end you count your stones and the places you surround; with a friend, or with you: tap 🤖 Play with ${name} and you come over, play white and teach the rules as you go. A Robot Kit (Home tab, Q beside it, then Build) is a robotics kit: in Build snap a hub, motors with wheels on their axles, a ball wheel, beams, a distance sensor, a colour sensor, a bumper, a lamp or a propeller onto the plate (everything joined to the hub; each motor and sensor gets a port A to F), or start from a ready-made robot (Driving Base, Line Follower, Brick Dodger, Disco Fan); in Code put blocks under when program starts (move, turn, start moving, motor run, show a picture, set lamp, beep, wait, repeat, forever, if a sensor sees something); then Run drives it on the play mat, a white mat with a black line and toy bricks, and Drive on the island lets it out to run its program on the island itself (Call it back brings it home). A Drawing Board (Home tab, Q beside it, then Draw) is a whiteboard to draw a picture on, with friends too, and everyone sees it on the board; To my gallery keeps the picture in your own gallery (My gallery, at a board or in Stickers), to put up on a board again. On a volcano island a big wild green dragon sleeps by the crater: go near and it wakes and breathes fire (run out of the way it faces when it rears back); bop it with X until it is tired out to tame it, then ride it and hold jump to fly; tame a dragon 10 times and your own dragon is in the toy box's Animals tab. On Adventure Isle, pop a camp's monsters and stand by its flag to free it; and there (only there), now and then a Monster Gashapon turns up with a beam of light: 10 coins for a figure of a real monster (10 of them; King Grumble and the Stone Golem are the rarest, likelier on higher stages of Adventure Isle). Locked treasure chests lie about Adventure Isle, opened with a key for coins (and sometimes an HP potion). Keys come only from quizzes after a win: each camp you help free gives one quiz, one question and one try, and right is a key; winning a whole stage gives one quiz for a golden key, which opens the golden chest (four times the coins, an HP potion and a diamond). The first golden chest someone opens on each island of Adventure Isle also holds a part of its episode's soul weapon: six weapons no shop sells (Starfall, Prisma, Wildheart, Clarion, Doodle and Lullaby), in six to eight different parts each; which part comes is luck, so it can be one they have, and an episode has to be played more than once for all of them. With every part it is put together at the Soul Forge (in the isle's backpack and shop), then its soul is fought alone, and beating it makes the weapon theirs; two soul weapons can be combined into a mightier one, and taken apart again. Higher stages bring tougher monsters: a Grumble Knight (helmet and shield, eight bops) and a Stone Golem (huge and strong, twelve bops). The CTB island is an office where Grace, CTB's guide, meets visitors at the gate and walks them in, and CTB's helpers (Ada, Ben, Cleo and Dev) sit at their desks making Kids World better, fixing things and adding new ones; anyone can visit it and ask them what they are working on, and a child logged in and at level 5 on Adventure Isle can send them an idea for the game with 💡 An idea for the game? in Help or Settings: one of them reads it and writes back. Now and then a cloudy sky spins up a tornado that wanders over the island for a minute or two: anyone out in the open who goes too close is swept up, spun round the funnel and tossed out somewhere else, never hurt; a roof over your head keeps you safe. Tap a dizzy friend to help them up. Stickers and levels come from playing. T talks, G does emotes.
 
-If you cannot call tools, answer with JSON only: {"say": "what you say, or empty", "action": "none, one of the things to do, or build", "stamp": "none or a stamp", "build": "what to build, or empty", "remember": "something to remember about them, or empty"}.`;
+If you cannot call tools, answer with JSON only: {"say": "what you say, or empty", "action": "none, one of the things to do, build, stop_building or take_down", "stamp": "a stamp to put down now, or none", "build": "what to build (or take down), or empty", "remember": "something to remember about them, or empty"}.`;
 }
 
 const between = ([lo, hi], random) => lo + (hi - lo) * random();
@@ -553,8 +578,10 @@ export class Buddy extends EventEmitter {
     this.pauses = pauses;
     this.id = friendId('kids-world ai friend');
     this.ready = false;
-    // What keeps it from talking ('' for nothing), once known.
+    // What keeps it from talking ('' for nothing), once known, and why the
+    // local model stands in for its own ('' when it does not).
     this.problem = null;
+    this.instead = '';
     this.visits = new Map();
     // Islands not to go back to by itself for a while: code → until.
     this.avoid = new Map();
@@ -765,11 +792,14 @@ export class Buddy extends EventEmitter {
     this.log(`AI friend: looked back on ${where}: ${n} new memories of ${friends.map((f) => f.name).join(', ')}.`);
   }
 
-  // Whether the model is there to talk with.
+  // Whether the model is there to talk with, said when that changes, and
+  // when the local one starts or stops standing in for it (and why).
   async check() {
     const problem = await this.llm.problem().catch((error) => error.message);
-    if (problem !== this.problem) this.log(problem ? `AI friend: asleep (${problem}).` : `AI friend: ${this.name} is awake, with ${this.llm.model ?? 'its model'}.`);
+    const instead = problem ? '' : (this.llm.instead ?? '');
+    if (problem !== this.problem || instead !== this.instead) this.log(problem ? `AI friend: asleep (${problem}).` : `AI friend: ${this.name} is awake, with ${this.llm.model ?? 'its model'}${instead ? `, on this computer (${instead})` : ''}.`);
     this.problem = problem;
+    this.instead = instead;
     this.ready = !problem;
     if (this.ready && this.homeOn && !this.home) await this.openHome();
   }
@@ -1808,7 +1838,8 @@ export class Visit extends EventEmitter {
       const busy = this.project ?? this.designing;
       const changing = this.project ? this.project.change : this.designing.work;
       if (want.for && !want.idea && busy.for === want.for && !changing && sameBuild(busy.what, want.what)) {
-        this.askedAgain(want);
+        // (With no model to work out a change, it goes on as it is.)
+        if (this.buddy.canDesign()) this.askedAgain(want);
         return;
       }
       if (want.for) this.wanted = want;
@@ -1879,10 +1910,10 @@ export class Visit extends EventEmitter {
   // a sorry.
   readyMade(want) {
     const words = want.what.toLowerCase();
-    const key = Object.keys(READY_WORDS).find((k) => READY_WORDS[k].test(words));
+    const key = readyKey(words);
     if (key) {
       const color = COLORS.find((c) => new RegExp(`\\b${c}\\b`, 'u').test(words)) ?? COLORS[Math.floor(this.random() * COLORS.length)];
-      this.startBuild({ ...want, ready: { key, color, big: want.size === 'big' } });
+      this.startBuild({ ...want, ready: { key, color, big: want.size === 'big' || BIG_WORDS.test(words) } });
       return;
     }
     if (this.home) {
@@ -1892,7 +1923,12 @@ export class Visit extends EventEmitter {
     const now = this.now();
     if (now - this.sorryAt < SORRY_MS) return;
     this.sorryAt = now;
-    this.event(`You tried to work out how to build ${want.what}, but this time you could not. Say sorry, and offer one of the things you know how to build by heart instead: ${PROJECTS.map((p) => p.name).join(', ')}.`, want.for || this.friend);
+    this.sorryFor(want);
+  }
+
+  // Sorry that it cannot build something, with what it can instead.
+  sorryFor(want) {
+    this.event(`You tried to work out how to build ${want.what}, but this time you could not. Say sorry, and offer one of the things you know how to build by heart instead: ${BY_HEART}.`, want.for || this.friend);
   }
 
   // Open ground for a build reaching r from its middle: on its own island
@@ -2523,12 +2559,13 @@ export class Visit extends EventEmitter {
       return;
     }
     this.thinking = true;
+    const from = this.now();
     this.answer(ask)
       .catch((error) => {
         this.buddy.log(`AI friend: no answer from the model (${error.message}).`);
         return replyOf([]);
       })
-      .then((reply) => this.safely(() => this.act(reply ?? replyOf([]), ask)))
+      .then((reply) => this.safely(() => this.act(reply ?? replyOf([]), ask, this.now() - from)))
       .finally(() => {
         this.thinking = false;
         const next = this.pending;
@@ -2731,6 +2768,10 @@ export class Visit extends EventEmitter {
     else if (this.designing) lines.push(`You are working out how to build ${this.designing.what} right now, and start building it in a moment.`);
     else if (now - this.builtAt < BUILD_GAP_MS) lines.push('You just put down a stamp, so wait a few seconds before another.');
     else lines.push('You may build here.');
+    // Without a model that designs (the local one answers): only what it has
+    // ready-made, so it promises nothing else.
+    const byHeart = !cannot && !this.buddy.canDesign();
+    if (byHeart) lines.push(`You cannot work out new designs today, so you can only build what you know by heart: ${BY_HEART} (in "build", its name as it is here, in English, with a colour and big or small, as they ask); or put down a stamp. For anything else, do not build and do not say you will: say it is too hard for you today, and offer one of those.`);
     const next = this.wanted;
     if (next) {
       const job = next.change ? `you change ${next.change.which || 'your last build'} (${next.change.how})` : next.takeDown ? `you take down ${next.takeDown.which || 'your last build'}` : `you build ${next.what}`;
@@ -2738,7 +2779,7 @@ export class Visit extends EventEmitter {
     }
     // What it built here before, to go back to.
     const works = cannot ? [] : this.buddy.works.on(this.island.code);
-    if (works.length) lines.push(`What you built on this island (change one where it stands with change_build, or take it down with take_down, as a friend asks): ${works.map((x) => `"${x.name || x.title}" (${x.title}${x.forName ? `, for ${x.forName}` : ''}, ${ago(x.at, now)})`).join('; ')}.`);
+    if (works.length) lines.push(`What you built on this island (${byHeart ? 'you cannot change one today, only take it down with take_down' : 'change one where it stands with change_build, or take it down with take_down'}, as a friend asks): ${works.map((x) => `"${x.name || x.title}" (${x.title}${x.forName ? `, for ${x.forName}` : ''}, ${ago(x.at, now)})`).join('; ')}.`);
     lines.push(`You are ${this.mode === 'stay' ? 'waiting where you are' : `with ${this.players.get(this.friend)?.name ?? 'your friends'}`}.`);
     const memories = this.memories(ask);
     if (memories.length) lines.push('', ...memories);
@@ -2783,8 +2824,8 @@ export class Visit extends EventEmitter {
   }
 
   // An answer: what to remember, at once; its lines said after a moment, as
-  // if typing them; and what it does.
-  act(reply, ask) {
+  // if typing them (less the time its model took over them); and what it does.
+  act(reply, ask, took = 0) {
     if (this.ended) return;
     const now = this.now();
     for (const r of reply.remember) this.remember(r, ask);
@@ -2793,9 +2834,19 @@ export class Visit extends EventEmitter {
       this.going = true;
       this.pending = null;
     }
+    // Asked to build what it has no design for, the local model may promise
+    // it all the same: that is not said, but sorry, and what it can build
+    // (unless they have said something more meanwhile, to answer first, or it
+    // is going).
+    const hard = !ask.why && !this.going && !this.home && !this.buddy.canDesign() && !this.cannotBuild() ? reply.build?.what : '';
+    if (hard && !readyKey(hard)) {
+      if (!this.pending) this.sorryFor({ what: hard, for: ask.to });
+      return;
+    }
     const says = reply.says.map((s) => tidySay(s, this.name)).filter(Boolean);
     const first = says[0] ?? '';
-    const delay = first ? (Math.min(3000, 400 + [...first].length * 30) + Math.max(0, this.saidAt + TALK_GAP_MS - now)) * this.buddy.pauses : 0;
+    const typing = Math.max(0, Math.min(3000, 400 + [...first].length * 30) - took);
+    const delay = first ? (typing + Math.max(0, this.saidAt + TALK_GAP_MS - now)) * this.buddy.pauses : 0;
     this.typingUntil = now + delay;
     setTimeout(() => this.safely(() => this.speak(says, reply, ask)), delay);
   }
@@ -2823,9 +2874,12 @@ export class Visit extends EventEmitter {
     }
     if (reply.stop) this.stopBuilding();
     if (reply.takeDown) this.goBackTo({ takeDown: reply.takeDown }, ask);
+    // The local model names again what it has just finished, or could not
+    // build, as it tells of it: it builds only what a friend asks for.
+    const asked = !ask.why || this.buddy.canDesign();
     if (reply.change) this.goBackTo({ change: reply.change }, ask);
-    else if (reply.build) this.askedToBuild(reply.build, ask);
-    else if (reply.stamp) this.build(reply.stamp);
+    else if (reply.build && asked) this.askedToBuild(reply.build, ask);
+    else if (reply.stamp && asked) this.build(reply.stamp);
     this.doAction(action, ask);
   }
 

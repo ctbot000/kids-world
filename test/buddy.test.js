@@ -21,7 +21,7 @@ import { Reassembler, sendText } from '../public/js/shared/framing.js';
 import { KEEPER_VERSION } from '../public/js/shared/keeper.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import * as B from '../public/js/shared/blocks.js';
-import { ALONE_MS, Buddy, BYE_MS, DEFAULT_NAME, isGoodbye, languageOf, madeOfMicro, sameBuild, systemPrompt, tidySay, whenReal, withoutMicro } from '../server/buddy.js';
+import { ALONE_MS, Buddy, BYE_MS, callsOf, DEFAULT_NAME, isGoodbye, languageOf, madeOfMicro, sameBuild, systemPrompt, tidySay, whenReal, withoutMicro } from '../server/buddy.js';
 import { PUBLIC_ISLAND_NAME, PublicAdventure } from '../server/adventure.js';
 import { blockOf, compileDesign, microColorOf } from '../server/design.js';
 import { MICRO_N, microAt } from '../public/js/shared/micro.js';
@@ -396,6 +396,85 @@ test('it knows a build said to be made of micro bricks, and takes that out where
     assert.equal(madeOfMicro(what), made, what);
     assert.equal(withoutMicro(what), without);
   }
+});
+
+test('an answer in JSON means what it says: a field filled in with "none" is empty, and a stamp named is one to put down', () => {
+  const calls = (a) => callsOf(a, { who: 'Minji' }).map((c) => [c.name, ...Object.values(c.args)]);
+  // As the local model wrote them (gemma4, 2026-12-25).
+  assert.deepEqual(calls({ say: 'Oh no, does it hurt?', action: 'hearts', stamp: 'none', build: 'none', remember: 'none' }), [['say', 'Oh no, does it hurt?'], ['do', 'hearts']]);
+  assert.deepEqual(calls({ say: 'Sure! A pretty fountain!', action: 'none', stamp: 'fountain', build: '', remember: '' }), [['say', 'Sure! A pretty fountain!'], ['stamp', 'fountain']]);
+  assert.deepEqual(calls({ say: 'OK!', action: 'follow', stamp: 'none', build: 'None.' }), [['say', 'OK!'], ['do', 'follow']]);
+  assert.deepEqual(calls({ say: 'A castle!', action: 'build', stamp: 'none', build: 'a tall castle', remember: 'loves castles' }), [['say', 'A castle!'], ['build', 'a tall castle'], ['remember', 'Minji', 'loves castles']]);
+  // Told only to build: what, its friend's own words say.
+  assert.deepEqual(calls({ say: '', action: 'build', stamp: 'none', build: 'none' }), [['build', '']]);
+  assert.deepEqual(calls({ say: 'Look!', action: 'build', stamp: 'house', build: 'a house' }), [['say', 'Look!'], ['stamp', 'house']], 'a stamp rather than a build of the same');
+  assert.deepEqual(calls({ say: 'Hi', action: 'none', stamp: 'none', build: 'nothing', remember: '없음' }), [['say', 'Hi']]);
+  assert.deepEqual(calls({ say: 'Hi', action: 'none', build: 'a noble knight', remember: 'no longer likes cats' }), [['say', 'Hi'], ['build', 'a noble knight'], ['remember', 'Minji', 'no longer likes cats']], 'words that only start like one');
+  assert.deepEqual(calls(null), []);
+  // Too long for one line of the chat, it is two, broken between sentences.
+  const [first, second] = ["Oh, a giant pink unicorn? That sounds super cool! But that's too hard for me today. 🦄", 'Can I build you a big birthday cake instead?'];
+  assert.deepEqual(calls({ say: `${first} ${second}`, action: 'none', stamp: 'none' }), [['say', first], ['say', second]]);
+  assert.deepEqual(calls({ say: `${'a very long sentence '.repeat(7)}end.`, action: 'none', stamp: 'none' }).map(([, text]) => text.length), [151], 'one sentence stays whole (and is cut to fit as it is said)');
+});
+
+test('it types what it says for a moment, less the time its model took to answer', async () => {
+  const { room, rooms, island } = server();
+  const minji = child(room);
+  let ahead = 0;
+  let answered = 0;
+  // A slow model: ten seconds by its clock.
+  const llm = model(() => {
+    ahead += 10000;
+    answered = Date.now();
+    return { say: `Hi Minji! ${'I missed you so much! '.repeat(4)}`, action: 'none', stamp: 'none' };
+  });
+  const buddy = friend({ llm, rooms, now: () => Date.now() + ahead, pauses: 1 });
+  await buddy.start();
+  buddy.invited(island, 'Minji');
+  await eventually(() => minji.of('say').some((m) => m.text.startsWith('Hi Minji!')));
+  assert.ok(Date.now() - answered < 1500, `said ${Date.now() - answered} ms after the answer, not three seconds`);
+});
+
+test('a ready-made build is known by its name in English or Korean, with its colour and size', async () => {
+  const { room, rooms, island } = server({ size: 'big' });
+  child(room);
+  const buddy = friend({ llm: model(), rooms });
+  await buddy.start();
+  buddy.invited(island, 'Minji');
+  const visit = buddy.visits.get(island.code);
+  await eventually(() => visit.body);
+  const built = [];
+  visit.startBuild = (want) => built.push(want.ready);
+  const known = (what) => {
+    built.length = 0;
+    visit.sorryAt = 0;
+    visit.readyMade({ what, size: 'medium', for: 0 });
+    return built[0] ? `${built[0].big ? 'big ' : ''}${built[0].key}` : '';
+  };
+  // As the local model wrote them, or might.
+  assert.deepEqual(['커다란 성', '분홍색 성', '성', '멋진 성을', 'a big castle with tall towers', '파란색 로켓', '트램폴린', '방방', '트리하우스', '거대한 케익', 'a rainbow pyramid'].map(known), ['big castle', 'castle', 'castle', 'castle', 'big castle', 'rocket', 'trampolines', 'trampolines', 'treehouse', 'big cake', 'pyramid']);
+  assert.deepEqual(['유니콘', '완성된 그림', '성공한 고양이', '별성', 'a unicorn'].map(known), ['', '', '', '', ''], 'nothing it knows');
+  known('a big blue rocket');
+  assert.equal(built[0].color, 'blue');
+});
+
+test('while the local model stands in for its own, its log says so and why, once', async () => {
+  const logged = [];
+  const llm = { ...model(), model: 'glm', instead: '' };
+  const buddy = friend({ llm, log: (text) => logged.push(text) });
+  await buddy.start();
+  await buddy.check();
+  Object.assign(llm, { model: 'gemma', instead: 'Z.ai answered 429: Insufficient balance' });
+  await buddy.check();
+  await buddy.check();
+  Object.assign(llm, { model: 'glm', instead: '' });
+  await buddy.check();
+  await buddy.check();
+  assert.deepEqual(logged, [
+    `AI friend: ${DEFAULT_NAME} is awake, with glm.`,
+    `AI friend: ${DEFAULT_NAME} is awake, with gemma, on this computer (Z.ai answered 429: Insufficient balance).`,
+    `AI friend: ${DEFAULT_NAME} is awake, with glm.`,
+  ]);
 });
 
 test('what it says is one tidy line, without its name in front, short enough for a bubble', () => {
@@ -1242,7 +1321,12 @@ test('without a model that designs, asked for something it has no ready-made bui
   const llm = model((prompt) => {
     if (prompt.includes('Minji just said: "build a purple dinosaur"')) return { say: 'Okay!', action: 'build', stamp: 'none', build: 'a purple dinosaur' };
     if (prompt.includes('Minji just said: "a red rocket then"')) return { say: 'A rocket!', action: 'build', stamp: 'none', build: 'a red rocket' };
+    if (prompt.includes('Minji just said: "what is that?"')) return { say: 'It is a red rocket!', action: 'build', stamp: 'none', build: 'a red rocket' };
+    if (prompt.includes('Minji just said: "stop building"')) return { say: 'OK, I stopped!', action: 'stop_building', stamp: 'none', build: 'none' };
+    if (prompt.includes('Minji just said: "take the rocket away"')) return { say: 'Bye bye, rocket!', action: 'take_down', stamp: 'none', build: 'the red rocket' };
+    if (prompt.includes('Minji just said: "bye bye!"')) return { say: 'Bye! A purple dinosaur next time!', action: 'leave', stamp: 'none', build: 'a purple dinosaur' };
     if (prompt.includes('this time you could not')) return { say: 'Oh no, I could not work that one out!', action: 'none', stamp: 'none' };
+    if (prompt.includes('You just finished building a red rocket')) return { say: 'Ta-da, a red rocket!', action: 'cheer', stamp: 'none', build: 'a red rocket' };
     return { say: 'Hi!', action: 'none', stamp: 'none' };
   });
   const buddy = friend({ llm, rooms, blockMs: 2 });
@@ -1254,11 +1338,39 @@ test('without a model that designs, asked for something it has no ready-made bui
   await eventually(() => said(minji, pip.id, 'Oh no, I could not work that one out!'));
   assert.match(llm.asked.at(-1), /You tried to work out how to build a purple dinosaur, but this time you could not\. Say sorry, and offer one of the things you know how to build by heart instead: castle, lighthouse, rocket/);
   assert.ok(!builtBy(minji, pip.id).length, 'nothing built');
-  minji.say({ t: 'say', text: 'a red rocket then' });
+  assert.ok(!said(minji, pip.id, 'Okay!'), 'and its promise not said');
+  // Told what it can build, so that it does not promise what it cannot.
+  assert.match(llm.asked.at(-1), /You cannot work out new designs today, so you can only build what you know by heart: castle, lighthouse, rocket, statue of yourself, /);
+  // Stopped, and taken down, when asked to, by the same answers.
   const visit = buddy.visits.get(island.code);
-  await eventually(() => visit.journal.some((j) => j.text === 'you finished building a red rocket for Minji'), 30000);
   const red = B.TOY_BRICKS[0];
-  assert.ok(builtBy(minji, pip.id).flat().filter((c) => c[3] === red).length > 20, 'a red rocket, block by block');
+  const standing = () => builtBy(minji, pip.id).flat().filter((c) => c[3] === red && room.world.get(c[0], c[1], c[2]) === red).length;
+  minji.say({ t: 'say', text: 'a red rocket then' });
+  await eventually(() => visit.project && standing() > 3);
+  minji.say({ t: 'say', text: 'stop building' });
+  await eventually(() => !visit.project);
+  assert.match(visit.journal.at(-1).text, /^you stopped building a red rocket, as asked$/);
+  minji.say({ t: 'say', text: 'take the rocket away' });
+  await eventually(() => visit.journal.some((j) => j.text === 'you took down a red rocket'), 30000);
+  assert.equal(standing(), 0);
+  // Asked about it as it goes up, its model may name it as what to build
+  // again (gemma4 did): it builds on, as there is nothing to change.
+  const stops = () => visit.journal.filter((j) => /stopped/.test(j.text)).length;
+  minji.say({ t: 'say', text: 'a red rocket then' });
+  await eventually(() => visit.project?.next > 0);
+  minji.say({ t: 'say', text: 'what is that?' });
+  await eventually(() => said(minji, pip.id, 'It is a red rocket!'));
+  await eventually(() => visit.journal.some((j) => j.text === 'you finished building a red rocket for Minji'), 30000);
+  assert.equal(stops(), 1, 'only when asked to');
+  assert.ok(standing() > 20, 'a red rocket, block by block');
+  // Showing it off, it names it again: that builds no second one.
+  await eventually(() => said(minji, pip.id, 'Ta-da, a red rocket!'));
+  await eventually(() => !visit.thinking);
+  assert.ok(!visit.project);
+  // A goodbye that names something it cannot build is a goodbye all the same.
+  minji.say({ t: 'say', text: 'bye bye!' });
+  await eventually(() => said(minji, pip.id, 'Bye! A purple dinosaur next time!'));
+  await eventually(() => visit.ended);
 });
 
 test('it remembers a friend by their login, what they told it and their time together, which come back to it the next time', async () => {

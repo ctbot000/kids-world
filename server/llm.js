@@ -11,9 +11,10 @@
 //                          are tried in turn: the general one, then the one
 //                          for a GLM Coding Plan key)
 //   KIDS_WORLD_AI_URL      where Ollama is (http://127.0.0.1:11434)
-//   KIDS_WORLD_AI_MODEL    which model it has (gemma3:4b); `ollama pull` first
+//   KIDS_WORLD_AI_MODEL    which model it has (gemma4:12b-it-qat); `ollama
+//                          pull` first
 export const DEFAULT_URL = 'http://127.0.0.1:11434';
-export const DEFAULT_MODEL = 'gemma3:4b';
+export const DEFAULT_MODEL = 'gemma4:12b-it-qat';
 export const ZAI_URLS = ['https://api.z.ai/api/paas/v4', 'https://api.z.ai/api/coding/paas/v4'];
 export const DEFAULT_ZAI_MODEL = 'glm-5.3-flash';
 // The AI friend thinks with Z.ai's best model too (buddy.js): GLM-5.4 calls
@@ -77,7 +78,23 @@ function spent(trace, llm, promptTokens, tokens, model = llm.model, cachedTokens
   const count = (n) => (Number.isFinite(n) && n >= 0 ? n : 0);
   (trace.usage ??= []).push({ name: llm.name, model, promptTokens: count(promptTokens), cachedTokens: Math.min(count(cachedTokens), count(promptTokens)), tokens: count(tokens) });
 }
-const OPTIONS = { temperature: 0.7, num_predict: 160 };
+// The local model's window (num_ctx, in tokens): room for the longest thing
+// the AI friend asks and the answer. Left to itself, Ollama gives a computer
+// with a small GPU 4,096, and what the friend knows of the game nearly fills
+// that alone: a longer question it refuses (a 400), and one that just fits
+// has its answer cut off after a few words. The same for every question, as
+// Ollama loads the model all over again for another size.
+export const LOCAL_WINDOW = 16384;
+const OPTIONS = { temperature: 0.7, num_predict: 160, num_ctx: LOCAL_WINDOW };
+// The most it writes: it does not think first, as GLM does (whose limits are
+// what it is asked with), so a longer answer has gone wrong.
+const LOCAL_MOST = 800;
+// How long it may take at least: this computer is slower than Z.ai's, and
+// has to load the model first when it has not been asked for a while.
+const LOCAL_TIMEOUT_MS = 60000;
+// How long Ollama keeps the model in memory (some 7 GB) after an answer: a
+// friend talked with, or left alone a while, is spoken to sooner than this.
+const KEEP_ALIVE = '5m';
 const ZAI_OPTIONS = { temperature: 0.7, max_tokens: 200 };
 
 export class Ollama {
@@ -129,7 +146,7 @@ export class Ollama {
   }
 
   async ask(messages, schema, trace = null, opts = {}) {
-    const options = { ...OPTIONS, ...(opts.maxTokens ? { num_predict: opts.maxTokens } : {}), ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) };
+    const options = { ...OPTIONS, ...(opts.maxTokens ? { num_predict: Math.min(opts.maxTokens, LOCAL_MOST) } : {}), ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) };
     if (trace) {
       trace.sentAt = Date.now();
       trace.model = this.model;
@@ -138,10 +155,12 @@ export class Ollama {
     const res = await this.fetch(`${this.url}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: this.model, messages, stream: false, format: schema, keep_alive: '30m', options }),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS),
+      // Its answer at once, without thinking first: a small computer would
+      // think longer than a child waits.
+      body: JSON.stringify({ model: this.model, messages, stream: false, think: false, format: schema, keep_alive: KEEP_ALIVE, options }),
+      signal: AbortSignal.timeout(Math.max(opts.timeoutMs ?? 0, LOCAL_TIMEOUT_MS)),
     });
-    if (!res.ok) throw new Error(`Ollama answered ${res.status}`);
+    if (!res.ok) throw await this.trouble(res);
     const body = await res.json();
     if (trace) {
       const ms = (ns) => (Number.isFinite(ns) ? Math.round(ns / 1e6) : null);
@@ -157,7 +176,21 @@ export class Ollama {
       };
       spent(trace, this, body.prompt_eval_count, body.eval_count);
     }
-    return JSON.parse(body.message?.content ?? '');
+    try {
+      return JSON.parse(body.message?.content ?? '');
+    } catch (error) {
+      // Cut off before its end: the JSON is not whole, and says nothing of why.
+      throw body.done_reason === 'length' ? new Error(`Ollama's answer was cut off after ${body.eval_count ?? 'some'} tokens`) : error;
+    }
+  }
+
+  // Why an answer failed, in Ollama's own words when it says, as an error.
+  async trouble(res) {
+    let why = '';
+    try {
+      why = String((await res.json()).error ?? '');
+    } catch {}
+    return new Error(`Ollama answered ${res.status}${why ? `: ${why}` : ''}`);
   }
 }
 
@@ -194,6 +227,7 @@ export class Zai {
   async pick() {
     if (this.where) return this.where;
     let busy = null;
+    let refused = null;
     for (const url of this.urls) {
       let res;
       try {
@@ -214,11 +248,19 @@ export class Zai {
       }
       const why = await this.trouble(res);
       if (why.busy) busy = why;
+      else if (why.said) refused = why;
     }
     // Busy somewhere (overloaded, say) is worth trying again later, unlike a
     // key that works nowhere: chat() says which.
     this.busy = busy;
+    this.refused = refused;
     return null;
+  }
+
+  // Why this key can chat nowhere (after pick), as an error: Z.ai is busy, or
+  // its own words for refusing it ("Insufficient balance…") when it gave any.
+  unable() {
+    return this.busy ?? this.refused ?? new Error('Z.ai is not answering (or the API key is no good)');
   }
 
   // The GLM models to pick from on the admin page ([] when it is not there).
@@ -237,7 +279,7 @@ export class Zai {
   // '' when the model is there to answer, or what is wrong.
   async problem() {
     if (!this.key) return 'Z.ai has no API key (ZAI_API_KEY)';
-    if (!(await this.pick())) return 'Z.ai is not answering (or the API key is no good)';
+    if (!(await this.pick())) return this.unable().message;
     const names = await this.models();
     return names.length && !names.includes(this.model) ? `Z.ai has no model ${this.model}` : '';
   }
@@ -252,7 +294,7 @@ export class Zai {
   async chat(messages, schema, trace = null, opts = {}) {
     if (!this.key) throw new Error('Z.ai has no API key (ZAI_API_KEY)');
     const url = await this.pick();
-    if (!url) throw this.busy ?? new Error('Z.ai is not answering (or the API key is no good)');
+    if (!url) throw this.unable();
     const options = { ...ZAI_OPTIONS, ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}), ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) };
     if (trace) {
       trace.sentAt = Date.now();
@@ -300,7 +342,7 @@ export class Zai {
   async act(messages, tools, trace = null, opts = {}) {
     if (!this.key) throw new Error('Z.ai has no API key (ZAI_API_KEY)');
     const url = await this.pick();
-    if (!url) throw this.busy ?? new Error('Z.ai is not answering (or the API key is no good)');
+    if (!url) throw this.unable();
     const options = { ...ZAI_OPTIONS, ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}), ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) };
     if (trace) {
       trace.sentAt = Date.now();
@@ -346,7 +388,7 @@ export class Zai {
   async see(image, question, trace = null, { model = ZAI_VISION_MODEL, maxTokens = thinksAlways(model) ? 8000 : 1500, timeoutMs = 120000 } = {}) {
     if (!this.key) throw new Error('Z.ai has no API key (ZAI_API_KEY)');
     const url = await this.pick();
-    if (!url) throw this.busy ?? new Error('Z.ai is not answering (or the API key is no good)');
+    if (!url) throw this.unable();
     if (trace) {
       trace.sentAt = Date.now();
       trace.model = model;
@@ -374,7 +416,8 @@ export class Zai {
   // Why an answer failed, in Z.ai's own words when it says, as an error.
   // busy: worth trying again in a while, as Z.ai is overloaded or down for a
   // moment (a 429 or a 5xx), not out of credit (a 429 with its code 1113);
-  // waitMs: how long it asked to be left alone (Retry-After), when it said.
+  // said: whether it gave a reason; waitMs: how long it asked to be left
+  // alone (Retry-After), when it said.
   async trouble(res) {
     let why = '';
     let code = '';
@@ -383,8 +426,10 @@ export class Zai {
       why = body.error?.message ?? body.message ?? '';
       code = String(body.error?.code ?? body.code ?? '');
     } catch {}
+    why = String(why).trim().replace(/\.$/u, '');
     const error = new Error(`Z.ai answered ${res.status}${why ? `: ${why}` : ''}`);
     error.status = res.status;
+    error.said = Boolean(why);
     error.busy = (res.status === 429 && code !== '1113') || res.status >= 500;
     const after = Number(res.headers?.get('retry-after'));
     if (after > 0) error.waitMs = after * 1000;
@@ -457,8 +502,16 @@ export class Fallback {
   async problem() {
     const looks = await Promise.all([this.primary, this.local].map(async (llm) => [llm.name, await llm.problem().catch((error) => error.message)]));
     this.problems = Object.fromEntries(looks);
+    // The one to answer next, as things stand.
+    this.using = this.instead ? this.local : this.primary;
     const wrong = looks.map(([, problem]) => problem).filter(Boolean);
     return wrong.length === 2 ? wrong.join('; ') : '';
+  }
+
+  // Why the local one is to answer instead of the first, as of the last look:
+  // '' when it is not (the first can, or neither can).
+  get instead() {
+    return this.problems[this.local.name] ? '' : (this.problems[this.primary.name] ?? '');
   }
 
   // What the admin page shows of the two.

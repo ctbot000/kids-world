@@ -695,7 +695,8 @@ function settingsForm() {
     homeBuilds.disabled = !s.home;
     const provider = state.llms?.[0]?.name ?? 'Ollama';
     const models = state.models.includes(s.model) ? state.models : [s.model, ...state.models];
-    model.replaceChildren(...models.map((m) => h('option', { value: m }, state.models.includes(m) ? m : `${m} (not in ${provider})`)));
+    // (No list at all: it could not be asked which it has.)
+    model.replaceChildren(...models.map((m) => h('option', { value: m }, state.models.includes(m) || !state.models.length ? m : `${m} (not in ${provider})`)));
     model.value = s.model;
     visits.replaceChildren(...Array.from({ length: state.maxVisits }, (_, k) => h('option', { value: k + 1 }, k + 1)));
     visits.value = String(s.maxVisits);
@@ -1100,16 +1101,18 @@ function renderFriend(state) {
   }
   const f = friendView;
   const s = state.settings;
+  // What it talks with: the model it asks, and the local one that answers
+  // when that cannot (the first of them with no problem answers).
+  const llms = state.llms ?? [{ name: 'Ollama', url: state.url, model: s.model, problem: state.problem ?? '' }];
+  const instead = llms[0].problem ? llms.find((l) => !l.problem) : null;
   const [cls, words] = !state.running
     ? ['off', 'Off']
     : state.ready
-      ? ['on', `${s.name} ready · ${s.model}${state.listed ? '' : ' · at island limit'}`]
+      ? ['on', `${s.name} ready · ${instead ? `${instead.model}, instead of ${s.model}` : s.model}${state.listed ? '' : ' · at island limit'}`]
       : ['wait', `${s.name} unavailable: ${state.problem || 'checking the model…'}`];
   f.line.replaceChildren(h('span', { class: `status ${cls}`, role: 'status' }, words), state.running ? h('button', { type: 'button', onclick: () => friendAction('check') }, 'Check model') : '');
-  // What it talks with: the model it asks, and the local one that answers
-  // when that cannot. A problem is only spelled out when the other one still
-  // answers; when neither does, the line above says why it is asleep.
-  const llms = state.llms ?? [{ name: 'Ollama', url: state.url, model: s.model, problem: state.problem ?? '' }];
+  // A problem is only spelled out when the other one still answers; when
+  // neither does, the line above says why it is asleep.
   f.about.replaceChildren(
     ...llms.flatMap((l, k) => [
       k ? ', falling back to ' : '',

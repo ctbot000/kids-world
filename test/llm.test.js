@@ -9,7 +9,8 @@
 // answer — problem() — when either one is there.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { costOf, DEFAULT_CTB_MODEL, Fallback, Ollama, Zai, ZAI_VISION_MODEL } from '../server/llm.js';
+import { DEFAULT_NAME, systemPrompt } from '../server/buddy.js';
+import { costOf, DEFAULT_CTB_MODEL, Fallback, LOCAL_WINDOW, Ollama, Zai, ZAI_VISION_MODEL } from '../server/llm.js';
 
 const SCHEMA = { type: 'object', properties: { say: { type: 'string' } }, required: ['say'] };
 
@@ -156,6 +157,55 @@ test('the Z.ai client says why Z.ai would not answer, and when it says nothing i
   await assert.rejects(() => blank.chat([{ role: 'user', content: 'hi' }], SCHEMA), /nothing it could read/);
 });
 
+test('the Z.ai client says in Z.ai’s own words why the key can chat nowhere, as when it is out of credit', async () => {
+  const words = 'Insufficient balance or no resource package. Please recharge.';
+  const broke = new Zai({ urls: ['https://z.test/v4', 'https://z.test/coding/v4'], key: 'a key', fetch: async () => new Response(JSON.stringify({ error: { code: '1113', message: words } }), { status: 429 }) });
+  const why = 'Z.ai answered 429: Insufficient balance or no resource package. Please recharge';
+  assert.equal(await broke.problem(), why);
+  await assert.rejects(() => broke.chat([{ role: 'user', content: 'hi' }], SCHEMA), (e) => e.message === why && e.busy === false);
+  await assert.rejects(() => broke.act([{ role: 'user', content: 'hi' }], []), /Please recharge/);
+  // Topped up, the next question finds an endpoint again.
+  broke.fetch = async () => Response.json({ choices: [{ message: { content: '{"say":"Hi!"}' } }] });
+  assert.deepEqual(await broke.chat([{ role: 'user', content: 'hi' }], SCHEMA), { say: 'Hi!' });
+});
+
+test('the local model is asked with room for what the AI friend asks and the answer, always the same, and without thinking first', async () => {
+  const sent = [];
+  const fetch = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return Response.json({ message: { content: '{"say":"Hi!"}' }, done_reason: 'stop' });
+  };
+  const llm = new Ollama({ url: 'http://ollama.test/', model: 'tiny', fetch });
+  await llm.chat([{ role: 'user', content: 'hi' }], SCHEMA);
+  await llm.chat([{ role: 'user', content: 'hi' }], SCHEMA, null, { maxTokens: 3000, effort: 'low' });
+  // Another window would have Ollama load the model again, and its own (4,096
+  // tokens on a small GPU) does not hold the AI friend's questions.
+  assert.deepEqual(sent.map((b) => b.options.num_ctx), [LOCAL_WINDOW, LOCAL_WINDOW]);
+  assert.ok(sent.every((b) => b.think === false && b.model === 'tiny' && b.format.type === 'object'));
+  assert.ok(sent[1].options.num_predict < 1000, 'what a model that thinks may write is no measure for one that does not');
+  // What it is told of itself and the game grows with the game: at 3
+  // characters a token (it takes some 3.8), at most half the window, with
+  // the rest for the island, its friends and the answer.
+  assert.ok(systemPrompt(DEFAULT_NAME).length / 3 < LOCAL_WINDOW / 2, 'a wider LOCAL_WINDOW (server/llm.js) is due');
+});
+
+test('the local model’s failures say why: in Ollama’s words, or that the answer was cut off', async () => {
+  const replies = [
+    () => new Response(JSON.stringify({ error: 'request (4130 tokens) exceeds the available context size (4096 tokens), try increasing it' }), { status: 400 }),
+    () => new Response('oops', { status: 500 }),
+    () => Response.json({ message: { content: '{"say": "I am bui' }, eval_count: 11, done_reason: 'length' }),
+    () => Response.json({ message: { content: 'Hello!' }, eval_count: 2, done_reason: 'stop' }),
+    () => Response.json({ message: { content: '{"say":"Hi!"}' }, done_reason: 'stop' }),
+  ];
+  const llm = new Ollama({ url: 'http://ollama.test/', model: 'tiny', fetch: async () => replies.shift()() });
+  const ask = () => llm.chat([{ role: 'user', content: 'hi' }], SCHEMA);
+  await assert.rejects(ask, /^Error: Ollama answered 400: request \(4130 tokens\) exceeds the available context size/);
+  await assert.rejects(ask, /^Error: Ollama answered 500$/);
+  await assert.rejects(ask, /cut off after 11 tokens/);
+  await assert.rejects(ask, SyntaxError);
+  assert.deepEqual(await ask(), { say: 'Hi!' }, 'and the next question is answered');
+});
+
 // A stand-in model: a name, what it says, and whether it is there.
 function standIn(name, { problem = '', answer = async () => ({ say: 'Hi!' }) } = {}) {
   return { name, model: `${name}-model`, url: `http://${name}.test/`, problem: async () => problem, chat: answer, models: async () => [] };
@@ -181,6 +231,24 @@ test('the fallback answers with the local model when the first cannot', async ()
     { name: 'Z.ai', url: 'http://Z.ai.test/', model: 'Z.ai-model', problem: 'Z.ai answered 429: Insufficient balance' },
     { name: 'Ollama', url: 'http://Ollama.test/', model: 'Ollama-model', problem: '' },
   ]);
+});
+
+test('the fallback knows which one is to answer, and why, before it has asked either', async () => {
+  let broke = '';
+  let off = '';
+  const llm = new Fallback({ ...standIn('Z.ai'), problem: async () => broke }, { ...standIn('Ollama'), problem: async () => off });
+  assert.deepEqual([llm.instead, llm.model], ['', 'Z.ai-model'], 'not looked yet');
+  await llm.problem();
+  assert.deepEqual([llm.instead, llm.model], ['', 'Z.ai-model']);
+  broke = 'Z.ai answered 429: Insufficient balance';
+  assert.equal(await llm.problem(), '');
+  assert.deepEqual([llm.instead, llm.model], [broke, 'Ollama-model']);
+  off = 'Ollama is not running';
+  assert.equal(await llm.problem(), `${broke}; ${off}`);
+  assert.equal(llm.instead, '', 'nobody stands in');
+  [broke, off] = ['', ''];
+  await llm.problem();
+  assert.deepEqual([llm.instead, llm.model], ['', 'Z.ai-model'], 'topped up, the first one answers again');
 });
 
 test('the fallback sleeps only when neither model can answer', async () => {
