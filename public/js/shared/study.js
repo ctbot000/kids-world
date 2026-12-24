@@ -16,6 +16,7 @@
 // counts towards XP and stickers.
 import { BLOCKS } from './blocks.js';
 import { Rng } from './rng.js';
+import { SPELLING_WORDS } from './spelling-words.js';
 
 // Whether a block is a study desk (any way it faces).
 export const isStudyDesk = (id) => BLOCKS[id]?.model === 'study-desk';
@@ -29,50 +30,6 @@ export const NEW_SLOWER = 6;
 export const BY_HEART = 4;
 // How many questions later a fact missed comes back.
 export const AGAIN_AFTER = 3;
-
-// The words to spell, each with a picture and a sentence it goes in.
-export const WORDS = [
-  ['cat', '🐱', 'The cat naps in the sun.'],
-  ['dog', '🐶', 'My dog wags its tail.'],
-  ['sun', '☀️', 'The sun is hot and bright.'],
-  ['hat', '🎩', 'He wears a hat on his head.'],
-  ['bed', '🛏️', 'I sleep in my bed.'],
-  ['pig', '🐷', 'The pig rolls in the mud.'],
-  ['bus', '🚌', 'We ride the bus to school.'],
-  ['egg', '🥚', 'The hen laid an egg.'],
-  ['cup', '🥤', 'Pour the milk into a cup.'],
-  ['fox', '🦊', 'A fox has a bushy tail.'],
-  ['fish', '🐟', 'A fish swims in the pond.'],
-  ['frog', '🐸', 'The frog jumps on a lily pad.'],
-  ['duck', '🦆', 'The duck says quack.'],
-  ['star', '⭐', 'A star twinkles at night.'],
-  ['moon', '🌙', 'The moon is up in the sky.'],
-  ['tree', '🌳', 'A bird sits in the tree.'],
-  ['ship', '🚢', 'The ship sails on the sea.'],
-  ['milk', '🥛', 'I drink a glass of milk.'],
-  ['cake', '🎂', 'We ate cake at the party.'],
-  ['rain', '🌧️', 'Take an umbrella in the rain.'],
-  ['snow', '❄️', 'We built a snowman in the snow.'],
-  ['book', '📖', 'I read a book before bed.'],
-  ['bird', '🐦', 'The bird sings a song.'],
-  ['ball', '⚽', 'Kick the ball into the goal.'],
-  ['apple', '🍎', 'An apple a day is good for you.'],
-  ['house', '🏠', 'Our house has a red door.'],
-  ['train', '🚂', 'The train goes choo choo.'],
-  ['horse', '🐴', 'She rides a horse on the farm.'],
-  ['chair', '🪑', 'Sit down on the chair.'],
-  ['bread', '🍞', 'Make a sandwich with bread.'],
-  ['cloud', '☁️', 'A white cloud floats by.'],
-  ['clock', '🕰️', 'The clock says it is time for lunch.'],
-  ['plant', '🪴', 'Water the plant every day.'],
-  ['whale', '🐋', 'A whale is a very big animal.'],
-  ['queen', '👑', 'The queen wears a crown.'],
-  ['flower', '🌸', 'Smell the pretty flower.'],
-  ['rabbit', '🐰', 'The rabbit hops in the grass.'],
-  ['school', '🏫', 'We learn at school.'],
-  ['friend', '🤝', 'My friend plays with me.'],
-  ['rainbow', '🌈', 'A rainbow comes after the rain.'],
-];
 
 // The workbooks, each with what it practises.
 export const WORKBOOKS = [
@@ -126,7 +83,7 @@ export function factsOf(book) {
       }
     }
   } else if (book === 'spelling') {
-    for (const [word, picture, sentence] of WORDS) {
+    for (const [word, picture, sentence] of SPELLING_WORDS) {
       out.push({ key: word, q: sentence.replace(new RegExp(`\\b${word}\\b`, 'i'), '___'), answer: word, picture, say: word, hint: `It is spelt ${word.split('').join(' · ')}.` });
     }
   }

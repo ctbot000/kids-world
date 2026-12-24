@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as B from '../public/js/shared/blocks.js';
 import { AGAIN_AFTER, allByHeart, answerStudy, BY_HEART, cleanNotebook, factsOf, fileAnswer, isRight, isStudyDesk, makeStudy, NEW_PER_STUDY, NEW_SLOWER, STUDY_SIZE, workbookProgress, WORKBOOKS } from '../public/js/shared/study.js';
+import { SPELLING_WORDS } from '../public/js/shared/spelling-words.js';
 import { STAT_KEYS, STICKERS } from '../public/js/shared/stickers.js';
 import { XP_FOR } from '../public/js/shared/levels.js';
 
 test('every workbook has its facts, each with the right answer and a hint', () => {
   const sizes = Object.fromEntries(WORKBOOKS.map((w) => [w.key, factsOf(w.key).length]));
-  assert.deepEqual(sizes, { add: 100, subtract: 100, times: 90, divide: 90, spelling: 40 });
+  assert.deepEqual(sizes, { add: 100, subtract: 100, times: 90, divide: 90, spelling: 240 });
   for (const w of WORKBOOKS) {
     const facts = factsOf(w.key);
     assert.equal(new Set(facts.map((f) => f.key)).size, facts.length, `${w.key}: every fact its own`);
@@ -146,4 +147,20 @@ test('the study desk is told apart, and studying counts for XP and stickers', ()
   assert.ok(sticker('bookworm').test({ studies: 1 }));
   assert.ok(!sticker('by-heart').test({ byheart: 24 }) && sticker('by-heart').test({ byheart: 25 }));
   assert.ok(sticker('star-student').test({ byheart: 100 }));
+});
+
+test('every spelling word has a picture of its own, and stands in its sentence once, whole and in small letters', () => {
+  const words = new Set();
+  const pictures = new Map();
+  for (const [word, picture, sentence] of SPELLING_WORDS) {
+    assert.match(word, /^[a-z]+$/, `${word}: small letters only`);
+    assert.ok(!words.has(word), `${word} is in the list twice`);
+    words.add(word);
+    assert.ok(picture, `${word} has a picture`);
+    assert.ok(!pictures.has(picture), `${picture} is the picture of both ${pictures.get(picture)} and ${word}`);
+    pictures.set(picture, word);
+    // Looked for in any letters, big or small, so that one with a capital is found, and wrong.
+    assert.deepEqual(sentence.match(new RegExp(`\\b${word}\\b`, 'gi')), [word], `${word}: once, in small letters, in "${sentence}"`);
+  }
+  assert.equal(words.size, 240);
 });
