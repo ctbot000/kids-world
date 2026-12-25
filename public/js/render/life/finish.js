@@ -66,10 +66,10 @@ const NAMED = [
   [/^gloss|paper|flake/, 'paper'],
   [/rail|rubber/, 'rubber'],
   [/plant|leaf/, 'weed'],
-  [/ruby|sapphire|emerald|amethyst|diamond|pearl|eye|bird|beak|fish|orange/, null],
+  [/ruby|sapphire|emerald|amethyst|diamond|pearl|eye|bird|beak|fish|orange|^feather/, null],
 ];
 // (A name that means something else on one kind of model.)
-const BY_KIND = { clock: { dark: 'wood', hand: 'iron' }, rocking: { dark: 'wood' }, swing: { dark: 'wood', seat: 'plastic' }, stock: { stone: 'stone', pale: 'gold' }, tank: { yellow: null, blue: null, pink: null, red: null, roof: 'stone', rim: 'plastic' }, gashapon: { yellow: 'plastic' } };
+const BY_KIND = { clock: { dark: 'wood', hand: 'iron' }, rocking: { dark: 'wood' }, swing: { dark: 'wood', seat: 'plastic' }, stock: { stone: 'stone', pale: 'gold' }, tank: { yellow: null, blue: null, pink: null, red: null, roof: 'stone', rim: 'plastic' }, gashapon: { yellow: 'plastic' }, dream: { bits: null, bound: null } };
 
 // A kind of model's materials (by its parts' names), each made of what the
 // real thing would be.

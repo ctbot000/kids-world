@@ -8,19 +8,21 @@ import { FISH_KINDS } from '../public/js/shared/fishing.js';
 import { cleanLevel, levelFor, MAX_LEVEL, progressOf, STICKER_XP, XP_FOR, xpForLevel, xpOf, xpToNext } from '../public/js/shared/levels.js';
 import { rankBoards } from '../public/js/shared/ranking.js';
 import { lookWithGear } from '../public/js/shared/shop.js';
-import { caughtKey, MONSTER_LOG, popKey, seenKey, STAT_KEYS, STICKERS, tastedKey, TOLD_KEYS } from '../public/js/shared/stickers.js';
+import { caughtKey, gotKey, MONSTER_LOG, popKey, seenKey, STAT_KEYS, STICKERS, tastedKey, TOLD_KEYS } from '../public/js/shared/stickers.js';
+import { PIECES } from '../public/js/shared/special.js';
 import { SWEET_KINDS } from '../public/js/shared/sweets.js';
 import { cleanLook } from '../public/js/shared/words.js';
 
-test('everything counted earns XP, except the highest you flew, the monster collection, the fish dictionary, the kinds of sweets tasted, the isle’s episodes told and the coins earned in all, and only counted things do', () => {
+test('everything counted earns XP, except the highest you flew, the monster collection, the fish dictionary, the kinds of sweets tasted, the special bricks got, the isle’s episodes told and the coins earned in all, and only counted things do', () => {
   // The monster collection's counts (seen and popped, kind by kind) go over
   // what popped already earns XP for, the fish dictionary's (caught, kind by
   // kind) over what fished does, the kinds of sweets tasted over what sweets
-  // does, and an episode of the isle's story told to
+  // does; what special bricks and dreamcatchers you ever got (coins, or Santa,
+  // bring them) earns none; and an episode of the isle's story told to
   // its end (toldstar, toldrainbow, toldwild, toldbells: the ticket to the next) over the
   // stage won that did it (kings). The coins earned in all (earned) are a lifetime
   // total, not a thing done: what earned each coin already gave XP.
-  const book = new Set([...MONSTER_LOG.flatMap((k) => [seenKey(k), popKey(k)]), ...FISH_KINDS.map((c) => caughtKey(c.key)), ...SWEET_KINDS.map(tastedKey), ...TOLD_KEYS]);
+  const book = new Set([...MONSTER_LOG.flatMap((k) => [seenKey(k), popKey(k)]), ...FISH_KINDS.map((c) => caughtKey(c.key)), ...SWEET_KINDS.map(tastedKey), ...PIECES.map((p) => gotKey(p.key)), ...TOLD_KEYS]);
   assert.deepEqual(TOLD_KEYS, ['toldstar', 'toldrainbow', 'toldwild', 'toldbells', 'toldtoon', 'toldnod', 'toldbook', 'toldkingdom', 'toldmelody']);
   for (const key of Object.keys(XP_FOR)) assert.ok(STAT_KEYS.includes(key), `${key} is counted`);
   for (const key of STAT_KEYS) if (key !== 'highest' && key !== 'earned' && !book.has(key)) assert.ok(XP_FOR[key]?.xp > 0, `${key} earns XP`);

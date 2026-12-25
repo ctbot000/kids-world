@@ -473,8 +473,10 @@ export class SantaModel {
 
 // A present he hands someone, opening by itself where it lands: { group, v
 // (which of the PRESENTS), open(e): how it looks e seconds after it is opened
-// (less than 0: shut), and its toy, hopping out }. `real`: wrapped as on a
-// Real Island.
+// (less than 0: shut), its toy, hopping out, and add(piece, flat): something
+// else in it (`also`, from then on), coming up over the toy: a brick, or a
+// dreamcatcher, which is `flat` and seen from its front (shared/special.js) }.
+// `real`: wrapped as on a Real Island.
 export function giftModel(toy, v, real = false) {
   const { gloss: toyGloss, figure } = presentMaterials();
   const gloss = real ? giftStuff() : toyGloss;
@@ -485,7 +487,20 @@ export function giftModel(toy, v, real = false) {
   const inside = toyFigure(toy, figure);
   inside.visible = false;
   group.add(new THREE.Mesh(box, gloss), top, inside);
-  const open = (e) => {
+  const out = { group, toy: inside, also: null };
+  out.add = (piece, flat) => {
+    const also = new THREE.Group();
+    // (Its middle in the middle, and its front to whoever it is for.)
+    if (flat) {
+      piece.rotation.y = Math.PI;
+      piece.position.set(0, -0.5, 0.45);
+    }
+    also.userData = { flat, size: flat ? 0.8 : 0.36, done: () => piece.userData.dispose?.() };
+    also.add(piece);
+    group.add(also);
+    out.also = also;
+  };
+  out.open = (e) => {
     const fly = Math.max(0, e / 0.8);
     top.visible = fly < 1;
     top.position.set(fly * 0.6, lidY + fly * 2.3 - fly * fly * 1.2, fly * -0.25);
@@ -496,7 +511,15 @@ export function giftModel(toy, v, real = false) {
     inside.position.set(0, lidY - 0.12 + rise * 0.3 + (e > 0.5 ? Math.abs(Math.sin((e - 0.5) * 5)) * 0.16 : 0), 0);
     inside.rotation.y = e * 2.4;
     inside.scale.setScalar(Math.max(0.001, 0.62 * rise));
+    const { also } = out;
+    if (!also) return;
+    const { flat, size } = also.userData;
+    const up = e < 0.35 ? 0 : e < 1 ? overshoot((e - 0.35) / 0.65) : 1;
+    also.visible = up > 0;
+    also.position.set(0, lidY + up * (flat ? 1.12 : 0.95) + Math.sin(e * 2.6) * 0.03, 0);
+    also.rotation.y = flat ? Math.sin(e * 1.7) * 0.55 : 0.6 + e * 1.5;
+    also.scale.setScalar(Math.max(0.001, size * up));
   };
-  open(-1);
-  return { group, toy: inside, open };
+  out.open(-1);
+  return out;
 }

@@ -4,7 +4,7 @@
 // the rest of the board.
 import * as THREE from '../../vendor/three.module.js';
 import { COLORS, frameCorners, isFrame, PICTURE_H, PICTURE_W, pictureCorners } from '../shared/drawing.js';
-import { LIGHT_GLSL } from './terrain.js';
+import { LIGHT_GLSL } from './block-light.js';
 
 // Each colour as its bytes, as written (sRGB: the shader decodes them, as it does the blocks').
 const RGB = COLORS.map((c) => [1, 3, 5].map((i) => parseInt(c.hex.slice(i, i + 2), 16)));

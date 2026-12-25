@@ -125,6 +125,13 @@ export function createGameServer({
       res.writeHead(200, { 'Content-Type': JSON_TYPE, 'Cache-Control': 'no-store' }).end(body);
       return;
     }
+    // Whether an island is here still, someone on it or not: for a player who
+    // left something of theirs there (main.js piecesHome).
+    if (pathname === '/api/island') {
+      const code = normalizeCode(new URL(req.url, 'http://localhost').searchParams.get('code'));
+      res.writeHead(200, { 'Content-Type': JSON_TYPE, 'Cache-Control': 'no-store' }).end(JSON.stringify({ there: rooms.has(code) }));
+      return;
+    }
     // Answered by serve-static, or here with the status it gives up with.
     serve(req, res, (error) => {
       const status = error?.statusCode ?? 404;
@@ -209,8 +216,8 @@ export function createGameServer({
         let room;
         try {
           room = msg.save
-            ? new Room({ code, save: msg.save, log })
-            : new Room({ code, theme: THEMES.some((t) => t.key === msg.theme) ? msg.theme : 'sunny', size: SIZES.some((s) => s.key === msg.size) ? msg.size : 'small', name: msg.name, defense: msg.defense === true, settings: msg.settings, log });
+            ? new Room({ code, save: msg.save, fleeting: true, log })
+            : new Room({ code, theme: THEMES.some((t) => t.key === msg.theme) ? msg.theme : 'sunny', size: SIZES.some((s) => s.key === msg.size) ? msg.size : 'small', name: msg.name, defense: msg.defense === true, settings: msg.settings, fleeting: true, log });
         } catch (error) {
           reply({ t: 'error', code: 'load', text: `That island could not be opened: ${error.message}` });
           ws.close(1000);

@@ -43,6 +43,7 @@ function def(id, key, props) {
     unbreakable: false,
     grows: null,
     collect: null,
+    special: null,
     ...props,
   };
   // Two blocks on one id would quietly turn one into the other in every save.
@@ -51,7 +52,8 @@ function def(id, key, props) {
   else if (d.tiles) d.tiles = { top: d.tiles.top, side: d.tiles.side ?? d.tiles.top, bottom: d.tiles.bottom ?? d.tiles.top };
   d.solid = d.kind === 'solid' || d.kind === 'glass' || d.kind === 'tree' || (d.kind === 'furniture' && d.solid !== false);
   d.opaque = d.kind === 'solid';
-  d.cube = d.kind === 'solid' || d.kind === 'glass' || d.kind === 'water' || d.kind === 'lava';
+  // (What can be painted with: a special brick is one at a time.)
+  d.cube = (d.kind === 'solid' || d.kind === 'glass' || d.kind === 'water' || d.kind === 'lava') && !d.special;
   defs[id] = d;
   byKey[key] = d;
   return id;
@@ -337,6 +339,24 @@ export const PRESENT = furniture(399, 'present', { name: 'Present', color: '#ef5
 export const BALLOONS = furniture(400, 'balloons', { name: 'Balloons', color: '#ef6fb0', turns: false, solid: false, sound: 'soft', real: 'balloons' });
 export const PARTY_BANNER = furniture(401, 'party-banner', { name: 'Birthday Banner', color: '#ee5fa7', solid: false, wall: true, sound: 'cloth', real: 'party-banner' });
 
+// Dreamcatchers (shared/special.js): a hoop with a web woven in it, beads and
+// feathers hanging from it, to hang on a wall, each of its own kind. They come
+// from nobody but Santa, and each is there once, as a special brick is. The
+// Ojibwe people of North America made the first ones, to hang over a child's
+// bed: the web catches the bad dreams, and the good ones slip through down the
+// feathers. All `real`, drawn as real models (render/dream-model.js). Last in
+// the tab.
+export const DREAMCATCHERS = [
+  ['moon', 'Moon and Star Dreamcatcher', '#5566c8'],
+  ['rainbow', 'Rainbow Dreamcatcher', '#f0803c'],
+  ['snow', 'Snowflake Dreamcatcher', '#dff0fb'],
+  ['sunset', 'Sunset Dreamcatcher', '#e8683a'],
+  ['forest', 'Forest Dreamcatcher', '#5f8f4a'],
+  ['ocean', 'Ocean Dreamcatcher', '#2f9fb4'],
+  ['heart', 'Heart Dreamcatcher', '#e06a92'],
+  ['gold', 'Golden Dreamcatcher', '#dfae45'],
+].map(([key, name, color], i) => furniture(561 + i * 4, `dreamcatcher-${key}`, { name, color, solid: false, wall: true, sound: 'cloth', real: 'dreamcatcher' }));
+
 // ---------------------------------------------------------------- candy
 export const FROSTING = def(19, 'frosting', { name: 'Frosting', category: 'candy', tiles: { top: 'frosting', side: 'frosting-side', bottom: 'cookie' }, studs: true, sound: 'candy', under: 20 });
 export const COOKIE = def(20, 'cookie', { name: 'Cookie', category: 'candy', tiles: 'cookie', studs: true, sound: 'candy' });
@@ -392,6 +412,8 @@ export const BRICK_COLORS = [
 export const TOY_BRICKS = BRICK_COLORS.map(([key, name, color], i) =>
   def(30 + i, `brick-${key}`, { name: `${name} Brick`, category: 'bricks', color, tiles: 'toy', studs: true, sound: 'brick' }),
 );
+// (The special bricks, of gold, of jewels and of candy, come after them:
+// below, with the jewels.)
 
 // A block of micro bricks (shared/micro.js): tiny bricks, eight to a side,
 // for details. What is in it is the world's (world.micro), put there by the
@@ -454,6 +476,27 @@ export const GEMS = [
 ];
 export const GEM_ROCKS = GEMS.map(([key, name], i) => def(80 + i, `${key}-rock`, { name: `${name} Rock`, tiles: `${key}-rock`, sound: 'stone', collect: key }));
 export const GEM_ITEMS = GEMS.map(([key, name], i) => def(85 + i, key, { name, kind: 'item', tiles: key, collect: key, light: 6, sound: 'glass' }));
+
+// ---------------------------------------------------------------- special bricks
+// Bricks of the real thing (shared/special.js), drawn as it looks
+// (render/special/): a golden one, one cut from each kind of jewel, and candy
+// ones to take bites out of. They are bought, one by one and dearly, or come
+// from Santa, and each is there once: put down it is gone from your pocket,
+// picked up it is back. Light goes through a jewel and a gummy as it does
+// through glass.
+const special = (id, key, name, color, of, clear = false) => def(id, key, { name, category: 'bricks', color, tiles: 'toy', kind: clear ? 'glass' : 'solid', sound: { gold: 'gold', jewel: 'jewel', candy: 'candy' }[of], special: of });
+export const GOLD_BRICK = special(549, 'gold-brick', 'Golden Brick', '#f0b93a', 'gold');
+export const JEWEL_BRICKS = GEMS.map(([key, name, , color], i) => special(550 + i, `${key}-brick`, `${name} Brick`, color, 'jewel', true));
+export const CHOCOLATE_BRICK = special(555, 'chocolate-brick', 'Chocolate Brick', '#6b3d22', 'candy');
+export const GUMMY_BRICK = special(556, 'gummy-brick', 'Strawberry Gummy Brick', '#e8323f', 'candy', true);
+export const PEPPERMINT_BRICK = special(557, 'peppermint-brick', 'Peppermint Brick', '#f3dcdc', 'candy');
+export const MARSHMALLOW_BRICK = special(558, 'marshmallow-brick', 'Marshmallow Brick', '#fbe3ea', 'candy');
+export const CARAMEL_BRICK = special(559, 'caramel-brick', 'Caramel Brick', '#c9822f', 'candy');
+export const RAINBOW_BRICK = special(560, 'rainbow-brick', 'Rainbow Candy Brick', '#f6a13c', 'candy');
+export const CANDY_BRICKS = [CHOCOLATE_BRICK, GUMMY_BRICK, PEPPERMINT_BRICK, MARSHMALLOW_BRICK, CARAMEL_BRICK, RAINBOW_BRICK];
+// (How many bites there are in one, before it is whole again: sweets.js.)
+export const BITES = 4;
+export const SPECIAL_BRICKS = [GOLD_BRICK, ...JEWEL_BRICKS, ...CANDY_BRICKS];
 export const DIAMOND_ROCK = GEM_ROCKS[4];
 
 // A mining bomb: a little cartoon bomb, put down as a block while digging
@@ -736,12 +779,18 @@ export const isKnown = (id) => Number.isInteger(id) && id >= 0 && id < BLOCK_IDS
 export const SOLID = new Uint8Array(BLOCK_IDS);
 export const OPAQUE = new Uint8Array(BLOCK_IDS);
 export const EMIT = new Uint8Array(BLOCK_IDS);
+// Blocks that fill their cell to its very edges, so nothing shows through
+// beside them (a special brick is opaque, but its edges are worn round).
+export const FILLS = new Uint8Array(BLOCK_IDS);
+export const SPECIAL = new Uint8Array(BLOCK_IDS);
 export const KIND = new Uint8Array(BLOCK_IDS); // 0 air, 1 solid, 2 glass, 3 water, 4 plant, 5 item, 6 furniture, 7 lava, 8 tree
 const KIND_CODE = { air: 0, solid: 1, glass: 2, water: 3, plant: 4, item: 5, furniture: 6, lava: 7, tree: 8 };
 for (const d of defs) {
   if (!d) continue;
   SOLID[d.id] = d.solid ? 1 : 0;
   OPAQUE[d.id] = d.opaque ? 1 : 0;
+  FILLS[d.id] = d.opaque && !d.special ? 1 : 0;
+  SPECIAL[d.id] = d.special ? 1 : 0;
   EMIT[d.id] = d.light;
   KIND[d.id] = KIND_CODE[d.kind];
 }

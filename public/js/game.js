@@ -60,7 +60,7 @@ import { BEASTS, GOLD_MIMIC, isBeast, isMimic, WOOD_MIMIC } from './shared/beast
 import { isBoss, planOf } from './shared/bosses.js';
 import { BUILD_REACH, DEFENSE_STATES, MAX_LEVEL, TOWER_COST, towerTop } from './shared/defense.js';
 import { XP_FOR } from './shared/levels.js';
-import { caughtKey, popKey, seenKey, tastedKey } from './shared/stickers.js';
+import { caughtKey, gotKey, popKey, seenKey, tastedKey } from './shared/stickers.js';
 import { aimBodyOf, ARM_REACH, bodyOf, bopGap, GHOST_FIRE, highUp, HIT_MS, HIT_PUSH, isHeavy, KING_REACH, KING_SWEEP, kindOf, kindPounces, maxHp, moleUnder, SPORES, staggerOf, STOMP, TIRED_HIT, unpackMonster } from './shared/monsters.js';
 import { padUnder, startLift, stepLift } from './shared/elevator.js';
 import { boardEscalator, ESCALATOR_SPEED, stepEscalator } from './shared/escalator.js';
@@ -85,7 +85,8 @@ import { partWaits, placeOf, soulOf, soulOfEpisode, soulWeapon, woodOf, woodPart
 import { chestNear, chestTreasure, isGoldChest } from './shared/treasure.js';
 import { CHEST_RATTLE_MS, CHEST_TAKE_MS, CHEST_TAKE_SECS, openingChest } from './render/chest-model.js';
 import { CANDLE_TOP, SLICES, SONG_MS, SURPRISES, balloonColors, balloonSpots, candleSpot, isBalloons, partyNear, presentCoins } from './shared/party.js';
-import { SWEET_INFO, SWEET_KINDS, sweetNear, sweetOf } from './shared/sweets.js';
+import { candyNear, SWEET_KINDS, sweetNear, sweetOf, treatInfo, treatOf } from './shared/sweets.js';
+import { pieceInfo, pieceOf, putDown } from './shared/special.js';
 import { terminalNear } from './shared/stocks.js';
 import { World } from './shared/world.js';
 import { applyMicro, currentMicro, decodeMicro, encodeMicro, microBrush, microEdit, microRaycast, MICRO_SIZES, unpackMicro } from './shared/micro.js';
@@ -148,6 +149,8 @@ const KICK_HOP = 0.45;
 const KICK_LEAN = 0.5;
 const RECOIL_SECS = 0.4;
 const MOVE_SEND_MS = 90;
+// Everything there is to use beside you, before a candy brick to bite into.
+const OTHER_USES = ['santa', 'escape', 'chest', 'party', 'seat', 'ride', 'hoop', 'arcade', 'gasha', 'piano', 'tv', 'station', 'class', 'draw', 'frame', 'stove', 'go', 'screen', 'computer', 'tank', 'kit', 'stock', 'dish', 'fire', 'firework', 'gate'].map((k) => `${k}Target`);
 // A firework lit anywhere on the island says to look up, but not for every
 // one of a show: once in this long at most (fireworkLit).
 const LOOK_UP_MS = 20000;
@@ -562,6 +565,9 @@ export class Game extends EventTarget {
     this.basketPick = null; // a basket key, when planting fruit or placing a shell or star
     this.seq = 0;
     this.pending = new Map();
+    // The special pieces (shared/special.js) in the edits the island has not
+    // answered yet: by an edit's seq, each one's cell and which it is.
+    this.piecesOut = new Map();
     this.undoStack = [];
     this.target = null;
     this.previewKey = '';
@@ -941,6 +947,12 @@ export class Game extends EventTarget {
       case 'sweet':
         this.sweetNews(msg);
         break;
+      // Special pieces of yours taken away from where they were, by you or
+      // anything else (special.js).
+      case 'pieces':
+        this.profile.givePieces(msg.back, this.fleeting);
+        this.previewKey = '';
+        break;
       case 'swing': {
         const avatar = this.players.get(msg.pid)?.avatar;
         const lands = avatar?.swing() ?? 0;
@@ -1281,6 +1293,9 @@ export class Game extends EventTarget {
     // island): its card says which of its stages you are on.
     this.shared = msg.shared === true;
     this.code = msg.code;
+    // An island its server keeps for a while only: what you put down on it of
+    // your special pieces is noted under its code (profile.js lend).
+    this.fleeting = msg.fleeting === true ? msg.code : '';
     this.token = msg.token;
     this.settings = msg.settings;
     this.passcode = typeof msg.passcode === 'string' ? msg.passcode : '';
@@ -1339,6 +1354,10 @@ export class Game extends EventTarget {
     this.riding = null;
     this.aboard = null;
     this.pending.clear();
+    // Special pieces put down as the island was lost sight of: it may never
+    // have heard of them.
+    if (again && !msg.shift) for (const put of this.piecesOut.values()) this.piecesBack(put, (cell, key) => pieceOf(this.world.get(...cell.split(',').map(Number))) !== key);
+    this.piecesOut.clear();
     this.undoStack = [];
     for (const pid of [...this.players.keys()]) this.removePlayer(pid, false, true);
     for (const id of [...this.critters.keys()]) this.dropCritter(id);
@@ -5816,10 +5835,15 @@ export class Game extends EventTarget {
     return t;
   }
 
+  // On your own two feet on the ground, up to nothing else.
+  onFoot(on) {
+    return !this.watching && !this.riding && !this.aboard && !this.seat && !this.dizzy && !this.hooping && !this.atStudyDesk && !on.flying && !on.inWater && on.onGround;
+  }
+
   // What the button beside it says, and says to a screen reader.
   partyButton(t) {
     if (t.kind === 'sweet') {
-      const { icon, verb = 'Eat', have } = SWEET_INFO[t.sweet];
+      const { icon, verb = 'Eat', have } = treatInfo(t.sweet);
       return [`${icon} ${verb}`, have];
     }
     if (t.kind === 'present') return ['🎁 Open', 'Open the present'];
@@ -5841,18 +5865,26 @@ export class Game extends EventTarget {
 
   // Somebody had a piece of a real sweet, as the island tells it: a few
   // crumbs of it and a heart or two, and it counts for whoever ate it, each
-  // kind on its own too (stickers.js tastedKey).
+  // kind on its own too (stickers.js tastedKey). A bite out of a candy brick is
+  // the same, the crumbs flying off the side it was bitten from.
   sweetNews(msg) {
     if (!Array.isArray(msg.at) || !msg.at.every(Number.isInteger)) return;
     const [x, y, z] = msg.at;
     const id = this.world.get(x, y, z);
     if (!this.renderer.terrain.sweets.hear(id, keyOf(x, y, z), msg, this.partyNow)) return;
-    const sweet = sweetOf(id);
-    const foot = y + furnitureDrop(id, this.world.get(x, y - 1, z));
-    const [cx, cz] = [x + 0.5, z + 0.5];
+    const sweet = treatOf(id);
+    const brick = !sweetOf(id);
+    const foot = y + (brick ? 0.3 : furnitureDrop(id, this.world.get(x, y - 1, z)));
+    let [cx, cz] = [x + 0.5, z + 0.5];
+    const eater = brick && this.players.get(msg.pid)?.avatar?.root.position;
+    if (eater) {
+      const out = 0.55 / Math.max(0.01, Math.abs(eater.x - cx), Math.abs(eater.z - cz));
+      cx += (eater.x - cx) * out;
+      cz += (eater.z - cz) * out;
+    }
     if (this.near(cx, y, cz, 30)) {
       const fx = this.renderer.effects;
-      const { crumbs } = SWEET_INFO[sweet];
+      const { crumbs } = treatInfo(sweet);
       for (let i = 0; i < 12; i++) {
         const a = Math.random() * Math.PI * 2;
         const s = 0.3 + Math.random() * 0.7;
@@ -5863,12 +5895,16 @@ export class Game extends EventTarget {
     }
     if (msg.pid !== this.pid) return;
     this.partyCount('sweets', cx, foot + 1, cz);
+    if (brick) {
+      this.profile.count('bites');
+      return;
+    }
     const { stats } = this.profile.data;
     const first = !(stats[tastedKey(sweet)] > 0);
     this.profile.count(tastedKey(sweet));
     if (first) {
       const tasted = SWEET_KINDS.filter((k) => stats[tastedKey(k)] > 0).length;
-      this.emit('toast', { icon: SWEET_INFO[sweet].icon, text: tasted < SWEET_KINDS.length ? `Yum! That is ${tasted} of ${SWEET_KINDS.length} kinds of sweets you have tasted.` : `Yum! You have tasted all ${SWEET_KINDS.length} kinds of sweets there are!` });
+      this.emit('toast', { icon: treatInfo(sweet).icon, text: tasted < SWEET_KINDS.length ? `Yum! That is ${tasted} of ${SWEET_KINDS.length} kinds of sweets you have tasted.` : `Yum! You have tasted all ${SWEET_KINDS.length} kinds of sweets there are!` });
     }
   }
 
@@ -8532,7 +8568,27 @@ export class Game extends EventTarget {
         return false;
       }
     }
+    // The special pieces it puts down (shared/special.js) come out of your
+    // pocket. (Undo puts back what it can of them, and the rest of it all.)
+    let pieces = putDown(w, cells);
+    if (pieces.length) {
+      const need = {};
+      const short = new Set();
+      for (const [key, i] of pieces) {
+        if (this.profile.pieces(key) > (need[key] ?? 0)) need[key] = (need[key] ?? 0) + 1;
+        else short.add(i);
+      }
+      if (short.size) {
+        this.noneLeft(pieceOf(cells[[...short][0] + 3]));
+        cells = kind === 'undo' ? cells.filter((_, i) => !short.has(i - (i % 4))) : [];
+        if (expect) expect = expect.filter((_, i) => !short.has(i * 4));
+        if (!cells.length) return false;
+        pieces = putDown(w, cells);
+      }
+      this.profile.usePieces(need, this.fleeting);
+    }
     const seq = ++this.seq;
+    if (pieces.length) this.piecesOut.set(seq, new Map(pieces.map(([key, i]) => [keyOf(cells[i], cells[i + 1], cells[i + 2]), key])));
     const undo = [];
     const microBack = [];
     for (let i = 0; i < cells.length; i += 4) {
@@ -8575,6 +8631,22 @@ export class Game extends EventTarget {
     return true;
   }
 
+  // You have none of a special piece to put down: said, and where there are more.
+  noneLeft(key) {
+    const { name, price } = pieceInfo(key);
+    const has = this.profile.data.stats[gotKey(key)] > 0;
+    this.emit('notice', { text: `You have no ${name}${has ? ' left' : ''}. ${price ? 'The 🛒 shop sells them, and the 🧸 toy box too!' : 'Only Santa Claus brings them, in December!'}`, level: 'info' });
+    this.sound.play('no');
+  }
+
+  // Special pieces that did not stay where you put them, back in your pocket:
+  // the island would not have them there (gone(cell, key) says which).
+  piecesBack(put, gone) {
+    const back = {};
+    for (const [cell, key] of put) if (gone(cell, key)) back[key] = (back[key] ?? 0) + 1;
+    if (Object.keys(back).length) this.profile.givePieces(back, this.fleeting);
+  }
+
   remoteEdit(msg) {
     const w = this.world;
     if (!w) return;
@@ -8615,6 +8687,13 @@ export class Game extends EventTarget {
   ack(msg) {
     const w = this.world;
     if (!w) return;
+    const put = this.piecesOut.get(msg.seq);
+    if (put) {
+      this.piecesOut.delete(msg.seq);
+      const is = new Map();
+      for (let i = 0; i < (msg.fix?.length ?? 0); i += 4) is.set(keyOf(msg.fix[i], msg.fix[i + 1], msg.fix[i + 2]), msg.fix[i + 3]);
+      this.piecesBack(put, (cell, key) => is.has(cell) && pieceOf(is.get(cell)) !== key);
+    }
     const fix = [];
     for (let i = 0; i < (msg.fix?.length ?? 0); i += 4) {
       const [x, y, z, id] = [msg.fix[i], msg.fix[i + 1], msg.fix[i + 2], msg.fix[i + 3]];
@@ -9308,9 +9387,13 @@ export class Game extends EventTarget {
         // The watering can waters farmland; it is never put down itself.
         if (id === B.WATERING_CAN) return { kind: 'water', ...waterEdit(w, hit, size), mode: 'paint' };
         if (this.basketPick && (this.profile.basket[this.basketPick] ?? 0) <= 0) return { kind: 'build', cells: [], collected: [], mode: 'add', empty: true };
+        // A special piece goes down one at a time, while you have any.
+        const piece = pieceOf(id);
+        if (piece && !this.profile.pieces(piece)) return { kind: 'build', cells: [], collected: [], mode: 'add', none: piece };
+        if (piece) this.renderer.expect(id);
         const bodies = [{ ...this.me.body, radius: BODY.radius + 0.02, height: BODY.height }];
         if (this.riding) bodies.push({ ...this.riding.body, radius: this.riding.body.radius + 0.02 });
-        return { kind: 'build', ...buildEdit(w, hit, id, this.basketPick ? 1 : size, bodies, facing), mode: 'add' };
+        return { kind: 'build', ...buildEdit(w, hit, id, this.basketPick || piece ? 1 : size, bodies, facing), mode: 'add' };
       }
       case 'pick':
         return { kind: 'pick', ...pickEdit(w, hit, size), mode: 'remove' };
@@ -9449,6 +9532,10 @@ export class Game extends EventTarget {
     if (plan.empty) {
       this.emit('notice', { text: 'Your basket is empty. Find some more first!', level: 'info' });
       this.sound.play('no');
+      return;
+    }
+    if (plan.none) {
+      this.noneLeft(plan.none);
       return;
     }
     // The watering can puts out a fire round where it is tapped.
@@ -9835,6 +9922,13 @@ export class Game extends EventTarget {
       : !this.watching && !this.riding && !this.aboard && !this.seat && !this.seatTarget && !this.rideTarget && !this.hoopTarget && !this.hooping && !this.arcadeTarget && !this.gashaTarget && !this.pianoTarget && !this.tvTarget && !this.stationTarget && !this.classTarget && !this.drawTarget && !this.frameTarget && !this.stoveTarget && !this.goTarget && !this.screenTarget && !this.computerTarget && !this.tankTarget && !this.kitTarget && !this.stockTarget && !this.dishTarget && !this.gateTarget && !this.escapeTarget && !this.chestTarget && !this.dizzy && !on.flying && !on.inWater && on.onGround
         ? castSpot(this.world, on, this.me.yaw)
         : null;
+    // With nothing else beside you to use, the candy brick in front of you to
+    // take a bite of (shared/sweets.js), eaten as a sweet on a table is.
+    const candy = !this.fishing && this.onFoot(on) && !OTHER_USES.some((k) => this[k]) ? candyNear(this.world, on, this.me.yaw, this.renderer.terrain.sweets, this.partyNow) : null;
+    if (candy) {
+      this.partyTarget = candy;
+      this.fishTarget = null;
+    }
     this.landTarget = this.landAhead();
     const lt = this.landTarget;
     this.renderer.showPlot(lt ? { x: lt.x, z: lt.z, size: 1, y: this.world.sea + 2, ok: this.profile.data.coins >= lt.price } : null);

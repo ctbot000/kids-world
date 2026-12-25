@@ -60,10 +60,10 @@ export function sweetModel(kind, { q = COARSE, left = SWEET_INFO[kind].pieces, n
 // Turns one on its own round so that its front shows (its -z side, as all
 // furniture's), `turn` radians to the side, and puts a camera where it just
 // fills the picture, looking a little down on it.
-export function frameSweet(model, camera, turn) {
+export function frameSweet(model, camera, turn, above = 0.42) {
   model.rotation.y = Math.PI + turn;
   model.updateMatrixWorld(true);
-  const [up, over] = [Math.cos(0.42), Math.sin(0.42)];
+  const [up, over] = [Math.cos(above), Math.sin(above)];
   const [lo, hi] = [new THREE.Vector3(Infinity, Infinity, Infinity), new THREE.Vector3(-Infinity, -Infinity, -Infinity)];
   // Every corner of it as the camera has it: across, up, and towards it.
   const corners = [];

@@ -52,6 +52,7 @@ import { goldKeyShow, resultsShow, ticketShow } from './ui-prizes.js';
 import { stockDialog } from './ui-stocks.js';
 import { backpackDialog } from './ui-backpack.js';
 import { reindeerNews } from './ui-santa.js';
+import { countPieces, pieceCards, pieceDialog, pieceLook, pieceTag, SHELF_ABOUT } from './ui-special.js';
 import { BY_HEART, workbookByKey, workbookProgress, WORKBOOKS } from './shared/study.js';
 import { BRUSHES, COLORS as DRAW_COLORS, decodePicture, GALLERY_MAX, isBoard, isFrame, MAX_POINTS, PICTURE_H, PICTURE_W } from './shared/drawing.js';
 import { paint } from './render/drawings.js';
@@ -63,6 +64,7 @@ import { questLocked, questTags } from './isle-quests-view.js';
 import { battleFound, battleStatus, battleTags } from './isle-battles-view.js';
 import { caughtKey, popKey, seenKey } from './shared/stickers.js';
 import { sweetOf } from './shared/sweets.js';
+import { pieceOf } from './shared/special.js';
 import { DISH_MAX, isDish } from './shared/dish.js';
 import { isBridge } from './shared/bridges.js';
 import { floorAt, isSeaArch, laneSpot, SPAN } from './shared/sea-bridges.js';
@@ -406,7 +408,7 @@ export class UI {
     const key = real ? `real ${id}` : id;
     let entry = this.icons.get(key);
     if (!entry) {
-      entry = { url: null, promise: this.sweetIcon(id) ?? (real ? this.realIcon(id) : null) ?? blockIcon(this.atlas, id, 64) };
+      entry = { url: null, promise: this.sweetIcon(id) ?? this.pieceIcon(id) ?? (real ? this.realIcon(id) : null) ?? blockIcon(this.atlas, id, 64) };
       entry.promise.then((url) => (entry.url = url));
       this.icons.set(key, entry);
     }
@@ -430,8 +432,14 @@ export class UI {
     return new Promise((resolve) => this.drawPic({ look: null, options: { sweet, turn: 0.4, size: 128 }, done: (src) => resolve(src ?? blockIcon(this.atlas, id, 64)) }));
   }
 
+  // And so is a special brick's, or a dreamcatcher's (ui-special.js).
+  pieceIcon(id) {
+    if (!pieceOf(id) || !this.handlers.portrait) return null;
+    return new Promise((resolve) => this.drawPic({ look: null, options: { ...pieceLook(id), size: 128 }, done: (src) => resolve(src ?? blockIcon(this.atlas, id, 64)) }));
+  }
+
   img(id, alt = '') {
-    const el = h('img', { alt, draggable: false, class: sweetOf(id) ? 'treat' : undefined });
+    const el = h('img', { alt, draggable: false, class: sweetOf(id) || pieceOf(id) ? `treat${pieceOf(id).startsWith('dream') ? ' dream' : ''}` : undefined });
     const entry = this.icon(id);
     if (entry.url) el.src = entry.url;
     else entry.promise.then((url) => (el.src = url));
@@ -2497,7 +2505,9 @@ export class UI {
         const weapons = h('div', { class: 'grid shop-grid gear-grid' });
         const clothes = h('div', { class: 'grid shop-grid gear-grid' });
         const seeds = h('div', { class: 'grid shop-grid' });
-        // Nothing is planted on the shared isle: no vegetables for sale there.
+        const bricks = h('div', { class: 'grid shop-grid gear-grid' });
+        // Nothing is planted or built on the shared isle: no vegetables for
+        // sale there, and no special bricks.
         const farming = p !== this.isle;
         const button = (text, onclick, disabled = false) => h('button', { class: 'chip', type: 'button', disabled, onclick }, text);
         const draw = () => {
@@ -2661,6 +2671,7 @@ export class UI {
             ),
           );
           if (farming) {
+            bricks.replaceChildren(...pieceCards(this));
             seeds.replaceChildren(
               ...B.COLLECTABLES.filter((c) => seedPrice(c.key)).map((c) => {
                 const price = seedPrice(c.key);
@@ -2704,6 +2715,9 @@ export class UI {
             h('h3', {}, '👕 Clothes'),
             h('p', { class: 'muted' }, 'Worn one at a time over your t-shirt: friends see it on you. The ✨ ones give you a power while you have them on.'),
             clothes,
+            farming ? h('h3', {}, '✨ Special bricks') : null,
+            farming ? h('p', { class: 'muted' }, SHELF_ABOUT) : null,
+            farming ? bricks : null,
             h('h3', {}, '🧪 Potions'),
             potions,
             farming ? h('h3', {}, '🌱 Vegetables to plant') : null,
@@ -3097,10 +3111,11 @@ export class UI {
           card('🙈', 'Hide and seek', ['With friends on the island, tap 😊 (or the island’s name) and 🙈 I’ll be it! You shut your eyes and count to 20 while everyone hides, then you have 3 minutes to find them: come close with nothing in the way and they are found. Hiders never found earn 🪙 3 coins, and the seeker a coin for each friend found.']),
           card('🎂', 'Birthday party', ['Stamp a 🎂 Birthday Party, a house like a giant cake, or make your own from the toy box\'s 🛋️ Home tab: a Party Table, a Birthday Cake (it stands on the table), Presents, Balloons and a Birthday Banner for the wall (seven side by side say HAPPY BIRTHDAY). Walk up to the cake and press ', h('kbd', {}, 'Q'), ' (or tap 🎂 Sing): everyone near hears the song. When it ends, 🌬️ Blow! blows out the candles in a burst of confetti, and then 🍰 Eat has a slice. 🎁 Open a present for a surprise and a few coins, and 🎈 Pop the balloons, with a tap or a swing.']),
           card('🍩', 'Real sweets', ['Donuts, cakes, gummy bears, bingsu, a chocolate fountain and more: they are last in the toy box\'s 🍭 Candy tab. Put one on a table or anywhere, walk up to it (or sit down at the table) and press ', h('kbd', {}, 'Q'), ' (or tap 🍩 Eat). A piece goes at a time, and soon after the last one there is a fresh one. Taste every kind for a sticker!']),
+          card('✨', 'Special bricks', ['Solid gold, great cut jewels, and candy you can take a bite of: they are last in the toy box\'s 🧱 Bricks tab, and in the 🛒 shop, and they cost a lot of coins! Put one down and it is out of your pocket; pick it up again and it is back, as only you (or the island\'s owner) can. Stand in front of a candy one and press ', h('kbd', {}, 'Q'), ' (or tap 🍫 Bite) to take a bite: before long it is whole again. 🎅 Santa brings one now and then, and the dreamcatchers, which no shop sells. Hang one over your bed!']),
           card('🕹️', 'Video arcade', ['Put down an arcade machine from the toy box\'s 🛋️ Home tab, or a whole arcade of six with the 🕹️ Video Arcade stamp. Walk up to a machine and press ', h('kbd', {}, 'Q'), ' (or tap Play) for its game: on the purple one, bop the blobs that pop up — the gold ones are worth three; on the teal one, take turns flipping cards to find pairs. Everyone at a machine plays together, and a good game pays out a few coins!']),
           card('📈', 'Stock market', ['Open 📈 Stocks in the 🛒 shop, or walk up to a Stock Terminal (in the toy box\'s 🛋️ Home tab, or stamp a 🏦 Stock Exchange) and press ', h('kbd', {}, 'Q'), ' (or tap 📈 Trade). These are real companies in Seoul, Tokyo and New York at their real prices, with a coin worth a dollar, but the shares are pretend and you buy them with your game coins. Sell for more than you paid to make coins; prices can go down as well as up.']),
           card('🎁', 'Gashapon', ['Walk up to a gashapon machine (in the toy box\'s 🛋️ Home tab, and at the back of the 🕹️ Video Arcade) and press ', h('kbd', {}, 'Q'), ' (or tap Turn). Put in 🪙 ' + GASHA_PRICE + ' coins and turn the handle: a capsule rolls out with a surprise toy inside! Collect all ' + TOYS.length + ' — ★★ rare ones and ★★★ super rare ones too. Your toys are in 🧸 My collection.']),
-          card('🎅', 'Santa Claus', ['All through December, Santa flies in on his sleigh! Pick up the presents he lets down on little parachutes: there are coins in them for everyone. When he lands, look for 🎅 on the map, walk up to him and press ', h('kbd', {}, 'Q'), ' (or tap 🎁 My present) for one of your own, with coins and a surprise toy in it. He comes back every few minutes. For a Santa Suit of your own, look in the 🛒 shop!']),
+          card('🎅', 'Santa Claus', ['All through December, Santa flies in on his sleigh! Pick up the presents he lets down on little parachutes: there are coins in them for everyone. When he lands, look for 🎅 on the map, walk up to him and press ', h('kbd', {}, 'Q'), ' (or tap 🎁 My present) for one of your own, with coins and a surprise toy in it, and often a ✨ special brick or a dreamcatcher. He comes back every few minutes. For a Santa Suit of your own, look in the 🛒 shop!']),
           card('🎹', 'Pianos', ['Put down a piano or a grand piano from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Play). Tap the keys — or play on your keyboard, Z to M low and Q to I high — and friends nearby hear you! Pick a song and the next key to play glows, or make one of your own with ⏺ Record and hear it again with ▶ Play.']),
           card('📺', 'TVs', ['Put down a TV, a Retro TV or a Wall TV (on a wall) from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Watch). Flip through the channels with ◀ ▶ (or the arrow keys, or 1 to ' + CHANNELS.length + '): fish, a bunny, a rocket, your island\'s weather and a dance party! On 🪩 Dance Party you dance along until you flip away. When the grown-ups put a show on, every TV gets 📡 Live after those.']),
           card('📹', 'Broadcast Station', ['Put down a Broadcast Station (a TV camera on a tripod) from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap Go live). Say yes to your camera and microphone, tap 🔴 Go live, and you\'re on every TV on every island, on the 📹 On Air channel! One at a time; close the window to stop.']),
@@ -4505,9 +4520,11 @@ export class UI {
           },
           this.img(id, B.block(id).name),
           h('span', { class: 'num' }, String((i + 1) % 10)),
+          pieceOf(id) ? h('span', { class: 'many', 'data-piece': pieceOf(id) }) : null,
         ),
       ),
     );
+    countPieces(this, bar);
   }
 
   selectSlot(i) {
@@ -4545,8 +4562,10 @@ export class UI {
         ),
       ),
     );
-    // A potion drunk or bought shows on the 🧪 button too (shop.js).
+    // A potion drunk or bought shows on the 🧪 button too (shop.js), and a
+    // special brick put down or bought in the hotbar.
     this.renderPotion();
+    countPieces(this, $('hotbar'));
   }
 
   pickBasket(key) {
@@ -4563,6 +4582,22 @@ export class UI {
       if (c.crop) this.toast(B.cropByKey(key).icon, `Tap farmland or grass to plant ${withArticle(c.name.toLowerCase())}, or tap an animal to give it one!`);
       else this.toast(c.sprout ? '🌱' : '✨', c.sprout ? `Tap the ground to plant ${withArticle(c.key)} tree, or tap an animal to give it one!` : `Tap the ground to put down ${withArticle(c.name.toLowerCase())}.`);
     }
+  }
+
+  // A block to build with, into the hotbar at the slot picked (unless it is in
+  // it already), and back to the island.
+  pickBlock(id) {
+    const g = this.game;
+    const hot = [...this.profile.data.hotbar];
+    const already = hot.indexOf(id);
+    if (already >= 0) g.slot = already;
+    else hot[g.slot] = id;
+    this.profile.update({ hotbar: hot });
+    g.basketPick = null;
+    if (g.tool !== 'paint' || !B.block(id).cube) g.setTool('build');
+    g.previewKey = '';
+    this.buildHotbar();
+    this.closeModal();
   }
 
   // The toy box: every block, plant, stamp and animal to choose from.
@@ -4680,23 +4715,19 @@ export class UI {
                   class: `choice${this.profile.data.hotbar[g.slot] === id ? ' on' : ''}`,
                   type: 'button',
                   onclick: () => {
-                    const hot = [...this.profile.data.hotbar];
-                    const already = hot.indexOf(id);
-                    if (already >= 0) g.slot = already;
-                    else hot[g.slot] = id;
-                    this.profile.update({ hotbar: hot });
-                    g.basketPick = null;
-                    if (g.tool !== 'paint' || !B.block(id).cube) g.setTool('build');
-                    g.previewKey = '';
-                    this.buildHotbar();
-                    this.closeModal();
+                    // (A special brick is bought first: ui-special.js.)
+                    if (pieceOf(id) && !this.profile.pieces(pieceOf(id))) {
+                      pieceDialog(this, pieceOf(id));
+                      return;
+                    }
+                    this.pickBlock(id);
                     if (id === B.WATERING_CAN) this.toast('🚿', 'Tap farmland to water it: what grows there grows twice as fast!');
                     else if (id === B.FARMLAND) this.toast('🌱', 'Put down farmland, then plant vegetables from your basket in it. The 🛒 shop has some to start you off!');
                   },
                 },
                 this.img(id, B.block(id).name),
                 B.block(id).name,
-                price(blockPrice(id)),
+                pieceOf(id) ? pieceTag(this, id) : price(blockPrice(id)),
               ),
             ),
             // Last in the Bricks tab: the 🔬 Micro tool, for tiny bricks.

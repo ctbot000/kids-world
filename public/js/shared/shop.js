@@ -15,6 +15,7 @@ import { cleanToys } from './gashapon.js';
 import { maxHp } from './monsters.js';
 import { MOVE } from './physics.js';
 import { cleanSouls, pickedSoul, soulWeapon } from './souls.js';
+import { cleanPieces } from './special.js';
 import { cleanStocks } from './stocks.js';
 
 export const COINS_MAX = 99999;
@@ -321,6 +322,10 @@ export function cleanGear(raw) {
   out.tames = cleanTames(p.tames);
   out.stocks = cleanStocks(p.stocks);
   out.souls = cleanSouls(p.souls);
+  // The special bricks and dreamcatchers in your pocket (special.js), and the
+  // day of the last brick Santa gave you.
+  out.pieces = cleanPieces(p.pieces);
+  out.brickDay = typeof p.brickDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.brickDay) ? p.brickDay : '';
   return out;
 }
 

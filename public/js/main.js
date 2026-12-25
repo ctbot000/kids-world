@@ -29,6 +29,7 @@ import { addProgress, mergeProfiles } from './shared/keeper.js';
 import { makePet, placePet, petPose, stepPet } from './shared/pets.js';
 import { lookWithGear } from './shared/shop.js';
 import { soulOf } from './shared/souls.js';
+import { addLent, piecesIn, withoutPieces, yourPieces } from './shared/special.js';
 import { lookOf, placeFar, SPAN } from './shared/sea-bridges.js';
 import { FarIslands } from './far.js';
 import { lookHair, lookTall } from './shared/words.js';
@@ -516,6 +517,7 @@ function startSession({ link, mode, islandId = null, key, loadingText, first = (
       ui.hideLoading();
       ui.attach(game, gameHandlers);
       sound.startMusic();
+      piecesHome();
       if (mode !== 'host' && !watching) game.profile.count('visits');
       // A friend's island, remembered to put a bridge to (ui.js bridgeDialog).
       if (mode !== 'host' && !watching && !game.staysAsMade) storage.noteVisited({ code: game.code, name: game.world.name, theme: game.world.theme });
@@ -586,7 +588,18 @@ function startSession({ link, mode, islandId = null, key, loadingText, first = (
     if (code) visitIsland(code);
     else ui.toast('🙈', error || 'A new game could not be started just now.', 'warn');
   });
-  if (mode === 'host') link.room.onUpdate = () => session && (session.dirty = true);
+  if (mode === 'host') {
+    let known = link.room.pieces.changes;
+    link.room.onUpdate = () => {
+      if (!session) return;
+      session.dirty = true;
+      // (A special piece put down is out of a pocket for good, so the island
+      // is saved with it on soon after: shared/special.js.)
+      if (link.room.pieces.changes === known) return;
+      known = link.room.pieces.changes;
+      setTimeout(() => session?.link === link && session.dirty && saveIsland(), 1000);
+    };
+  }
   if (welcome) {
     link.rejoinWith(() => first(game));
     ui.setStatus(link.state, link.statusText);
@@ -621,6 +634,7 @@ function backToTitle() {
     reloadAs(reloadAtTitle);
     return;
   }
+  piecesHome();
   ui.hideLoading();
   if (demo.world) {
     renderer.setWorld(demo.world);
@@ -630,11 +644,32 @@ function backToTitle() {
   ui.showTitle(titleHandlers);
 }
 
+// The dedicated server lets go of an island two hours after everyone has left
+// it, and of them all when it is started again: special pieces of yours that
+// were on one are yours again (profile.js lend). Asked once you are on an
+// island, by when what your other devices did has come in (keeper.js), and
+// back at the title screen.
+async function piecesHome() {
+  if (!serverMode) return;
+  for (const code of Object.keys(profile.data.lent)) {
+    try {
+      const res = await fetch(`api/island?code=${code}`, { cache: 'no-store' });
+      if (!res.ok || (await res.json()).there !== false) continue;
+    } catch {
+      return;
+    }
+    const back = profile.islandGone(code);
+    if (back) ui.toast('✨', `An island you were on is gone, so ${yourPieces(back)} ${Object.values(back).reduce((a, b) => a + b, 0) > 1 ? 'are' : 'is'} back with you!`);
+  }
+}
+
 // Hosted islands are saved in this browser, often, and whenever the page goes away.
 function saveIsland() {
   if (!session?.started || session.mode !== 'host' || !session.islandId) return;
   session.dirty = false;
-  const ok = storage.storeIsland(session.islandId, session.link.exportSave());
+  // (A guest's oldest island let go of is gone: the special pieces they had
+  // there are theirs again. A player's is still at the keeper.)
+  const ok = storage.storeIsland(session.islandId, session.link.exportSave(), who ? null : (old) => profile.givePieces(piecesIn(old)));
   if (!ok && !session.warnedFull) {
     session.warnedFull = true;
     ui.toast('💾', 'This browser is out of room to save islands. Use ⚙️ → Save island to a file.', 'warn');
@@ -1245,7 +1280,7 @@ function playAs({ player, token, username = '', profile: kept }, { adopt = false
   if (adopt) profile.freeze();
   if (adopt && storage.moveGuestIslandsTo(player)) {
     const base = here && kept ? { ...here, ...mergeProfiles(here, kept) } : (mine ?? {});
-    mine = { ...base, ...addProgress(base, d), changedAt: Date.now(), tokens: { ...d.tokens, ...base.tokens } };
+    mine = { ...base, ...addProgress(base, d), changedAt: Date.now(), tokens: { ...d.tokens, ...base.tokens }, lent: addLent(d.lent, base.lent) };
     // The isle's own world of the guest joins the player's here, too.
     const isleHere = storage.loadFor(player, 'adventure', null);
     const guestIsle = storage.load('adventure', null);
@@ -1368,13 +1403,15 @@ const titleHandlers = {
   islandLook: (code) => storage.islandLook(code),
   open: (id) => openIsland(id),
   forget: (id) => {
+    // (The special pieces you had there are yours again.)
+    profile.givePieces(piecesIn(storage.loadIsland(id)));
     storage.forgetIsland(id);
     keeper.forget(id);
   },
   login: loginHandlers,
   openFile: (save) => {
     const id = storage.newIslandId();
-    openIsland(id, save);
+    openIsland(id, withoutPieces(save));
   },
   // In a game, friends see the new look, and the new display name, once
   // you stop typing it for a moment.

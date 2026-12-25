@@ -942,6 +942,32 @@ body.fullscreen .full-icon .leave {
   font-size: 1.5rem;
 }
 
+/* A dreamcatcher's picture: white thread and feathers, to be told from the
+   white they are shown on. */
+img.dream,
+.piece-card.dream > .look-pic {
+  filter: drop-shadow(0 0 0.7px rgba(52, 40, 92, 0.8)) drop-shadow(0 1px 1px rgba(52, 40, 92, 0.25));
+}
+
+/* How many you have left of a special brick (ui-special.js). */
+.slot .many {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  min-width: 1.35em;
+  padding: 0 0.3em;
+  border-radius: 999px;
+  background: var(--ink);
+  color: white;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.35em;
+}
+
+.slot.none img {
+  filter: grayscale(0.8) opacity(0.45);
+}
+
 /* Your HP, while the island has monsters: a number and a bar. */
 .hearts {
   display: flex;
@@ -2797,6 +2823,12 @@ body.touch.playing #joystick {
   color: #b7791f;
 }
 
+/* How many you have of a special brick. */
+.choice small.piece-count {
+  font-weight: 700;
+  color: var(--ink);
+}
+
 .choice.locked .emoji,
 .choice.locked .look-pic {
   filter: grayscale(1) opacity(0.45);
@@ -3200,6 +3232,37 @@ body.touch.playing #joystick {
 
 .shop-card.locked .emoji {
   filter: grayscale(1) opacity(0.45);
+}
+
+/* The special bricks' shelf (ui-special.js): real things, to see well. */
+.shop-card img.treat {
+  width: 84px;
+  height: 84px;
+  object-fit: contain;
+}
+
+.piece-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.piece-card > .look-pic,
+.piece-card > img {
+  width: 168px;
+  height: 168px;
+  object-fit: contain;
+}
+
+.piece-card h2,
+.piece-card p {
+  margin: 0;
+}
+
+.piece-card > .chip {
+  margin-top: 6px;
 }
 
 /* Gear and clothes seen on you (ui.js gearPic): in colour, to see before buying. */

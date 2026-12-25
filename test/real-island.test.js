@@ -177,8 +177,10 @@ test('every block there is to build with has a real one', () => {
   assert.ok(blocks.length > 150);
   let toys = [];
   for (const b of blocks) {
-    // (Clocks, fans, tanks and sweets are models with a finish of their own.)
-    if (b.real) continue;
+    // (Clocks, fans, tanks and sweets are models with a finish of their own;
+    // golden, jewel and candy bricks are the same real ones on every island:
+    // render/special/.)
+    if (b.real || b.special) continue;
     const made = standing(stuffs, [[0, 0, 0, b.id]]);
     if (!made) {
       toys.push(b.key);
@@ -200,7 +202,7 @@ test('no block is left with its toy picture on it', () => {
   // box's picture printed on it: signs are, on purpose.
   const printed = [];
   for (const b of B.BLOCKS) {
-    if (!b?.category || b.real) continue;
+    if (!b?.category || b.real || b.special) continue;
     const made = standing({ ...stuffs, atlas: { faceLayer: new Uint16Array(B.BLOCK_IDS * 3), tint: new Uint8Array(B.BLOCK_IDS * 3) } }, [[0, 0, 0, b.id]]);
     made?.group.traverse((o) => o.name === 'prints' && printed.push(b.key));
     made?.dispose();

@@ -7,16 +7,17 @@
 // a world of its own, so what you earn and carry there stays apart from all
 // this, and never goes to the keeper.
 import { COLLECTABLES, TOY_BRICKS, GRASS, DIRT, STONE, PLANKS, GLASS, TULIP, LAMP } from './shared/blocks.js';
-import { claimDaily, cleanDaily, dailyReward } from './shared/daily.js';
+import { claimDaily, cleanDaily, dailyReward, dayKey } from './shared/daily.js';
 import { addToGallery, cleanGallery, removeFromGallery } from './shared/drawing.js';
 import { drawToy, GASHA_PRICE, MONSTER_FIGURES, MONSTER_PRICE, TOY_MAX, TOYS, toysFound } from './shared/gashapon.js';
 import { mergeProfiles } from './shared/keeper.js';
 import { progressOf } from './shared/levels.js';
 import { CLOTHES, canPay, cleanCoins, cleanGear, cleanTames, cleanKeys, cleanPotions, COINS_MAX, KEYS_MAX, fixPrice, ISLAND_PRICE, isAimed, isBroken, ladderOf, lookWithGear, nextLevel, ownedAimed, ownedWeapons, ownsWeapon, POTION, sale, SEED_PACK, seedPrice, usesLeft, WEAPONS, weaponOf, wornWeapon } from './shared/shop.js';
 import { buying, companiesHeld, marketsHeld, oldSharesPaid, selling, splitting } from './shared/stocks.js';
+import { addPieces, cleanLent, PIECE_MAX, pieceInfo } from './shared/special.js';
 import { canForge, drawPart, forge, fuse, MELT_COINS, meltPart, partsFound, pickedSoul, SOUL_KEY, soulsIn, soulWeapon, split, takePart, tradeParts, winSoul } from './shared/souls.js';
 import { cleanGive } from './shared/trades.js';
-import { STAT_KEYS, STICKERS } from './shared/stickers.js';
+import { gotKey, STAT_KEYS, STICKERS } from './shared/stickers.js';
 import { cleanLook, cleanPets, isValidName, randomLook, randomName } from './shared/words.js';
 import { load, save } from './storage.js';
 
@@ -61,6 +62,9 @@ function clean(raw) {
     daily: cleanDaily(p.daily),
     gallery: cleanGallery(p.gallery),
     tokens: p.tokens && typeof p.tokens === 'object' ? p.tokens : {},
+    // Special bricks of yours on the dedicated server's islands (special.js
+    // cleanLent). Kept on this device only, as the tokens are.
+    lent: cleanLent(p.lent),
     hotbar,
     seenHelp: p.seenHelp === true,
     made: p.made === true,
@@ -350,6 +354,78 @@ export class Profile extends EventTarget {
     toys[key] = Math.min(TOY_MAX, (toys[key] ?? 0) + 1);
     this.shopped();
     return toys[key];
+  }
+
+  // Special bricks (shared/special.js), n of a kind, into your pocket: false,
+  // with nothing changed, without the coins for them.
+  buyPiece(key, n = 1) {
+    const info = pieceInfo(key);
+    const have = this.pieces(key);
+    if (!info?.price || !(n > 0) || have + n > PIECE_MAX || this.data.coins < info.price * n) return false;
+    this.data.coins -= info.price * n;
+    this.gotPiece(key, n);
+    return true;
+  }
+
+  // A special piece got for good, bought or from Santa: into your pocket, and
+  // counted (stickers.js gotKey).
+  gotPiece(key, n = 1) {
+    this.givePieces({ [key]: n });
+    this.count(gotKey(key), n);
+  }
+
+  // One from Santa Claus (special.js giftPiece, which goes by the day of the last
+  // brick from him).
+  pieceFromSanta(key) {
+    if (pieceInfo(key).price) this.data.gear.brickDay = dayKey(Date.now());
+    this.gotPiece(key);
+  }
+
+  // How many of a special piece you have in your pocket.
+  pieces(key) {
+    return this.data.gear.pieces[key] ?? 0;
+  }
+
+  // Special pieces ({ key: n, ... }) into your pocket: bought, given, or back
+  // from where they were put down (island: the code of the one they were on, if
+  // it is one its server keeps for a while only).
+  givePieces(more, island = '') {
+    this.data.gear.pieces = addPieces(this.data.gear.pieces, more);
+    if (island) this.lend(island, more, -1);
+    this.shopped();
+  }
+
+  // And out of it, to put down: false, with nothing changed, without them all.
+  usePieces(some, island = '') {
+    const all = Object.entries(some);
+    if (all.some(([key, n]) => this.pieces(key) < n)) return false;
+    const left = { ...this.data.gear.pieces };
+    for (const [key, n] of all) {
+      left[key] -= n;
+      if (!left[key]) delete left[key];
+    }
+    this.data.gear.pieces = left;
+    if (island) this.lend(island, some, 1);
+    this.shopped();
+    return true;
+  }
+
+  // So many more, or fewer, of your pieces on an island that will be gone
+  // before long.
+  lend(island, some, by) {
+    const on = { ...this.data.lent[island] };
+    for (const [key, n] of Object.entries(some)) on[key] = (on[key] ?? 0) + n * by;
+    const { [island]: was, ...rest } = this.data.lent;
+    this.data.lent = cleanLent({ ...rest, [island]: on });
+  }
+
+  // It is gone: whatever of yours was still on it is back in your pocket
+  // ({ key: n, ... }, or null for nothing).
+  islandGone(island) {
+    const back = this.data.lent[island];
+    if (!back) return null;
+    this.givePieces(back, island);
+    return back;
   }
 
   // The stock market (shared/stocks.js), at the prices in `snapshot`, at time t.

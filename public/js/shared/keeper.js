@@ -79,6 +79,7 @@ import { cleanDaily, laterDaily } from './daily.js';
 import { cleanGallery, joinGalleries } from './drawing.js';
 import { cleanCoins, cleanGear, cleanKeys, cleanPotions, cleanTames, COINS_MAX } from './shop.js';
 import { addSouls } from './souls.js';
+import { addPieces } from './special.js';
 import { addStocks } from './stocks.js';
 import { cleanLook, cleanPets, isMadeUpName, isValidName } from './words.js';
 
@@ -313,7 +314,8 @@ const BEST_STATS = new Set(['highest', 'soulmax', 'byheart', 'typewpm', 'rainbes
 // done added up (the highest you flew, the facts known by heart and the
 // best typing, the higher of the two), and the better gear of each kind, and the toy
 // weapons, clothes and capsule toys of both, the dragons both tamed, the shares both own, the
-// soul weapons and parts of both, and the pictures in both galleries.
+// soul weapons and parts of both, the special bricks and dreamcatchers of
+// both, and the pictures in both galleries.
 export function addProgress(player, guest) {
   const a = keptProfile(player);
   const b = keptProfile(guest);
@@ -332,6 +334,8 @@ export function addProgress(player, guest) {
   gear.tames = cleanTames(gear.tames + b.gear.tames);
   gear.stocks = addStocks(gear.stocks, b.gear.stocks);
   gear.souls = addSouls(gear.souls, b.gear.souls);
+  gear.pieces = addPieces(gear.pieces, b.gear.pieces);
+  if (b.gear.brickDay > gear.brickDay) gear.brickDay = b.gear.brickDay;
   return { stickers, stats, pets: { ...b.pets, ...a.pets }, basket, coins: Math.min(COINS_MAX, a.coins + b.coins), daily: laterDaily(a.daily, b.daily), potions: Math.min(999, a.potions + b.potions), keys: cleanKeys(a.keys + b.keys), gkeys: cleanKeys(a.gkeys + b.gkeys), gear, gallery: joinGalleries(a.gallery, b.gallery) };
 }
 

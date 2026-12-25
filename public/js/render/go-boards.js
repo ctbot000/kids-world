@@ -4,7 +4,7 @@
 // everyone sees the game going.
 import * as THREE from '../../vendor/three.module.js';
 import { BLACK, SURFACE } from '../shared/go.js';
-import { LIGHT_GLSL } from './terrain.js';
+import { LIGHT_GLSL } from './block-light.js';
 
 const SIZE = 256;
 

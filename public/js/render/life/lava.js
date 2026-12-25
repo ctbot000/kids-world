@@ -66,7 +66,7 @@ export function lavaIn(world, x0, z0, x1, z1) {
   const idx = [];
   const free = (x, y, z) => {
     const id = world.get(x, y, z);
-    return id !== B.LAVA && !B.OPAQUE[id];
+    return id !== B.LAVA && !B.FILLS[id];
   };
   // How high it stands at (px, pz) in layer y: down towards any open side.
   const at = (px, y, pz) => {

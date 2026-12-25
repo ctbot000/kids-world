@@ -4,7 +4,8 @@
 // hopping down to stand beside it, turned to whoever comes up to him, talking
 // out loud (boss-voice.js shows and speaks it as it does a boss's lines), a
 // present in his hands for each of you, which opens by itself in front of you,
-// a toy hopping out of it (or, once, something else altogether:
+// a toy hopping out of it, and now and then a special brick or a dreamcatcher
+// after it (shared/special.js) (or, once, something else altogether:
 // santa-special.js); and up and away again at the end.
 //
 // The island only says where he stops and how far into his visit he is: where
@@ -15,6 +16,7 @@ import { compass } from './minimap.js';
 import { voiceUrl } from './shared/boss-lines.js';
 import { TOYS } from './shared/gashapon.js';
 import { XP_FOR } from './shared/levels.js';
+import { aPiece, giftPiece, pieceInfo } from './shared/special.js';
 import { CHATS, Flight, GIFT_COINS, giftToy, HOP_DOWN, nearTeam, SANTA, SANTA_REACH, SANTA_SAYS, SAY_BYE, TEAM, unpackVisit } from './shared/santa.js';
 import { ANIM } from './render/avatar.js';
 import { giftModel, SantaModel } from './render/santa-model.js';
@@ -122,7 +124,7 @@ export class SantaView {
 
   // Someone got their present from him: for you, what is in it is yours at once
   // (and counted as you see it come to you).
-  given({ pid, toy: key, special }) {
+  given({ pid, toy: key, special, piece: also }) {
     const g = this.g;
     const toy = TOYS.find((t) => t.key === key);
     if (!toy || !Number.isInteger(pid) || !this.visit) return;
@@ -134,13 +136,15 @@ export class SantaView {
     }
     const have = mine ? g.profile.giveToy(key) : 0;
     if (mine) g.profile.earn(GIFT_COINS);
+    const piece = pieceInfo(also);
+    if (mine && piece) g.profile.pieceFromSanta(also);
     this.say(this.visit.given.size % 2 ? 'gift' : 'gift2');
     this.turnTo = pid;
     this.model?.santa?.playEmote('cheer');
     const at = this.placeOf(pid);
     const { stand } = this.visit.flight;
     if (!at || !this.standing) {
-      if (mine) this.opened({ toy, have });
+      if (mine) this.opened({ toy, have, piece });
       return;
     }
     // In front of them, on his side.
@@ -152,7 +156,7 @@ export class SantaView {
     const model = giftModel(key, (this.visit.v.n + pid + this.visit.given.size) % 5, Boolean(this.renderer.life));
     this.renderer.entities.add(model.group);
     const yaw = Math.atan2(at.x - x, at.z - z);
-    this.gifts.push({ model, pid, toy, have, mine, t0: performance.now(), from: this.hands(), to: { x, y, z }, yaw, open: false });
+    this.gifts.push({ model, pid, toy, piece, have, mine, t0: performance.now(), from: this.hands(), to: { x, y, z }, yaw, open: false });
   }
 
   // In front of him, where a present leaves his hands.
@@ -198,11 +202,12 @@ export class SantaView {
 
   // Your present's toy is yours: counted (for the stickers, with its XP), and
   // told.
-  opened({ toy, have }) {
+  opened({ toy, have, piece }) {
     const g = this.g;
     this.counted();
     g.profile.countToys();
     g.emit('toast', { icon: toy.icon, text: `Santa gave you a ${toy.name}${have === 1 ? ', a new one for your 🧸 collection' : ''}, and 🪙 ${GIFT_COINS} coins!` });
+    if (piece) g.emit('toast', { icon: piece.price ? '✨' : '🪶', text: `And there was ${aPiece(piece)} in it, too! ${piece.price ? 'Build with it' : 'Hang it on a wall'}: it is in the 🧸 toy box.` });
   }
 
   // One more present from him (more: XP for what was in it, too).
@@ -252,7 +257,8 @@ export class SantaView {
     if (this.waiting) {
       if (now - this.visit.askedAt < ASK_AGAIN_MS) return;
       this.visit.askedAt = now;
-      g.send({ t: 'santa', toy: giftToy(g.profile.data.gear.toys).key, ...(g.profile.data.stats.reindeer > 0 ? {} : { special: placeFor(this) }) });
+      const { pieces: have, brickDay: day, toys } = g.profile.data.gear;
+      g.send({ t: 'santa', toy: giftToy(toys).key, ...(g.profile.data.stats.reindeer > 0 ? { piece: giftPiece({ have, day })?.key } : { special: placeFor(this) }) });
       return;
     }
     if (this.said && now < this.said.until) return;
@@ -586,6 +592,8 @@ export class SantaView {
     for (const s of [...this.gifts]) {
       const e = (now - s.t0) / 1000;
       const { group } = s.model;
+      // (Whatever else is in it made ready to be drawn, before it opens.)
+      if (s.piece && !s.model.also) this.renderer.expect(s.piece.id);
       if (e >= SHOW.ends) {
         this.endGift(s);
         continue;
@@ -625,6 +633,7 @@ export class SantaView {
   openGift(s) {
     const g = this.g;
     s.open = true;
+    if (s.piece) s.model.add(this.renderer.pieceModel(s.piece.id), !s.piece.price);
     if (g.near(s.to.x, s.to.y, s.to.z, 30)) {
       this.renderer.effects.confetti(s.to.x, s.to.y + 0.7, s.to.z, 60, 0.7);
       this.renderer.effects.sparkles(s.to.x, s.to.y + 0.9, s.to.z, 14);
@@ -639,18 +648,22 @@ export class SantaView {
       s.told = true;
       this.opened(s);
     }
-    const { group, toy } = s.model;
+    const { also, group, toy } = s.model;
     const at = this.placeOf(s.pid);
+    const small = 1 - k * 0.8;
     if (at) {
       const p = group.worldToLocal(new THREE.Vector3(at.x, at.y + 0.9, at.z));
       toy.position.lerp(p, ease(k));
+      also?.position.lerp(p, ease(k));
     }
-    toy.scale.setScalar(Math.max(0.001, 0.62 * (1 - k * 0.8)));
-    for (const o of group.children) if (o !== toy) o.scale.setScalar(Math.max(0.001, 1 - ease(k)));
+    toy.scale.setScalar(Math.max(0.001, 0.62 * small));
+    also?.scale.setScalar(Math.max(0.001, also.userData.size * small));
+    for (const o of group.children) if (o !== toy && o !== also) o.scale.setScalar(Math.max(0.001, 1 - ease(k)));
   }
 
   endGift(s) {
     if (s.mine && !s.told) this.opened(s);
+    s.model.also?.userData.done();
     s.model.group.removeFromParent();
     this.gifts.splice(this.gifts.indexOf(s), 1);
   }

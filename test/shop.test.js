@@ -69,9 +69,9 @@ test('each level of gear costs more and makes you faster than the one before', (
 });
 
 test('gear and coins are tidied: no levels that do not exist, no made-up kinds, no silly sums', () => {
-  assert.deepEqual(cleanGear(null), { off: {}, pick: { weapon: '' }, shoes: 0, wings: 0, skates: 0, weapons: [], weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls() });
-  assert.deepEqual(cleanGear({ shoes: 99, wings: -1, cape: 2, off: { shoes: true, cape: true, wings: 'yes' } }), { off: { shoes: true }, pick: { weapon: '' }, shoes: GEAR[0].levels.length, wings: 0, skates: 0, weapons: [], weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls() });
-  assert.deepEqual(cleanGear({ shoes: 1.5 }), { off: {}, pick: { weapon: '' }, shoes: 0, wings: 0, skates: 0, weapons: [], weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls() });
+  assert.deepEqual(cleanGear(null), { off: {}, pick: { weapon: '' }, shoes: 0, wings: 0, skates: 0, weapons: [], weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls(), pieces: {}, brickDay: '' });
+  assert.deepEqual(cleanGear({ shoes: 99, wings: -1, cape: 2, off: { shoes: true, cape: true, wings: 'yes' } }), { off: { shoes: true }, pick: { weapon: '' }, shoes: GEAR[0].levels.length, wings: 0, skates: 0, weapons: [], weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls(), pieces: {}, brickDay: '' });
+  assert.deepEqual(cleanGear({ shoes: 1.5 }), { off: {}, pick: { weapon: '' }, shoes: 0, wings: 0, skates: 0, weapons: [], weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls(), pieces: {}, brickDay: '' });
   // Toy weapons by key, each once, in the shop's order, and none made up.
   assert.deepEqual(cleanGear({ weapons: ['bow', 'cannon', 'sword', 'bow', 3] }).weapons, ['sword', 'bow']);
   assert.deepEqual(cleanGear({ weapons: 'sword' }).weapons, []);
@@ -265,7 +265,7 @@ test('coins and gear are kept at the keeper, from the device that changed them l
   const theirs = { name: 'Sunny Otter', coins: 3, gear: { shoes: 2, wings: 1, off: { wings: true } }, changedAt: 200 };
   const kept = keptProfile({ ...theirs, coins: 1e12 });
   assert.equal(kept.coins, COINS_MAX);
-  assert.deepEqual(kept.gear, { off: { wings: true }, pick: { weapon: '' }, shoes: 2, wings: 1, skates: 0, weapons: [], weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls() });
+  assert.deepEqual(kept.gear, { off: { wings: true }, pick: { weapon: '' }, shoes: 2, wings: 1, skates: 0, weapons: [], weapon: 0, clothes: [], outfit: '', wear: {}, toys: {}, tames: 0, stocks: {}, souls: emptySouls(), pieces: {}, brickDay: '' });
   const merged = mergeProfiles(mine, theirs);
   assert.equal(merged.coins, 3);
   assert.equal(merged.gear.shoes, 2);

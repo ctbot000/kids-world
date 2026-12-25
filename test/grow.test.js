@@ -8,6 +8,7 @@ import * as B from '../public/js/shared/blocks.js';
 import { ANIMAL_TYPES, VEHICLES } from '../public/js/shared/critters.js';
 import { blockPrice, editPrice, friendPrice, isLand, LAND_PRICE_MAX, landCount, landPrice, MAX_AREA, MAX_SIDE, START, STEP } from '../public/js/shared/grow.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
+import { pieceOf } from '../public/js/shared/special.js';
 import { normalizeMeta, World } from '../public/js/shared/world.js';
 import { generate, THEMES } from '../public/js/shared/worldgen.js';
 
@@ -62,7 +63,11 @@ test('land costs more as there is more of it, but never more than a purse holds'
 });
 
 test('everything in the toy box has a price, the cleverer things more', () => {
-  for (const c of B.CATEGORIES) for (const id of B.blocksIn(c.key)) assert.ok(blockPrice(id) >= 1, B.block(id).name);
+  for (const c of B.CATEGORIES) for (const id of B.blocksIn(c.key)) {
+    // (A golden brick is paid for in the shop, and a dreamcatcher is a present.)
+    if (pieceOf(id)) assert.equal(blockPrice(id), 0, B.block(id).name);
+    else assert.ok(blockPrice(id) >= 1, B.block(id).name);
+  }
   for (const type of [...ANIMAL_TYPES, ...VEHICLES, 'dragon']) assert.ok(friendPrice(type) >= 10, type);
   assert.equal(blockPrice(B.TOY_BRICKS[0]), 1);
   assert.ok(blockPrice(byKey('home', 'grand-piano')) > blockPrice(byKey('home', 'chair')));

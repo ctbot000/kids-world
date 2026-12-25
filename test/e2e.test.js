@@ -2067,6 +2067,182 @@ test('real sweets: pictures of the things themselves in the toy box, put down wi
   await host.browserContext().close();
 });
 
+// Until a page draws the special bricks there (render/special/), once their
+// shaders are made; bitten: a candy one with a bite out of it.
+const bricksShow = (page, cell, bitten = false) =>
+  until(
+    page,
+    ({ x, z, bitten }) => {
+      const chunk = [...window.kidsWorld.renderer.terrain.chunks.values()].find((k) => k.cx === x >> 4 && k.cz === z >> 4);
+      return bitten ? chunk?.special?.candy.some((k) => k.bitten) : chunk?.special?.meshes.some((m) => m.visible);
+    },
+    { ...cell, bitten },
+  );
+
+test('special bricks: a golden one bought with a lot of coins goes from your pocket to where you click and back again, a friend may not take it, and a candy one is there to bite', { skip }, async () => {
+  const host = await openPlayer(p2p(), { name: 'Sunny Otter' });
+  await makeIsland(host, { online: true, theme: 'Flat Land' });
+  const code = await host.evaluate(() => window.kidsWorld.game.code);
+  const guest = await openPlayer(p2p(`&code=${code}`), { name: 'Brave Fox' });
+  await clickButton(guest, 'go!', '#modal');
+  await inGame(guest);
+  await until(host, () => window.kidsWorld.game.players.size === 2);
+  await host.evaluate(() => {
+    const room = window.kidsWorld.session.link.room;
+    for (const c of [...room.critters.list]) room.critters.remove(c.id);
+  });
+  for (const page of [host, guest]) await until(page, () => window.kidsWorld.game.critters.size === 0);
+  const { GOLD_BRICK, CHOCOLATE_BRICK, DREAMCATCHERS } = await import('../public/js/shared/blocks.js');
+  const purse = (page) => page.evaluate(() => [window.kidsWorld.profile.data.coins, window.kidsWorld.profile.data.gear.pieces]);
+  const notice = (page, words) => until(page, (w) => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes(w)), words);
+  await host.evaluate(() => {
+    const { profile } = window.kidsWorld;
+    profile.earn(1700 - profile.data.coins);
+  });
+
+  // In the toy box with its price on it; tapped with none in your pocket, a
+  // window to buy it in.
+  await host.click('#btn-toybox');
+  await until(host, () => [...document.querySelectorAll('#modal .choice')].some((b) => b.textContent.includes('Golden Brick') && b.textContent.includes('1,000')));
+  await clickButton(host, 'Golden Brick', '#modal');
+  await clickButton(host, 'Buy one', '#modal');
+  await notice(host, 'You got a Golden Brick!');
+  assert.deepEqual(await purse(host), [700, { 'gold-brick': 1 }]);
+  // (Too dear for a second.)
+  assert.equal(await host.evaluate(() => window.kidsWorld.profile.buyPiece('gold-brick')), false);
+
+  // Put down with a click: out of the pocket, and there for both.
+  const spot = await spotNear(host, 4, 0, { bare: true });
+  const gold = { ...spot.cell, y: spot.cell.y + 1 };
+  await host.mouse.click(spot.at.x, spot.at.y);
+  const there = async (page, c, id) => until(page, ({ c, id }) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === id, { c, id });
+  for (const page of [host, guest]) {
+    await there(page, gold, GOLD_BRICK);
+    await bricksShow(page, gold);
+  }
+  assert.deepEqual(await purse(host), [700, {}]);
+  await until(host, () => document.querySelector('.slot.selected .many')?.textContent === '0' || document.querySelector('.slot.none'));
+  // None left for another.
+  const more = await spotNear(host, -4, 1, { bare: true });
+  await host.mouse.click(more.at.x, more.at.y);
+  await notice(host, 'You have no Golden Brick left');
+  assert.equal(await blockAt(host, { ...more.cell, y: more.cell.y + 1 }), 0);
+
+  // A friend may not take it, nor put anything where it is.
+  const take = (page, c, id = 0) => page.evaluate(({ c, id }) => window.kidsWorld.game.edit(id ? 'paint' : 'pick', [c.x, c.y, c.z, id]), { c, id });
+  await take(guest, gold);
+  await notice(guest, 'That Golden Brick is Sunny Otter’s!');
+  await there(guest, gold, GOLD_BRICK);
+  assert.deepEqual((await purse(guest))[1], {});
+  // Undo, or the pick tool: back in the pocket each time.
+  await host.keyboard.press('KeyZ');
+  await there(host, gold, 0);
+  await until(host, () => window.kidsWorld.profile.pieces('gold-brick') === 1);
+  await until(guest, (c) => window.kidsWorld.game.world.get(c.x, c.y, c.z) === 0, gold);
+  assert.ok(await host.evaluate(({ c, id }) => window.kidsWorld.game.edit('build', [c.x, c.y, c.z, id]), { c: gold, id: GOLD_BRICK }));
+  assert.deepEqual((await purse(host))[1], {});
+  await there(guest, gold, GOLD_BRICK);
+  await host.evaluate(() => window.kidsWorld.game.setTool('pick'));
+  const at = await aimAt(host, gold, { itself: true });
+  await host.mouse.click(at.x, at.y);
+  await until(host, () => window.kidsWorld.profile.pieces('gold-brick') === 1);
+  // (Then Undo puts it back where it was, out of the pocket again.)
+  await host.keyboard.press('KeyZ');
+  await there(guest, gold, GOLD_BRICK);
+  assert.deepEqual((await purse(host))[1], {});
+  assert.equal(await host.evaluate(() => window.kidsWorld.profile.data.stats.gotgoldbrick), 1, 'bought once');
+
+  // The same way about: the guest's own, tidied away by the island's owner,
+  // goes back to the guest.
+  await guest.evaluate(() => window.kidsWorld.profile.gotPiece('dreamcatcher-moon'));
+  const wall = { x: gold.x, y: gold.y, z: gold.z + 1 };
+  await guest.evaluate(({ c, id }) => window.kidsWorld.game.edit('build', [c.x, c.y, c.z, id]), { c: wall, id: DREAMCATCHERS[0] });
+  await there(host, wall, DREAMCATCHERS[0]);
+  assert.deepEqual((await purse(guest))[1], {});
+  await take(host, wall);
+  await until(guest, () => window.kidsWorld.profile.pieces('dreamcatcher-moon') === 1);
+  assert.equal(await host.evaluate(() => window.kidsWorld.profile.pieces('dreamcatcher-moon')), 0);
+
+  // A chocolate one: in front of it, a button to take a bite, and everyone sees
+  // it bitten.
+  assert.ok(await host.evaluate(() => window.kidsWorld.profile.buyPiece('chocolate-brick')));
+  const choc = { x: gold.x - 1, y: gold.y, z: gold.z };
+  await host.evaluate(({ c, id }) => {
+    const kw = window.kidsWorld;
+    kw.session.link.room.natureEdit([c.x, c.y, c.z, 0, c.x, c.y, c.z + 1, 0, c.x, c.y + 1, c.z + 1, 0]);
+    kw.game.setTool('build');
+    kw.game.edit('build', [c.x, c.y, c.z, id]);
+  }, { c: choc, id: CHOCOLATE_BRICK });
+  await there(guest, choc, CHOCOLATE_BRICK);
+  await host.evaluate((c) => {
+    const g = window.kidsWorld.game;
+    Object.assign(g.me.body, { x: c.x + 0.5, y: c.y, z: c.z + 1.7, vx: 0, vy: 0, vz: 0 });
+    g.me.yaw = Math.PI;
+    g.sendMove?.(true);
+    window.kidsWorld.step(1 / 60, 5);
+  }, choc);
+  await until(host, () => {
+    window.kidsWorld.step(1 / 60, 1);
+    const el = document.getElementById('ride');
+    return !el.hidden && el.textContent.includes('🍫 Bite');
+  });
+  await host.evaluate(() => document.getElementById('ride').click());
+  await until(host, () => window.kidsWorld.profile.data.stats.bites === 1);
+  for (const page of [host, guest]) await bricksShow(page, choc, true);
+  assert.equal(await blockAt(host, choc), CHOCOLATE_BRICK, 'still there');
+  assert.ok(!(await guest.evaluate(() => window.kidsWorld.profile.data.stats.bites)), 'for whoever bit it');
+
+  // The island let go of: what its owner had put down there is theirs again.
+  await guest.browserContext().close();
+  await host.click('#btn-settings');
+  await clickButton(host, 'Leave island', '#modal');
+  await until(host, () => !document.getElementById('title').hidden);
+  assert.deepEqual((await purse(host))[1], {});
+  await clickButton(host, 'My islands');
+  await clickButton(host, '🗑️', '#modal');
+  await clickButton(host, 'Yes, remove it', '#modal');
+  await until(host, () => window.kidsWorld.profile.pieces('gold-brick') === 1);
+  assert.deepEqual((await purse(host))[1], { 'gold-brick': 1, 'chocolate-brick': 1 });
+  assert.deepEqual(pageErrors, []);
+  await host.browserContext().close();
+});
+
+test('special bricks on an island of the dedicated server are yours again once the server has let go of it', { skip }, async () => {
+  const page = await openPlayer(base, { name: 'Sunny Otter' });
+  await makeIsland(page, { online: true, theme: 'Flat Land' });
+  const code = await page.evaluate(() => window.kidsWorld.game.code);
+  const { GOLD_BRICK } = await import('../public/js/shared/blocks.js');
+  const mine = () => page.evaluate(() => [window.kidsWorld.profile.data.gear.pieces, window.kidsWorld.profile.data.lent]);
+  await page.evaluate(() => window.kidsWorld.profile.gotPiece('gold-brick', 2));
+  const room = server.rooms.get(code).room;
+  const { x, y, z } = await page.evaluate(() => {
+    const b = window.kidsWorld.game.me.body;
+    return { x: Math.floor(b.x) + 3, y: Math.floor(b.y) + 2, z: Math.floor(b.z) };
+  });
+  await page.evaluate((cells) => window.kidsWorld.game.edit('build', cells), [x, y, z, GOLD_BRICK, x, y + 1, z, GOLD_BRICK]);
+  await until(page, () => !window.kidsWorld.game.piecesOut.size);
+  assert.equal(room.world.get(x, y + 1, z), GOLD_BRICK);
+  assert.deepEqual(await mine(), [{}, { [code]: { 'gold-brick': 2 } }]);
+  // One picked up again, and the island left with the other on it.
+  await page.evaluate((cells) => window.kidsWorld.game.edit('pick', cells), [x, y + 1, z, 0]);
+  await until(page, () => window.kidsWorld.profile.pieces('gold-brick') === 1);
+  await page.click('#btn-settings');
+  await clickButton(page, 'Leave island', '#modal');
+  await until(page, () => !document.getElementById('title').hidden);
+  await makeIsland(page, { online: true, theme: 'Flat Land' });
+  assert.deepEqual(await mine(), [{ 'gold-brick': 1 }, { [code]: { 'gold-brick': 1 } }], 'still there, with nobody on it');
+  // Two hours on.
+  room.close();
+  server.rooms.delete(code);
+  await page.click('#btn-settings');
+  await clickButton(page, 'Leave island', '#modal');
+  await until(page, () => window.kidsWorld.profile.pieces('gold-brick') === 2);
+  await until(page, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('your Golden Brick is back with you')));
+  assert.deepEqual((await mine())[1], {});
+  assert.deepEqual(pageErrors, []);
+  await page.browserContext().close();
+});
+
 test('a firework from the toy box goes down with a click, a tap on it lights it, from beside it or further off, and it bursts in coloured sparks over the island for everyone, and Undo or the pick tool takes one away that was never lit', { skip }, async () => {
   const host = await openPlayer(p2p(), { name: 'Sunny Otter' });
   await makeIsland(host, { online: true, theme: 'Flat Land' });
@@ -13601,6 +13777,13 @@ test('Santa Claus: he flies in letting presents down for everyone, and once he h
   await host.evaluate(() => document.getElementById('ride').click());
   await until(host, () => window.kidsWorld.profile.data.stats.santa === 1);
   await toasted(host, 'Santa gave you a');
+  // The first of the day has a special brick in it as well, in their pocket now.
+  await toasted(host, 'And there was a');
+  const pocket = (page) => page.evaluate(() => window.kidsWorld.profile.data.gear);
+  const { pieces, brickDay } = await pocket(host);
+  assert.match(Object.keys(pieces).join(), /^[a-z]+-brick$/);
+  assert.deepEqual([Object.values(pieces), brickDay.length], [[1], 10]);
+  assert.deepEqual((await pocket(guest)).pieces, {});
   await santaButton(host, '🎅 Talk');
   const got = await mine(host);
   assert.deepEqual(got, { coins: before[0].coins + 25, santa: 1, toys: 1, found: 1, sticker: true });

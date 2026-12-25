@@ -28,7 +28,7 @@ export function isTreeWood(world, x, y, z) {
 // solid to walk on.
 const LOOSE = new Uint8Array(B.BLOCK_IDS);
 for (let id = 1; id < B.BLOCK_IDS; id++) {
-  if (B.isTreeFoot(id) || CROWN[id]) LOOSE[id] = 1;
+  if (B.isTreeFoot(id) || CROWN[id] || B.SPECIAL[id]) LOOSE[id] = 1;
   if (/^(bomb|trampoline|lamp|escape-lamp|sky-lantern|lantern-lamp|lantern-lamp-on|lightning-rod|crystal|crystal-blue|cactus|boulder|logs|bramble|mass|wild-lighthouse)$/.test(B.BLOCKS[id]?.key ?? '')) LOOSE[id] = 1;
 }
 LOOSE[B.TREE_CORE] = 1;

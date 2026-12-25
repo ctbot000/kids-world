@@ -54,7 +54,8 @@ function signedVolume(g) {
 }
 
 test('the pieces of a party come last in the Home tab, and are drawn as real models', () => {
-  const home = B.blocksIn('home');
+  // (Santa's dreamcatchers go after them: special.test.js.)
+  const home = B.blocksIn('home').filter((id) => !B.DREAMCATCHERS.includes(id));
   assert.deepEqual(home.slice(-PIECES.length), PIECES, 'after the pianos, together');
   assert.ok(home.indexOf(B.WALLPAPERS[3]) + 1 === home.indexOf(B.PARTY_WALLPAPER), 'the wallpaper after the others');
   for (const id of PIECES) {

@@ -12,7 +12,7 @@
 // behind the other one long bed, and tables next to each other one big
 // table. `same(dx, dz)` says whether the cell that far away (in the
 // model's own layout: +x across, +z towards its back) holds one.
-import { BLOCKS, sameDoor, SWEETS } from './blocks.js';
+import { BLOCKS, DREAMCATCHERS, sameDoor, SWEETS } from './blocks.js';
 
 const WOOD = '#c98a52';
 const DARK_WOOD = '#8b5a3c';
@@ -1494,6 +1494,22 @@ for (const [key, panel, frame] of [
 ]) {
   MODELS[`door-${key}`] = (same) => MODELS.door(false, frame, panel, same);
   MODELS[`door-${key}-open`] = (same) => MODELS.door(true, frame, panel, same);
+}
+
+// The dreamcatchers' boxes, for a picture of one where nothing can draw the thing
+// itself (render/dream-model.js): a hoop in its colour, the web in it, and
+// feathers hanging under it.
+for (const id of DREAMCATCHERS) {
+  const { key, color } = BLOCKS[id];
+  MODELS[key] = () => {
+    const out = [box(0.49, 0.9, 0.95, 0.51, 1, 0.97, color, 'plain'), box(0.3, 0.655, 0.955, 0.7, 0.665, 0.96, WHITE, 'plain'), box(0.495, 0.45, 0.955, 0.505, 0.87, 0.96, WHITE, 'plain')];
+    for (let i = 0; i < 12; i++) {
+      const [x, y] = [0.5 + Math.cos((i / 6) * Math.PI) * 0.22, 0.66 + Math.sin((i / 6) * Math.PI) * 0.22];
+      out.push(box(x - 0.05, y - 0.05, 0.94, x + 0.05, y + 0.05, 0.98, color, 'plain'));
+    }
+    for (const [x, y] of [[0.32, 0.16], [0.5, 0.04], [0.68, 0.16]]) out.push(box(x - 0.005, y + 0.24, 0.955, x + 0.005, 0.5, 0.965, WHITE, 'plain'), box(x - 0.04, y, 0.95, x + 0.04, y + 0.26, 0.97, color, 'plain'));
+    return out;
+  };
 }
 
 // The boxes of a piece of furniture in its own layout (facing -z).

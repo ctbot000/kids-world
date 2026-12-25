@@ -724,7 +724,8 @@ export function builtIn(world, x0, z0, x1, z1) {
         const id = blocks[base + y];
         if (!id) continue;
         const kind = B.KIND[id];
-        if (kind !== B.K_SOLID && kind !== B.K_GLASS) continue;
+        // (A special brick is drawn as on any island: ../special/.)
+        if ((kind !== B.K_SOLID && kind !== B.K_GLASS) || B.SPECIAL[id]) continue;
         const gems = GEMS[id];
         if (NATURAL[id] && !gems) continue;
         const key = B.BLOCKS[id].key;

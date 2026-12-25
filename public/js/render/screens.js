@@ -4,7 +4,7 @@
 // doing and their last few steps, glowing as the screen does.
 import * as THREE from '../../vendor/three.module.js';
 import { furniturePoint } from '../shared/furniture.js';
-import { LIGHT_GLSL } from './terrain.js';
+import { LIGHT_GLSL } from './block-light.js';
 
 const W = 512;
 const H = 332;

@@ -7,6 +7,7 @@
 // out in a cell's units, its foot in the middle of the floor at the origin,
 // facing -z like all furniture.
 import { Rng } from '../../shared/rng.js';
+import { BRICK_RECIPES } from '../special/candy-shapes.js';
 import { Batter, openness } from './batter.js';
 import * as bakery from './bakery.js';
 import * as candy from './candy.js';
@@ -36,6 +37,8 @@ const RECIPES = {
   'chocolate-fountain': chocolateFountain,
 };
 export const RECIPE_KINDS = Object.keys(RECIPES);
+// (The candy bricks go in the same oven.)
+Object.assign(RECIPES, BRICK_RECIPES);
 
 // What a sweet is mixed on: a Batter for each material it is made of
 // (glaze.js), drawn in this order, cut into pieces together.
@@ -46,6 +49,10 @@ class Tray {
     this.rng = new Rng(kind.length * 97 + kind.charCodeAt(0));
     for (const part of PARTS) this[part] = new Batter(q);
     this.pieces = 0;
+    // How high the floor is under it, for the shade there; and whether it is
+    // all in the open, with no shade to work out.
+    this.floor = 0;
+    this.open = false;
   }
 
   piece() {
@@ -82,7 +89,8 @@ export function bake(kind, q, left, whole = true) {
   const tray = trayOf(kind, q);
   const n = Math.min(left, tray.pieces);
   // (Glass neither darkens what is near it nor is darkened.)
-  const [solid, flow, gel] = openness([tray.solid, tray.flow, tray.gel], n, { through: 2 });
+  const batters = [tray.solid, tray.flow, tray.gel];
+  const [solid, flow, gel] = tray.open ? batters.map((b) => new Uint8Array(b.pos.length / 3).fill(255)) : openness(batters, n, { through: 2, floor: tray.floor });
   if (!whole) return { left: n, light: { solid, flow, gel }, parts: null };
   const parts = {};
   for (const part of PARTS) {

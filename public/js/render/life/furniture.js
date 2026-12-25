@@ -841,7 +841,7 @@ function micro(w, world, x, y, z) {
     if (i >= 0 && j >= 0 && k >= 0 && i < N && j < N && k < N) return grid[microIndex(i, j, k)] > 0;
     const [a, b, c] = [x + Math.floor(i / N), y + Math.floor(j / N), z + Math.floor(k / N)];
     const id = world.get(a, b, c);
-    if (id !== B.MICRO) return B.OPAQUE[id] === 1;
+    if (id !== B.MICRO) return B.FILLS[id] === 1;
     const g = world.micro.get((a * world.D + c) * world.H + b);
     return Boolean(g && g[microIndex((i + N) % N, (j + N) % N, (k + N) % N)]);
   };

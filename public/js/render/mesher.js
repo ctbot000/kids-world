@@ -17,7 +17,7 @@ const RAIL_DIRS = [
 import { furnitureBoxes } from '../shared/furniture.js';
 import { hash3 } from '../shared/rng.js';
 import { CHUNK } from '../shared/world.js';
-import { MICRO, OPAQUE as OPAQUE_ID } from '../shared/blocks.js';
+import { FILLS, MICRO, SPECIAL } from '../shared/blocks.js';
 import { microIndex, MICRO_N, MICRO_RGB } from '../shared/micro.js';
 import { across, depthIn, katsuraFor, katsuraType, LITTER, SIDES } from './katsura.js';
 
@@ -323,17 +323,18 @@ export function meshChunk(world, light, visuals, cx, cz, dishes = null) {
       const col = (x * D + z) * H;
       for (let y = 0; y < H; y++) {
         const id = blocks[col + y];
-        if (id === AIR) continue;
+        // (A special brick is drawn as what it is: render/special/.)
+        if (id === AIR || SPECIAL[id]) continue;
         const kind = KIND[id];
         if (kind === K_SOLID) {
           const glow = EMIT[id] > 0;
           // Grass (or snow, or frosting) with a block on top looks like the dirt under it.
-          const covered = BLOCKS[id].under && OPAQUE[at(x, y + 1, z)];
+          const covered = BLOCKS[id].under && FILLS[at(x, y + 1, z)];
           const look = covered ? BLOCKS[id].under : id;
           for (let d = 0; d < 6; d++) {
             const f = FACES[d];
             const nid = at(x + f.n[0], y + f.n[1], z + f.n[2]);
-            if (OPAQUE[nid]) continue;
+            if (FILLS[nid]) continue;
             if (!glow) faceLight(x, y, z, f);
             quad(opaque, x, y, z, f, faceLayer[look * 3 + f.tile], look, glow ? 'glow' : 'solid');
           }
@@ -353,7 +354,7 @@ export function meshChunk(world, light, visuals, cx, cz, dishes = null) {
           for (let d = 0; d < 6; d++) {
             const f = FACES[d];
             const nid = at(x + f.n[0], y + f.n[1], z + f.n[2]);
-            if (nid === liquid || OPAQUE[nid]) continue;
+            if (nid === liquid || FILLS[nid]) continue;
             const nx = x + f.n[0];
             const ny = y + f.n[1];
             const nz = z + f.n[2];
@@ -364,7 +365,7 @@ export function meshChunk(world, light, visuals, cx, cz, dishes = null) {
           for (let d = 0; d < 6; d++) {
             const f = FACES[d];
             const nid = at(x + f.n[0], y + f.n[1], z + f.n[2]);
-            if (nid === id || OPAQUE[nid]) continue;
+            if (nid === id || FILLS[nid]) continue;
             const flat = [skyAt(x + f.n[0], y + f.n[1], z + f.n[2]), lampAt(x + f.n[0], y + f.n[1], z + f.n[2])];
             quad(glass, x, y, z, f, faceLayer[id * 3 + f.tile], id, 'glass', flat);
           }
@@ -538,7 +539,7 @@ export function meshChunk(world, light, visuals, cx, cz, dishes = null) {
         const g = world.micro.get((cx * D + cz) * H + cy);
         return g && g[microIndex(gx - cx * N, gy - cy * N, gz - cz * N)] ? 1 : 0;
       }
-      return OPAQUE_ID[id];
+      return FILLS[id];
     };
     const gx0 = x * N;
     const gy0 = y * N;

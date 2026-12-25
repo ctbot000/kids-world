@@ -127,7 +127,14 @@ const swap = (text, from, to) => {
   return text.replace(from, to);
 };
 
-class SweetMaterial extends ToyMaterial {
+// The brightest light rolled off gently.
+export const ROLL_OFF = /* glsl */ `
+      {
+        vec3 over = max(outgoingLight - 0.62, 0.0);
+        outgoingLight = min(outgoingLight, vec3(0.62)) + 0.38 * (1.0 - exp(-over / 0.38));
+      }`;
+
+export class SweetMaterial extends ToyMaterial {
   onBeforeCompile(shader) {
     super.onBeforeCompile(shader);
     shader.uniforms.uGrain = { value: grainTexture() };
@@ -278,12 +285,7 @@ class SweetMaterial extends ToyMaterial {
       vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;`);
     // Less of a toy's bright rim, and the brightest light rolled off.
     fs = swap(fs, 'uRimColor * uRim * toyRim', 'uRimColor * uRim * 0.4 * vAo * toyRim');
-    fs = swap(fs, '#include <opaque_fragment>', /* glsl */ `
-      {
-        vec3 over = max(outgoingLight - 0.62, 0.0);
-        outgoingLight = min(outgoingLight, vec3(0.62)) + 0.38 * (1.0 - exp(-over / 0.38));
-      }
-      #include <opaque_fragment>`);
+    fs = swap(fs, '#include <opaque_fragment>', `${ROLL_OFF}\n#include <opaque_fragment>`);
     // (Drawn straight on to the screen, at low quality, colours are mixed as
     // the eye sees them and not as light adds up, which would make a gel far
     // too bright.)
@@ -325,19 +327,21 @@ class GlassMaterial extends ToyMaterial {
   }
 }
 
+// What food is made of, whatever it is, and what is a gel (gummies, grapes:
+// something of what is behind them shows): it is drawn as itself and itself
+// times what is there already, so a white plate shows red through a red gummy.
+// In a picture of its own, with nothing behind it, it is as good as solid.
+export const FOOD = { color: '#ffffff', vertexColors: true, roughness: 1, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.07, envMapIntensity: 0.75 };
+export const GEL = { ...FOOD, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
+
 // The materials of all the sweets there are, lit by the studio as every toy
-// is: what is solid, what flows (a fountain's chocolate), what is a gel
-// (gummies, grapes: something of what is behind them shows) and what is clear
-// (a glass, a jar, a shell of sugar).
+// is: what is solid, what flows (a fountain's chocolate), what is a gel, and
+// what is clear (a glass, a jar, a shell of sugar).
 export function sweetMaterials() {
-  const food = { color: '#ffffff', vertexColors: true, roughness: 1, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.07, envMapIntensity: 0.75 };
   return {
-    solid: litByStudio(new SweetMaterial(food)),
-    flow: litByStudio(new SweetMaterial({ ...food, defines: { SWEET_FLOW: '' } })),
-    // (Drawn as itself and itself times what is there already, so a white
-    // plate shows red through a red gummy. In a picture of its own, with
-    // nothing behind it, it is as good as solid.)
-    gel: litByStudio(new SweetMaterial({ ...food, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor })),
+    solid: litByStudio(new SweetMaterial(FOOD)),
+    flow: litByStudio(new SweetMaterial({ ...FOOD, defines: { SWEET_FLOW: '' } })),
+    gel: litByStudio(new SweetMaterial(GEL)),
     clear: litByStudio(new GlassMaterial({ color: '#eaf4f6', metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1, transparent: true, opacity: 0.12, premultipliedAlpha: true, depthWrite: false })),
   };
 }

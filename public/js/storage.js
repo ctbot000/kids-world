@@ -216,13 +216,15 @@ export function loadIsland(id) {
 }
 
 // Stores an island's save under its id and keeps the list tidy: the most
-// recently played first, and the oldest let go past MAX_ISLANDS.
-export function storeIsland(id, snapshot) {
+// recently played first, and the oldest let go past MAX_ISLANDS (letGo is
+// told of each, with its save).
+export function storeIsland(id, snapshot, letGo = null) {
   const ok = save(`island.${id}`, snapshot);
   const list = listIslands().filter((i) => i.id !== id);
   list.push({ id, name: snapshot.meta?.name ?? 'My Island', theme: snapshot.meta?.theme ?? 'sunny', code: snapshot.code ?? '', savedAt: snapshot.savedAt ?? Date.now() });
   list.sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
   for (const old of list.splice(MAX_ISLANDS)) {
+    letGo?.(loadIsland(old.id));
     remove(`island.${old.id}`);
     forgetSong(old.id);
   }

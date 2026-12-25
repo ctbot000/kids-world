@@ -61,6 +61,7 @@ class Client {
         this.token = msg.token;
         this.code = msg.code;
         this.host = msg.host;
+        this.fleeting = msg.fleeting;
       } else if (msg.t === 'edit' && this.world) {
         applyCells(this.world, msg.cells);
       }
@@ -370,6 +371,18 @@ test('a malformed handshake gets a 400, and anywhere but /ws a 404', async () =>
   assert.match(await answer(handshake().replace('GET /ws', 'GET /nope')), /404 Not Found/);
   // A path URL cannot parse used to throw in the upgrade handler and end the process.
   assert.match(await answer(handshake().replace('GET /ws', 'GET //[')), /404 Not Found/);
+});
+
+test('an island made here says it is kept for a while only, and whether one is here still is there for the asking', async () => {
+  const a = await create('Happy Panda');
+  assert.equal(a.fleeting, true);
+  const there = async (code) => (await (await get(`/api/island?code=${code}`)).json()).there;
+  await a.close();
+  assert.equal(await there(a.code), true, 'with nobody on it');
+  server.rooms.get(a.code).room.close();
+  server.rooms.delete(a.code);
+  assert.equal(await there(a.code), false);
+  assert.equal(await there(''), false);
 });
 
 test('the open islands are listed, those with a passcode marked, and only the right passcode lets a new visitor in', async () => {

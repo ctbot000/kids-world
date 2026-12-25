@@ -15,7 +15,7 @@ import { GTAOPass } from '../../vendor/three-addons/postprocessing/GTAOPass.js';
 import { OutputPass } from '../../vendor/three-addons/postprocessing/OutputPass.js';
 import { ShaderPass } from '../../vendor/three-addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from '../../vendor/three-addons/postprocessing/UnrealBloomPass.js';
-import { DIRT, GRASS, OPAQUE, SOLID, TREE_PART } from '../shared/blocks.js';
+import { BLOCKS, DIRT, GRASS, OPAQUE, SOLID, TREE_PART } from '../shared/blocks.js';
 import { headTop } from '../shared/critters.js';
 import { LightMap } from '../shared/light.js';
 import { STOMP } from '../shared/monsters.js';
@@ -62,7 +62,9 @@ import { isBeast } from '../shared/beasts.js';
 import { environment, Sky } from './sky.js';
 import { RealFlagModel } from './real-models.js';
 import { isRealAnimal, RealAnimal } from './real-animals.js';
-import { NEAR_FADE, Terrain } from './terrain.js';
+import { NEAR_FADE } from './block-light.js';
+import { Terrain } from './terrain.js';
+import { brickModel, brickReady, brickStudio, gemTurns } from './special/index.js';
 import { frameSweet, SWEET_DETAIL, sweetModel } from './sweets/index.js';
 import { SeaBridges } from './sea-bridges.js';
 import { setStudio, toyLight } from './toon.js';
@@ -262,6 +264,14 @@ function focusPass(depth) {
   );
 }
 
+// Whether the shaders that draw a thing in a scene are made. The first time it
+// is asked of one they are sent to be, away from the page's own work where the
+// browser can (KHR_parallel_shader_compile).
+function shadersMade(gl, thing, camera, scene) {
+  const materials = gl.compile({ traverse: (each) => thing.traverse(each), traverseVisible() {} }, camera, scene);
+  return [...materials].every((m) => gl.properties.get(m).currentProgram?.isReady() ?? true);
+}
+
 export class Renderer {
   constructor(canvas, atlas) {
     this.canvas = canvas;
@@ -282,6 +292,7 @@ export class Renderer {
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.08, 1500);
     this.camera.position.set(0, 40, 40);
     this.terrain = new Terrain(this.scene, atlas);
+    this.terrain.made = (mesh) => this.compiled(mesh);
     // The island's sea bridges past its edge, and the islands at their ends.
     this.seaBridges = new SeaBridges(this.scene, this.terrain);
     // (Blocks changed on an island of the Lost Kingdom: shown by its renderer.)
@@ -571,6 +582,7 @@ export class Renderer {
       this.level = level;
       this.finish = QUALITY[level];
       this.terrain.sweetDetail = SWEET_DETAIL[level] ?? SWEET_DETAIL.low;
+      gemTurns.value = { high: 5, medium: 4 }[level] ?? 3;
       this.buildFinish();
       this.real?.setQuality(level);
       this.cartoon?.setQuality(level);
@@ -828,20 +840,22 @@ export class Renderer {
   // a collar the colour of their T-shirt. critter: no one at all, but an
   // animal or vehicle of that type, for the toy box; stamp: the blocks of
   // that stamp, built on a patch of grass and seen from above; sweet: a real
-  // sweet of that kind (shared/sweets.js); block: that block, as a Real
+  // sweet of that kind (shared/sweets.js); piece: that block, a special brick
+  // or a dreamcatcher (shared/special.js); block: that block, as a Real
   // Island draws it (null on any other, or for one it cannot draw on its
   // own: ui.js has the toy's picture). undefined while something in it
   // is still being made (render/sweets/oven.js): ask again next frame.
-  portrait(look, { body = false, turn = body ? 0.45 : 0, top = 0, near = 1.05, aim = null, size = 96, held = false, pet = false, critter = null, stamp = null, sweet = null, block = null } = {}) {
+  portrait(look, { body = false, turn = body ? 0.45 : 0, top = 0, near = 1.05, aim = null, size = 96, held = false, pet = false, critter = null, stamp = null, sweet = null, piece = 0, block = null } = {}) {
     const aspect = body ? 0.6 : 1;
-    const what = held ? look?.weapon : pet ? [look?.pet?.kind, look?.pet?.coat, look?.shirt] : critter || stamp || block ? [critter, stamp, block, this.world?.theme] : sweet ? { sweet } : (look ?? {});
+    const what = held ? look?.weapon : pet ? [look?.pet?.kind, look?.pet?.coat, look?.shirt] : critter || stamp || block ? [critter, stamp, block, this.world?.theme] : sweet || piece ? { sweet, piece } : (look ?? {});
     // (On a Real Island everyone, and all they have, is drawn as real.)
     const real = Boolean(this.life);
     const key = `${JSON.stringify([body, turn, top, near, aim, size, held, pet, real])}|${JSON.stringify(what)}`;
     let url = this.faces?.get(key);
     if (url) return url;
     const treat = sweet ? sweetModel(sweet) : null;
-    if (sweet && !treat) return undefined;
+    if ((sweet && !treat) || (BLOCKS[piece]?.special && !brickReady(piece))) return undefined;
+    const special = piece ? this.pieceModel(piece) : null;
     // (Stood up as they are and seen from the side: the grain of their
     // stuff goes by where they are.)
     const built = real && (block || stamp) ? this.life.photo(block ? [[0, 0, 0, block]] : stampOnTurf(stamp)) ?? (block ? this.terrain.modelPhoto(block) : null) : null;
@@ -862,8 +876,11 @@ export class Renderer {
     const { scene, sun, sky, camera } = this.faceKit;
     // (Real cloth and skin, brighter than toys' colours are, in less light;
     // real things in the round light of the studio.)
-    sun.intensity = built ? 1.7 : real ? 1.5 : 2.2;
-    sky.intensity = built ? 0 : real ? 0.75 : 1.6;
+    // (A dreamcatcher is mostly white thread and feathers, seen on white: its
+    // picture is a shade darker.)
+    const pale = piece && !BLOCKS[piece].special;
+    sun.intensity = pale ? 1.05 : built ? 1.7 : real ? 1.5 : 2.2;
+    sky.intensity = pale ? 0.5 : built ? 0 : real ? 0.75 : 1.6;
     let frame = this.faceKit.sizes.get(`${W}x${H}`);
     if (!frame) {
       const target = new THREE.WebGLRenderTarget(W, H, { samples: 4 });
@@ -882,7 +899,7 @@ export class Renderer {
     const [a, animal, beast, thing] = coarsely(real ? (size > 200 ? 1.25 : 1.8) : 1, () => {
       const animal = pet ? new PetModel(look.pet, shirtHex(look.shirt), { real }) : null;
       const beast = critter ? new CritterModel(critter, 1, this.world?.theme) : null;
-      const thing = held ? ((real && realArm(look.weapon)) || weapon(look.weapon)) : (animal?.group ?? beast?.group ?? treat ?? built?.group ?? (stamp ? this.stampModel(stamp) : null));
+      const thing = held ? ((real && realArm(look.weapon)) || weapon(look.weapon)) : (animal?.group ?? beast?.group ?? treat ?? special ?? built?.group ?? (stamp ? this.stampModel(stamp) : null));
       return [thing ? null : new Avatar(look, { real }), animal, beast, thing];
     });
     a?.update(0, ANIM.idle, 0);
@@ -892,6 +909,7 @@ export class Renderer {
     scene.add(a?.root ?? thing);
     const head = headTop(look?.hat, lookHair(look), lookTall(look));
     if (treat) frameSweet(treat, camera, turn);
+    else if (special) frameSweet(special, camera, turn, BLOCKS[piece].special ? 0.5 : 0.06);
     else if (thing) {
       // A weapon pointing up and to the right, turned a little to show its
       // sides; a pet turned as asked: framed to fit whatever its shape.
@@ -930,10 +948,11 @@ export class Renderer {
       camera.lookAt(0, mid, 0);
     }
     this.life?.portrait(true);
+    const day0 = special ? brickStudio() : null;
     scene.environment = built ? this.life.studio : null;
     scene.environmentIntensity = 0.62;
     const day = [toyLight.studio.value, toyLight.rim.value, toyLight.rimColor.value.clone()];
-    toyLight.studio.value = real ? 0.55 : 1;
+    toyLight.studio.value = pale ? 0.4 : real ? 0.55 : 1;
     toyLight.rim.value = 0.25;
     toyLight.rimColor.value.set(1, 0.97, 0.9);
     const gl = this.gl;
@@ -942,13 +961,20 @@ export class Renderer {
     gl.setClearColor(0x000000, 0);
     gl.clear();
     if (real) gl.compile(scene, camera);
-    gl.render(scene, camera);
-    gl.readRenderTargetPixels(target, 0, 0, W, H, pixels);
+    // (A special piece's picture is taken once its shaders are made: they are
+    // long ones.)
+    const ready = !special || shadersMade(gl, special, camera, scene);
+    if (ready) {
+      gl.render(scene, camera);
+      gl.readRenderTargetPixels(target, 0, 0, W, H, pixels);
+    }
     gl.setRenderTarget(was.target);
     gl.setClearColor(was.color, was.alpha);
     [toyLight.studio.value, toyLight.rim.value] = day;
     toyLight.rimColor.value.copy(day[2]);
     this.life?.portrait(false);
+    day0?.();
+    special?.userData.dispose?.();
     a?.dispose();
     thing?.removeFromParent();
     built?.dispose();
@@ -956,6 +982,7 @@ export class Renderer {
     beast?.dispose();
     if (stamp) this.faceKit?.stamps?.clear();
     camera.far = 20;
+    if (!ready) return undefined;
     // Read back bottom row first: turned the right way up.
     const ctx = canvas.getContext('2d');
     const image = ctx.createImageData(W, H);
@@ -964,6 +991,38 @@ export class Renderer {
     url = canvas.toDataURL('image/png');
     this.faces.set(key, url);
     return url;
+  }
+
+  // A special brick, or a dreamcatcher, on its own (shared/special.js).
+  pieceModel(id) {
+    return BLOCKS[id].special ? brickModel(id, { stud: !this.life }) : this.terrain.realModel(BLOCKS[id].real, [0, 0, 0, id]);
+  }
+
+  // One is in hand, about to be put down: the shaders it takes are made ahead.
+  expect(id) {
+    const key = `${id} ${this.level} ${Boolean(this.life)}`;
+    this.expected ??= new Set();
+    if (this.expected.has(key) || (BLOCKS[id].special && !brickReady(id))) return;
+    this.expected.add(key);
+    const model = this.pieceModel(id);
+    this.compiled(model);
+    model.userData.dispose?.();
+  }
+
+  // Whether the shaders that something on the island is drawn with are made.
+  // (Asked of one for the first time, they are sent to be made.)
+  compiled(thing) {
+    const { camera, gl, life, post, scene } = this;
+    if (this.vistaOn) return true;
+    if (life) {
+      scene.fog = this.realFog;
+      scene.environment = life.env ?? life.sky.standIn;
+    }
+    const was = gl.getRenderTarget();
+    gl.setRenderTarget(post?.scene ?? null);
+    const made = shadersMade(gl, thing, camera, scene);
+    gl.setRenderTarget(was);
+    return made;
   }
 
   // A stamp's blocks as the island would draw them, standing on a patch of

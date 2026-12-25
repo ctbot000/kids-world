@@ -20,6 +20,7 @@
 // land, and far more coins than anyone has.
 import * as B from './blocks.js';
 import { CRITTER_INFO } from './critters.js';
+import { pieceOf } from './special.js';
 import { GROW_MAX_AREA, GROW_MAX_SIDE, GROW_STEP, World } from './world.js';
 
 // The world grows by whole steps of this many blocks (so its chunks stay
@@ -70,7 +71,9 @@ const KEY_PRICES = {
   donuts: 6, cupcakes: 6, macarons: 6, cookies: 6, pancakes: 6, pudding: 6, lollipops: 6, 'gummy-bears': 6, tanghulu: 6, 'candy-canes': 6,
   chocolates: 8, 'candy-jar': 8, 'ice-cream': 8, parfaits: 8, bingsu: 8, shortcake: 10, 'chocolate-cake': 10, 'gingerbread-house': 12, 'chocolate-fountain': 15,
 };
+// (A special piece is yours already: bought, or from Santa.)
 export function blockPrice(id) {
+  if (pieceOf(id)) return 0;
   const def = B.block(B.baseOf(id));
   return KEY_PRICES[def.key] ?? TAB_PRICES[def.category] ?? 1;
 }

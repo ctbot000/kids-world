@@ -56,6 +56,7 @@ import { feedTank, isTank } from './fishtank.js';
 import { Party } from './party.js';
 import { Sweets } from './sweets.js';
 import { DROP_LIFE_MS, isGiftToy, SantaSim, specialSpot } from './santa.js';
+import { Pieces, pieceInfo } from './special.js';
 import { canFloat } from './fishing.js';
 import { applyStroke, blankPicture, cleanStroke, decodePicture, encodePicture, isBlank, isPictureAt, MAX_PICTURES } from './drawing.js';
 import { cleanPiece } from './song.js';
@@ -247,8 +248,11 @@ export class Room {
   // adventure: a stage of the isle, server/adventure.js): stage, which one,
   // and journey, how many times round its story this is. soul: whose, for a duel
   // with the soul of a soul weapon (nod/duel.js), and nothing else.
-  constructor({ code = '', theme = 'sunny', size = 'small', name = '', seed = 0, adventure = false, defense = false, save = null, settings = null, stage = 1, journey = 1, shared = false, soul = null, now = () => Date.now(), log = () => {}, random = Math.random } = {}) {
+  constructor({ code = '', theme = 'sunny', size = 'small', name = '', seed = 0, adventure = false, defense = false, save = null, settings = null, stage = 1, journey = 1, shared = false, soul = null, fleeting = false, now = () => Date.now(), log = () => {}, random = Math.random } = {}) {
     this.code = code;
+    // Kept nowhere: gone for good a while after everyone has left it (the
+    // dedicated server's islands, server/server.js).
+    this.fleeting = fleeting === true;
     this.now = now;
     this.log = log;
     this.random = random;
@@ -284,6 +288,9 @@ export class Room {
     // The food set on the island's dishes (dish.js), by cell: { x, y, z,
     // food: [key, ...] }. Saved with the island.
     this.dishes = new Map();
+    // The special bricks and dreamcatchers put down on the island
+    // (special.js), and whose each is. Saved with the island.
+    this.pieces = new Pieces();
     // Where the island's bridge gates lead (bridges.js), by cell: { x, y,
     // z, to: { code, name, theme } }. Saved with the island.
     this.bridges = new Map();
@@ -467,6 +474,9 @@ export class Room {
       if (isKit(before) && !isKit(after)) this.botHome(k);
       // A dish picked up (or painted over): what is on it goes with it.
       if (isDish(before) && !isDish(after) && this.dishes.delete(k)) this.sendDishes();
+      // A special brick or a dreamcatcher put down is whose hand it was in;
+      // taken away, whatever took it, it goes back to them (givePieces).
+      this.pieces.changed(k, x, y, z, before, after, this.placer ?? 0);
       // A bridge gate picked up (or built over): its bridge goes with it.
       // (A sea bridge's arch too, and the bridge on past the edge with it.)
       if (isBridge(before) && !isBridge(after) && this.bridges.delete(k)) this.broadcast({ t: 'bridge', at: [x, y, z], to: null });
@@ -477,7 +487,7 @@ export class Room {
       if (isGoBoard(before) && !isGoBoard(after) && this.go.removeAt(x, y, z)) this.sendGo();
       // A mining bomb placed starts its fuse, and one taken away (picked up,
       // or built over) stops it.
-      if (after === B.BOMB) this.bombs.set(k, { x, y, z, by: this.bombPlacer ?? 0, at: this.now() + this.between(BOMB_FUSE_MS), next: this.now() });
+      if (after === B.BOMB) this.bombs.set(k, { x, y, z, by: this.placer ?? 0, at: this.now() + this.between(BOMB_FUSE_MS), next: this.now() });
       else if (before === B.BOMB) this.bombs.delete(k);
       // A firework taken away (picked up, undone, or built over) goes with
       // its block, so undo of an unlit one leaves nothing to rise. One put
@@ -743,7 +753,9 @@ export class Room {
         const at = { x: p.s[0], y: p.s[1], z: p.s[2] };
         if (!isGiftToy(msg.toy) || !this.santa?.give(pid, at, this.now())) break;
         const special = specialSpot(msg.special, at);
-        this.broadcast({ t: 'santa', op: 'gift', pid, toy: msg.toy, ...(special ? { special } : {}) });
+        // (What else is in it, special.js giftPiece: not in the very special one.)
+        const piece = !special && typeof msg.piece === 'string' && pieceInfo(msg.piece) ? msg.piece : null;
+        this.broadcast({ t: 'santa', op: 'gift', pid, toy: msg.toy, ...(special ? { special } : {}), ...(piece ? { piece } : {}) });
         break;
       }
       // A fishing line (fishing.js) cast onto the water, a fish hooked, how
@@ -1012,6 +1024,8 @@ export class Room {
     c.pid = p.id;
     c.token = token;
     this.sendWelcome(conn, c);
+    // Special pieces of theirs taken away while they were gone.
+    this.givePieces();
     this.sendSong(conn);
     this.tellFriendWho();
     // Back in the middle of a trade (a page reloaded, say): told of it again, or,
@@ -1146,7 +1160,8 @@ export class Room {
     if (this.players.size <= KEEP_PLAYERS) return;
     for (const p of this.players.values()) {
       if (this.players.size <= KEEP_PLAYERS) break;
-      if (p.online || p.id === this.host || p.id === this.reservedHost) continue;
+      // (One with special bricks here is waited for: they are theirs.)
+      if (p.online || p.id === this.host || p.id === this.reservedHost || (this.players.size <= 2 * KEEP_PLAYERS && this.pieces.has(p.id))) continue;
       this.players.delete(p.id);
       for (const [token, owner] of this.tokens) if (owner === p.id) this.tokens.delete(token);
     }
@@ -1209,6 +1224,7 @@ export class Room {
       song: this.song ? { id: this.song.id, name: this.song.name } : null,
       // An island everybody owns (the public adventure island).
       shared: this.shared === true,
+      ...(this.fleeting ? { fleeting: true } : {}),
       // A conquered stage of it: where everyone goes on to (server/adventure.js).
       ...(this.next ? { next: this.next } : {}),
       // What has been spent on a Grow Island all told.
@@ -1313,6 +1329,14 @@ export class Room {
       this.notice(conn, refused ? 'The island owner is the only builder right now.' : 'Whoa, slow down a little!');
       return;
     }
+    // A friend's special brick or dreamcatcher is theirs to pick up, or the
+    // island's owner's to tidy away (it goes back to them all the same).
+    const theirs = p.id === this.host ? null : this.pieces.notTheirs(this.world, cells, p.id);
+    if (theirs) {
+      this.sendTo(conn, { t: 'ack', seq, fix: this.current(cells) });
+      this.notice(conn, `That ${pieceInfo(theirs.key).name} is ${this.players.get(theirs.by)?.name ?? 'somebody else'}’s!`, 'info');
+      return;
+    }
     // A tower defense island's road, its pads and its towers stay as they are.
     if (this.defense) {
       let road = false;
@@ -1351,9 +1375,9 @@ export class Room {
     c.cells -= n;
     // What this costs on a Grow Island, counted once it is done.
     const cost = isGrow(this.world) && PAID_KINDS.includes(kind) ? editPrice(this.world, kind, cells) : 0;
-    // Who is placing this, for a mining bomb's fuse: its blast's jewels go
-    // in their basket (stepBombs).
-    this.bombPlacer = p.id;
+    // Who is placing this: a special piece is theirs (special.js), and a
+    // mining bomb's jewels go in their basket (stepBombs).
+    this.placer = p.id;
     const others = this.onlinePlayers().filter((q) => q.id !== p.id);
     const applied = [];
     const fix = [];
@@ -1385,7 +1409,21 @@ export class Room {
     // And what Undo gave back to the one who paid (their page says how much).
     if (applied.length && isGrow(this.world)) this.spend(kind === 'undo' && Number.isInteger(msg.refund) && msg.refund > 0 ? -msg.refund : cost);
     if (applied.length) this.changed();
-    this.bombPlacer = 0;
+    this.placer = 0;
+    this.givePieces();
+  }
+
+  // The special pieces taken away from where they were put down, back to
+  // whose they are: those here now, and the others when they come back.
+  givePieces() {
+    for (const pid of [...this.pieces.owed.keys()]) if (this.players.get(pid)?.online) this.sendToPid(pid, { t: 'pieces', back: this.pieces.pay(pid) });
+  }
+
+  // Someone sent home by the island's owner, who cannot come back for them,
+  // takes their special pieces along.
+  takeHome(pid) {
+    this.natureEdit([...this.pieces.down.values()].filter((p) => p.by === pid).flatMap((p) => [p.x, p.y, p.z, B.AIR]));
+    this.givePieces();
   }
 
   current(cells) {
@@ -1467,10 +1505,11 @@ export class Room {
       const x = Math.floor(k / (old.H * old.D));
       if (world.get(x + dx, y, z + dz) === B.MICRO) world.micro.set(world.index(x + dx, y, z + dz), grid);
     }
+    const pieces = this.pieces.moved(world, dx, dz);
     this.world = world;
     this.encoded = null;
     this.hookWorld();
-    Object.assign(this, { drawings, kits, dishes, bridges, regrow });
+    Object.assign(this, { drawings, kits, dishes, bridges, regrow, pieces });
     this.lanes();
     for (const c of this.critters.list) {
       c.x += dx;
@@ -1755,6 +1794,7 @@ export class Room {
       case 'kick': {
         const target = this.players.get(msg.pid);
         if (!target || target.id === this.host) return;
+        this.takeHome(target.id);
         for (const [other, oc] of this.clients) {
           if (oc.pid !== target.id) continue;
           this.sendTo(other, { t: 'error', code: 'kicked', text: 'The island owner said goodbye for now.' });
@@ -1910,6 +1950,7 @@ export class Room {
     else if (this.settings.monsters || this.adventure?.active || this.defense?.marching) this.stepMonsters(dt, now, where);
     this.stepDragons(now, where);
     this.stepLoot(now);
+    this.givePieces();
     this.stepSanta(now, where);
     // The Monster Gashapon only ever turns up on the shared isle, Adventure Isle.
     if (this.adventure && this.shared && !dream && !tale && !gig) for (const news of this.adventure.stepGasha(this.world, now, [...where].map(([id, w]) => ({ id, ...w })))) this.gashaNews(news);
@@ -4783,6 +4824,7 @@ export class Room {
       ...(this.world.micro.size ? { micro: packMicro(this.world) } : {}),
       ...(this.kits.size ? { kits: this.packKits() } : {}),
       ...(this.dishes.size ? { dishes: this.packDishes() } : {}),
+      ...this.pieces.save(),
       ...(this.bridges.size ? { bridges: this.packBridges() } : {}),
       ...(isGrow(this.world) ? { spent: this.spent } : {}),
     };
@@ -4834,6 +4876,8 @@ export class Room {
       const kit = cleanKit(raw);
       if (kit && isKit(this.world.get(x, y, z))) this.kits.set(this.world.index(x, y, z), { x, y, z, kit });
     }
+    // The special bricks and dreamcatchers, and whose each is.
+    this.pieces.load(this.world, save);
     // The food, on the dishes still there.
     for (const row of Array.isArray(save.dishes) ? save.dishes : []) {
       if (!Array.isArray(row) || !row.slice(0, 3).every(Number.isInteger)) continue;
@@ -4871,7 +4915,7 @@ export class Room {
     const weather = save.env?.weather === 'tornado' ? 'cloudy' : save.env?.weather;
     this.env = { time, weather: WEATHERS.includes(weather) ? weather : 'clear', left: 180 };
     if (Array.isArray(save.players)) {
-      for (const raw of save.players.slice(-KEEP_PLAYERS)) {
+      for (const raw of save.players.slice(-2 * KEEP_PLAYERS)) {
         if (!Number.isInteger(raw?.id) || raw.id < 1) continue;
         const spawn = this.world.spawn;
         this.players.set(raw.id, {

@@ -17,6 +17,7 @@ import { COLLECTABLES } from './shared/blocks.js';
 import { beatenOf, episodeOf, ticketsHeld } from './shared/isle-story.js';
 import { CLOTHES, GEAR, ownedWeapons, POTION, sellPrice, usesLeft, wearing, wornOutfit, wornWeapon } from './shared/shop.js';
 import { SOUL_KEY, soulWeapon } from './shared/souls.js';
+import { piecesHeld } from './ui-special.js';
 import { forgeChip } from './ui-souls.js';
 import { h } from './ui.js';
 
@@ -27,7 +28,7 @@ export const POCKETS = [
   { key: 'weapons', icon: '🗡️', tab: 'Weapons', name: 'Weapons' },
   { key: 'gear', icon: '👟', tab: 'Gear', name: 'Shoes, skates and wings' },
   { key: 'clothes', icon: '👕', tab: 'Clothes', name: 'Clothes' },
-  { key: 'items', icon: '🧪', tab: 'Items', name: 'Potions and keys' },
+  { key: 'items', icon: '🧪', tab: 'Items', name: 'Potions, keys and special bricks' },
   { key: 'basket', icon: '🧺', tab: 'Basket', name: 'Basket' },
 ];
 
@@ -150,6 +151,8 @@ function contents(ui, p) {
   // Keys for the isle's treasure chests (treasure.js).
   if (p.data.keys > 0) out.items.push({ item: 'keys', pic: '🔑', name: 'Chest Key', count: p.data.keys, facts: ['Opens a wooden chest'], does: 'Opens a wooden treasure chest on Adventure Isle.' });
   if (p.data.gkeys > 0) out.items.push({ item: 'gkeys', pic: '👑', name: 'Golden Key', count: p.data.gkeys, facts: ['Opens a golden chest'], does: 'Opens the golden chest on Adventure Isle, full of coins, with a diamond and a potion — and the first on each island has a part of a soul weapon in it!' });
+  // Special bricks and dreamcatchers, to build with.
+  out.items.push(...piecesHeld(ui, p));
   // The basket's treasures, as the island's basket shows them (ui.js
   // renderBasket), and what the shop gives for each.
   const basket = p.basket;
@@ -274,7 +277,7 @@ export function backpackDialog(ui) {
         );
         // The pocket picked, or all of them, each under its name.
         const grid = (items) => h('div', { class: 'inv-grid' }, ...items.map(card));
-        const nameOf = (k) => (k.key === 'items' && isle && all.items.some((t) => t.item.startsWith('ticket:')) ? 'Tickets, potions and keys' : k.name);
+        const nameOf = (k) => (k.key === 'items' && isle ? (all.items.some((t) => t.item.startsWith('ticket:')) ? 'Tickets, potions and keys' : 'Potions and keys') : k.name);
         const bought = counts.all - counts.basket;
         if (on === 'all') {
           list.replaceChildren(
@@ -288,7 +291,7 @@ export function backpackDialog(ui) {
           const k = POCKETS.find((x) => x.key === on);
           list.replaceChildren(
             h('h3', { class: 'inv-head', 'data-pocket': k.key }, h('span', {}, `${k.icon} ${nameOf(k)}`), h('span', { class: 'pocket-count' }, String(counts[k.key]))),
-            counts[k.key] ? grid(all[k.key]) : h('p', { class: 'muted shop-empty' }, isle && k.key === 'weapons' ? `${EMPTY.weapons} And soul weapons are put together at the ⚒️ Soul Forge.` : EMPTY[k.key]),
+            counts[k.key] ? grid(all[k.key]) : h('p', { class: 'muted shop-empty' }, isle && k.key === 'weapons' ? `${EMPTY.weapons} And soul weapons are put together at the ⚒️ Soul Forge.` : !isle && k.key === 'items' ? `${EMPTY.items} No special bricks either: the shop has those too.` : EMPTY[k.key]),
           );
         }
         if (point) {

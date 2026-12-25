@@ -277,12 +277,15 @@ export class Sound {
     }
     switch (name) {
       case 'place': {
-        const base = { brick: 760, wood: 430, stone: 320, glass: 1250, soft: 380, cloth: 330, grass: 300, dirt: 260, sand: 340, snow: 420, leaves: 520, candy: 880, water: 300, plant: 900 }[opts.kind] ?? 600;
+        const base = { brick: 760, wood: 430, stone: 320, glass: 1250, soft: 380, cloth: 330, grass: 300, dirt: 260, sand: 340, snow: 420, leaves: 520, candy: 880, water: 300, plant: 900, gold: 540, jewel: 1500 }[opts.kind] ?? 600;
         this.tone(base * r(), { decay: 0.09, gain: 0.35, slide: base * 0.8 });
         this.tone(base * 2 * r(), { decay: 0.05, gain: 0.08 });
         this.noise(0.04, { type: 'highpass', freq: 2500, gain: 0.08 });
         // Cloth flaps as it goes down.
         if (opts.kind === 'cloth') this.noise(0.16, { type: 'bandpass', freq: 900, sweep: 300, q: 0.9, gain: 0.12 });
+        // Gold rings as heavy metal does, and a jewel as fine crystal.
+        const rings = { gold: [[1.62, 0.09, 0.9], [2.71, 0.05, 0.6], [4.13, 0.03, 0.35]], jewel: [[2.0, 0.07, 0.8], [2.99, 0.05, 0.6], [5.3, 0.025, 0.4]] }[opts.kind] ?? [];
+        for (const [k, gain, decay] of rings) this.tone(base * k, { at: 0.01, decay, gain });
         break;
       }
       case 'lift': {
@@ -363,7 +366,7 @@ export class Sound {
         break;
       case 'step': {
         const kind = opts.kind ?? 'grass';
-        if (kind === 'wood' || kind === 'brick' || kind === 'stone' || kind === 'glass' || kind === 'candy') {
+        if (['wood', 'brick', 'stone', 'glass', 'candy', 'gold', 'jewel'].includes(kind)) {
           this.tone((kind === 'wood' ? 260 : kind === 'stone' ? 200 : 360) * r(), { decay: 0.035, gain: 0.07 });
         } else {
           this.noise(0.06, { type: 'lowpass', freq: kind === 'sand' ? 2400 : kind === 'snow' ? 1600 : 1100, gain: 0.07 });

@@ -9,7 +9,10 @@
 // tells everyone ('sweet'), who keep the same on their page to draw it
 // (render/terrain.js). None of it is saved: an island opened again has all of
 // them whole.
-import { BLOCKS, SWEETS } from './blocks.js';
+//
+// The candy bricks (blocks.js CANDY_BRICKS) are eaten in the same way, a bite
+// at a time: a wall of them shows the marks of teeth till they are whole again.
+import { BITES, BLOCKS, CANDY_BRICKS, SOLID, SWEETS } from './blocks.js';
 import { cellNear, keyOf } from './arcade.js';
 
 // Each kind, by its block's `real`: how many pieces there are to eat (as many
@@ -37,10 +40,24 @@ export const SWEET_INFO = {
   'chocolate-fountain': { pieces: 9, icon: '🍓', have: 'Dip a treat in the chocolate', verb: 'Dip', crumbs: ['#5a3220', '#3f2114', '#e0393e'] },
 };
 export const SWEET_KINDS = SWEETS.map((id) => BLOCKS[id].real);
+// And the candy bricks, by their block's key: BITES bites to each.
+export const BRICK_INFO = {
+  'chocolate-brick': { pieces: BITES, verb: 'Bite', icon: '🍫', have: 'Take a bite of the chocolate brick', crumbs: ['#7a4424', '#c08e56', '#4a2712'] },
+  'gummy-brick': { pieces: BITES, verb: 'Bite', icon: '🍓', have: 'Take a bite of the gummy brick', crumbs: ['#e01426', '#ff6b6b'] },
+  'peppermint-brick': { pieces: BITES, verb: 'Bite', icon: '🍬', have: 'Take a bite of the peppermint brick', crumbs: ['#fbf4ef', '#c9081f'] },
+  'marshmallow-brick': { pieces: BITES, verb: 'Bite', icon: '☁️', have: 'Take a bite of the marshmallow brick', crumbs: ['#fffaf5', '#f9bccd'] },
+  'caramel-brick': { pieces: BITES, verb: 'Bite', icon: '🍮', have: 'Take a bite of the caramel brick', crumbs: ['#c06a1c', '#eab064'] },
+  'rainbow-brick': { pieces: BITES, verb: 'Bite', icon: '🌈', have: 'Take a bite of the rainbow brick', crumbs: ['#e6262f', '#f7cf1d', '#2fb344', '#2b56d8'] },
+};
+const EATEN = { ...SWEET_INFO, ...BRICK_INFO };
+export const treatInfo = (kind) => EATEN[kind];
 
-// Which kind of sweet a block is, or null for one that is none.
+// Which kind of sweet a block is, or null for one that is none; and which kind
+// of thing to eat, with the candy bricks among them.
 const BY_ID = new Map(SWEETS.flatMap((id) => BLOCKS[id].faces.map((face) => [face, BLOCKS[id].real])));
 export const sweetOf = (id) => BY_ID.get(id) ?? null;
+const BRICK_BY_ID = new Map(CANDY_BRICKS.map((id) => [id, BLOCKS[id].key]));
+export const treatOf = (id) => BY_ID.get(id) ?? BRICK_BY_ID.get(id) ?? null;
 
 // A fresh one: this long after somebody last had a piece of it, or soon
 // after the last of it is gone.
@@ -62,34 +79,56 @@ export function sweetNear(world, body, sweets, now, seated = false) {
   return cellNear(world, body, pick, seated ? SEATED_REACH : REACH, 1, seated ? 3 : 2);
 }
 
+// The candy brick you face, to take a bite of: the first block in front of you,
+// at the height of your mouth, or, looking over it, down at your feet. { x, y, z,
+// kind: 'sweet', sweet, key }, or null.
+const BITE_REACH = 1.6;
+export function candyNear(world, body, yaw, sweets, now) {
+  const [dx, dz] = [Math.sin(yaw), Math.cos(yaw)];
+  for (const up of [1.05, 0.4]) {
+    const y = Math.floor(body.y + up);
+    for (let d = 0; d <= BITE_REACH; d += 0.1) {
+      const [x, z] = [Math.floor(body.x + dx * d), Math.floor(body.z + dz * d)];
+      const id = world.get(x, y, z);
+      if (!SOLID[id]) continue;
+      const sweet = BRICK_BY_ID.get(id);
+      const key = keyOf(x, y, z);
+      if (!sweet || sweets.left(sweet, key, now) < 1) return null;
+      return { x, y, z, kind: 'sweet', sweet, key };
+    }
+  }
+  return null;
+}
+
 // How much is left of every sweet on an island: the island's own, which
 // answers a tap with what happened (tap), and each page's copy, which hears of
 // it (hear). Times are each one's own clock, in ms.
 export class Sweets {
   constructor() {
-    // By cell key, of what has been eaten from: { sweet, left, at }.
+    // By cell key, of what has been eaten from: { sweet, left, at } (sweet:
+    // its kind, treatOf).
     this.eaten = new Map();
   }
 
   // How many pieces are left of the kind of sweet in a cell.
   left(sweet, key, now) {
     const s = this.eaten.get(key);
-    if (!s) return SWEET_INFO[sweet].pieces;
+    if (!s) return EATEN[sweet].pieces;
     // (Another kind there now, or time for a fresh one.)
     if (s.sweet === sweet && now - s.at < (s.left ? SWEET_BACK_MS : FRESH_MS)) return s.left;
     this.eaten.delete(key);
-    return SWEET_INFO[sweet].pieces;
+    return EATEN[sweet].pieces;
   }
 
   // When somebody last had a piece of it, while it is not whole again; null if it is.
   ateAt(sweet, key, now) {
-    return this.left(sweet, key, now) < SWEET_INFO[sweet].pieces ? this.eaten.get(key).at : null;
+    return this.left(sweet, key, now) < EATEN[sweet].pieces ? this.eaten.get(key).at : null;
   }
 
   // Somebody has a piece of block `id` in a cell: what to tell everyone,
   // { left }, or null where there is none to have.
   tap(id, key, now) {
-    const sweet = sweetOf(id);
+    const sweet = treatOf(id);
     if (!sweet) return null;
     const left = this.left(sweet, key, now) - 1;
     if (left < 0) return null;
@@ -99,9 +138,9 @@ export class Sweets {
 
   // The same, as the island tells it. Whether it made sense.
   hear(id, key, { left }, now) {
-    const sweet = sweetOf(id);
+    const sweet = treatOf(id);
     if (!sweet || !Number.isInteger(left)) return false;
-    this.eaten.set(key, { sweet, left: Math.max(0, Math.min(SWEET_INFO[sweet].pieces - 1, left)), at: now });
+    this.eaten.set(key, { sweet, left: Math.max(0, Math.min(EATEN[sweet].pieces - 1, left)), at: now });
     return true;
   }
 }
