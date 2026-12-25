@@ -73,14 +73,14 @@ import { isBoss } from '../public/js/shared/bosses.js';
 import { bodyOf, MONSTER_KINDS } from '../public/js/shared/monsters.js';
 import { BODY, keepApart, makeBody, stepBody, unstick } from '../public/js/shared/physics.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
-import { facingFromYaw, stampByKey, STAMPS } from '../public/js/shared/stamps.js';
+import { stampByKey, STAMPS } from '../public/js/shared/stamps.js';
 import { applyMicro, decodeMicro, MICRO_N, microAt, packMicro, unpackMicro } from '../public/js/shared/micro.js';
-import { applyCells, stampEdit } from '../public/js/shared/tools.js';
+import { applyCells } from '../public/js/shared/tools.js';
 import { World } from '../public/js/shared/world.js';
 import { CHAT_MAX, cleanChat, cleanLook, cleanName, EMOTE_KEYS, langOf, petKind, PHRASES, STICKERS } from '../public/js/shared/words.js';
 import { PUBLIC_ISLAND_NAME } from './adventure.js';
 import { ISLAND_NAME as CTB_ISLAND_NAME } from './ctb-office.js';
-import { aboutMiddle, clears, COLORS, findSite, planAt, PROJECT_KEYS, PROJECTS, projectByKey, projectPlan, reachOf, stampAt } from './builds.js';
+import { aboutMiddle, clears, COLORS, findShore, findSite, planAt, PROJECT_KEYS, PROJECTS, projectByKey, projectPlan, reachOf, stampAt } from './builds.js';
 import { compileDesign, DESIGN_GUIDE, DESIGN_SCHEMA } from './design.js';
 import { Memory, REFLECT_SCHEMA, reflectMessages, whenSaid } from './memory.js';
 import { Works } from './works.js';
@@ -119,6 +119,10 @@ const NEAR = 2.6;
 const TOO_CLOSE = 1.4;
 const FAR = 4.2;
 const FLY_FAR = 30;
+// How near a friend comes to a sea bridge it shows them to have come, and how
+// long it waits there for them.
+const SHOW_NEAR = 8;
+const SHOW_MS = 60_000;
 // Monsters closer than this to a friend get bopped.
 const GUARD = 7;
 const BOP_MS = 450;
@@ -379,9 +383,9 @@ const readyKey = (what) => Object.keys(READY_WORDS).find((k) => READY_WORDS[k].t
 // The stamps by the words for them, in English and Korean: the local model
 // names one as something to build as often as not. (A pyramid it builds.)
 const STAMP_WORDS = Object.entries({
-  house: ['house', '집'],
+  house: ['(?:cozy )?house', '집'],
   'log-cabin': ['(?:log )?cabin', '통나무 ?집|오두막'],
-  tower: ['tower', '탑'],
+  tower: ['(?:castle )?tower', '탑'],
   'big-tree': ['tree', '나무'],
   pine: ['pine(?: tree)?', '소나무'],
   cactus: ['cactus', '선인장'],
@@ -395,6 +399,8 @@ const STAMP_WORDS = Object.entries({
   'circus-tent': ['circus(?: tent)?', '서커스(?: ?(?:장|텐트|천막))?'],
   'camping-tent': ['(?:camping )?tent', '(?:캠핑 ?)?텐트'],
   bridge: ['bridge', '다리'],
+  'friend-bridge': ['friend(?:ship)?(?:[’\']?s)? bridge', '(?:친구|우정) ?다리'],
+  'sea-bridge': ['(?:sea|ocean) bridge|bridge (?:over|across|into|out to|to) the (?:sea|ocean)', '바다 ?(?:위에? ?|에 ?|로 ?|(?:로 ?)?(?:가는|나가는) ?|(?:를 ?)?건너는 ?)?다리'],
   rainbow: ['rainbow', '무지개'],
   heart: ['heart', '하트'],
   star: ['star', '별'],
@@ -1170,6 +1176,8 @@ export class Visit extends EventEmitter {
     this.full = false;
     // Where it built on this island this time, to keep clear of.
     this.built = [];
+    // The start of a sea bridge it laid, where it waits for the friend it is for.
+    this.showing = null;
     // What happened on this visit, for its model ([{ at, text }]), what was
     // said since it last looked back ("Name: text" lines), and the friends
     // it knows by their logins who were there meanwhile (username → name).
@@ -1515,6 +1523,7 @@ export class Visit extends EventEmitter {
     if (s) Object.assign(this.body, { x: s[0], y: s[1], z: s[2], vx: 0, vy: 0, vz: 0 });
     else Object.assign(this.body, { x: this.body.x + dx, z: this.body.z + dz });
     for (const b of this.built) [b.x, b.z] = [b.x + dx, b.z + dz];
+    this.showing = null;
     this.buddy.works.shift(this.island.code, dx, dz);
     if (this.home) {
       for (const b of this.buddy.builds) if (Number.isFinite(b.x)) [b.x, b.z] = [b.x + dx, b.z + dz];
@@ -1698,6 +1707,8 @@ export class Visit extends EventEmitter {
     }
     this.friend = friend.id;
     const f = { x: friend.s[0], y: friend.s[1], z: friend.s[2] };
+    const show = this.showGoal(now);
+    if (show) return show;
     if (this.mode === 'stay') {
       this.doing = `Waiting where it is, by ${friend.name}`;
       return { ...f, look: true, reach: Infinity };
@@ -1725,6 +1736,19 @@ export class Visit extends EventEmitter {
       }
     }
     return { ...f, reach: NEAR, flyTo: friend.s[5] & 1 };
+  }
+
+  // A sea bridge to show to a friend: at its start until they come, or for a
+  // while, unless told to wait where it is.
+  showGoal(now) {
+    const s = this.showing;
+    const friend = s && this.players.get(s.pid);
+    if (!friend?.s || now > s.until || this.mode === 'stay' || Math.hypot(friend.s[0] - s.x, friend.s[2] - s.z) < SHOW_NEAR) {
+      this.showing = null;
+      return null;
+    }
+    this.doing = `Waiting for ${friend.name} at the sea bridge`;
+    return { x: s.x, y: s.y, z: s.z, reach: 1, face: { x: friend.s[0], z: friend.s[2] } };
   }
 
   move(dt, now) {
@@ -2919,6 +2943,10 @@ export class Visit extends EventEmitter {
     if (ask.why) lines.push(ask.why);
     else if (theirs) lines.push(`${theirs.name} just said: "${theirs.text}"`, `Answer ${to?.name ?? theirs.name}. Do not repeat what you said before.`);
     else lines.push(`Say something to ${to?.name ?? 'your friends'}.`);
+    // The local model forgets what it can make, and turns it down.
+    const can = byHeart && !ask.why && theirs ? askedFor(theirs.text, this.callNames) : null;
+    if (can?.ready) lines.push(`You can build just that by heart ("${projectByKey(can.ready).name}"): say yes, and build it.`);
+    else if (can && now - this.builtAt >= BUILD_GAP_MS) lines.push(`You have just that as a stamp ("${can.stamp}"): say yes, and put it down.`);
     lines.push(...about);
     if (ask.bye) lines.push('They are saying goodbye to you: say a friendly bye, and leave.');
     if (ask.admin) lines.push('"Admin" is not a player on the island: they are the person who looks after this server, trying you out from its page. Be yourself with them, as friendly as ever.');
@@ -3003,6 +3031,7 @@ export class Visit extends EventEmitter {
     // The local model names again what it has just finished, or could not
     // build, as it tells of it: it builds only what a friend asks for.
     const asked = !ask.why || this.buddy.canDesign();
+    if (action === 'follow' && !ask.why) this.showing = null;
     if (reply.change) this.goBackTo({ change: reply.change }, ask);
     else if (reply.build && asked) this.askedToBuild(reply.build, ask);
     else if (reply.stamp && asked) this.putDown(reply.stamp, ask);
@@ -3206,20 +3235,20 @@ export class Visit extends EventEmitter {
   }
 
   // A stamp put down for a friend: on open ground near them, its front to
-  // them. A Sea Bridge goes from a few steps in front of it the way it looks,
-  // straight out to sea, as a player's does. Nowhere to put it, it says so.
+  // them; a Sea Bridge from the nearest shore, straight out to sea. Nowhere to
+  // put it, it says so.
   putDown(key, ask = {}) {
     const now = this.now();
     if (now - this.builtAt < BUILD_GAP_MS || this.cannotBuild()) return;
     const stamp = stampByKey(key);
     const title = titleOf(stamp.name.toLowerCase());
-    const b = this.body;
+    const friend = this.players.get(ask.to) ?? this.players.get(this.friend);
     let cells = [];
+    let shore = null;
     if (stamp.sea) {
-      const x = Math.floor(b.x + Math.sin(this.yaw) * 5);
-      const z = Math.floor(b.z + Math.cos(this.yaw) * 5);
-      const y = this.world.groundBelow(x, Math.floor(b.y + 3), z);
-      if (y >= 0) ({ cells } = stampEdit(this.world, { x, y, z, nx: 0, ny: 1, nz: 0, id: this.world.get(x, y, z) }, key, facingFromYaw(this.yaw + Math.PI)));
+      const people = [this.body, ...this.others().filter((p) => p.s).map((p) => ({ x: p.s[0], z: p.s[2] }))];
+      shore = findShore(this.world, friend?.s ? { x: friend.s[0], z: friend.s[2] } : this.body, people);
+      cells = shore?.cells ?? [];
     } else {
       const about = aboutMiddle(stamp.cells);
       // (The katsura is a single block, drawn as a giant tree.)
@@ -3233,14 +3262,26 @@ export class Visit extends EventEmitter {
       this.buddy.log(`AI friend: no room for ${title} on "${this.island.name}".`);
       // (Said when a friend asked for it, not as it says so.)
       if (ask.why) return;
-      if (stamp.sea) this.event('You cannot lay a sea bridge from where you are: it goes from the shore straight out to sea, with nothing in its way. Say so, sorry, and suggest going to the shore together.', ask.to || this.friend);
+      if (stamp.sea) this.event('You looked for a place for a sea bridge, which goes from a low shore straight out to sea with nothing in its way, and there is none here. Say so, sorry, and offer something else.', ask.to || this.friend);
       else this.noRoomFor(title, ask.to);
       return;
     }
     this.builtAt = now;
     applyCells(this.world, cells);
-    unstick(this.world, b);
+    unstick(this.world, this.body);
     this.link.send({ t: 'edit', seq: ++this.seq, kind: 'stamp', cells });
+    if (shore && friend?.s) this.showBridge(shore, friend, ask);
+  }
+
+  // A Sea Bridge laid from the shore at { x, y, z }: off to its start, where
+  // the friend it is for may come after it, telling them how to make it lead
+  // somewhere (as a player is asked on putting one down).
+  showBridge({ x, y, z }, friend, ask) {
+    const steps = Math.round(Math.hypot(friend.s[0] - x - 0.5, friend.s[2] - z - 0.5));
+    const going = steps >= SHOW_NEAR && !this.project;
+    if (going) this.showing = { x: x + 0.5, y: y + 2, z: z + 0.5, pid: friend.id, until: this.now() + SHOW_MS };
+    if (ask.why) return;
+    this.event(`You laid the sea bridge for ${friend.name}. It starts on the shore ${steps >= SHOW_NEAR ? `${steps} steps from them` : 'right by them'}${going ? ', and you are going there now' : ''}, and runs straight out to sea to an arch at its end. Tell them in one short line to ${going ? 'follow you and ' : ''}walk out to the arch, and pick there which island it goes to.`, friend.id);
   }
 
   // A line from the admin page, said as its own: '' when said, or why not.

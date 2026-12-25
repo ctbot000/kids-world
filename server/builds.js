@@ -15,7 +15,8 @@ import * as B from '../public/js/shared/blocks.js';
 import { Rng } from '../public/js/shared/rng.js';
 import { MICRO_N } from '../public/js/shared/micro.js';
 import { FACING, placeTemplate } from '../public/js/shared/stamps.js';
-import { MAX_EDIT_CELLS } from '../public/js/shared/tools.js';
+import { LAY_MAX } from '../public/js/shared/sea-bridges.js';
+import { MAX_EDIT_CELLS, seaBridgeEdit } from '../public/js/shared/tools.js';
 import { buildOrder } from './design.js';
 
 export const COLORS = B.BRICK_COLORS.map(([key]) => key);
@@ -496,6 +497,81 @@ export function findSite(world, r, { avoid = [], random = Math.random, near = nu
   const want = Math.abs(fx) > Math.abs(fz) ? [-Math.sign(fx), 0] : [0, -Math.sign(fz)];
   const facing = FACING.findIndex(({ f }) => f[0] === want[0] && f[1] === want[1]);
   return { x, z, r, base, facing };
+}
+
+// How high over the sea the shore a Sea Bridge starts from is, at most.
+const SHORE_UP = 3;
+
+// The shore to lay a Sea Bridge from (tools.js seaBridgeEdit), the nearest to
+// a friend's x and z: low, natural ground they can walk to (or, up a tree or
+// a tower, say, of the land they are on), with nothing but open sea from there
+// straight out to the island's edge, as wide as its planks and a step either
+// side, and nobody (people, x and z each) in its way. Returns { x, y, z,
+// cells }, the ground it starts on and the edit that lays it, or null.
+export function findShore(world, near, people = []) {
+  const { W, D, sea } = world;
+  const top = new Int16Array(W * D);
+  for (let x = 0; x < W; x++) for (let z = 0; z < D; z++) top[x * D + z] = world.top(x, z);
+  // The land they are on (or nearest to), not a rock out at sea.
+  let from = -1;
+  let least = Infinity;
+  for (let k = 0; k < top.length; k++) {
+    const d = Math.hypot(Math.floor(k / D) - near.x, (k % D) - near.z);
+    if (top[k] >= sea && d < least) [from, least] = [k, d];
+  }
+  if (from < 0) return null;
+  // All of it reached from there, going up or down so many blocks at a step.
+  const reached = (climb) => {
+    const land = new Uint8Array(W * D);
+    land[from] = 1;
+    for (const next = [from]; next.length; ) {
+      const k = next.pop();
+      const z = k % D;
+      for (const [to, there] of [[k - D, k >= D], [k + D, k < top.length - D], [k - 1, z > 0], [k + 1, z < D - 1]]) {
+        if (!there || land[to] || top[to] < sea || Math.abs(top[to] - top[k]) > climb) continue;
+        land[to] = 1;
+        next.push(to);
+      }
+    }
+    return land;
+  };
+  // Open sea (a volcano's is lava), with nothing on it or over it.
+  const open = (x, z) => {
+    const id = world.get(x, sea, z);
+    if (top[x * D + z] >= sea || !(B.isWater(id) || B.KIND[id] === B.K_LAVA)) return false;
+    for (let y = sea + 1; y <= sea + SHORE_UP + 3; y++) if (world.get(x, y, z) !== B.AIR) return false;
+    return true;
+  };
+  const [walked, land] = [reached(1), reached(Infinity)];
+  const low = (x, z) => {
+    const g = top[x * D + z];
+    return land[x * D + z] === 1 && g <= sea + SHORE_UP && B.TERRAIN[world.get(x, g, z)] === 1;
+  };
+  const shores = [];
+  FACING.forEach(({ f, r }, facing) => {
+    const [long, side] = f[0] ? [W, D] : [D, W];
+    for (let c = 3; c < side - 3; c++) {
+      // From the edge in, over open sea, to the land.
+      for (let a = 0; a < Math.min(long, LAY_MAX); a++) {
+        const out = f[0] + f[1] > 0 ? long - 1 - a : a;
+        const [x, z] = f[0] ? [out, c] : [c, out];
+        let way = true;
+        for (let q = -3; q <= 3 && way; q++) way = open(x + q * r[0], z + q * r[1]) || low(x + q * r[0], z + q * r[1]);
+        if (!way) break;
+        if (!low(x, z)) continue;
+        const y = top[x * D + z];
+        const inWay = people.some((p) => (p.x - x - 0.5) * f[0] + (p.z - z - 0.5) * f[1] > -2 && Math.abs((p.x - x - 0.5) * r[0] + (p.z - z - 0.5) * r[1]) < 4);
+        if (a && !inWay) shores.push({ x, y, z, facing, cost: Math.hypot(x - near.x, z - near.z) + (y - sea) * EVEN_STEPS + (walked[x * D + z] ? 0 : W + D) });
+        break;
+      }
+    }
+  });
+  shores.sort((a, b) => a.cost - b.cost);
+  for (const { x, y, z, facing } of shores) {
+    const { cells } = seaBridgeEdit(world, { x, y, z, nx: 0, ny: 1, nz: 0, id: world.get(x, y, z) }, facing);
+    if (cells.length) return { x, y, z, cells };
+  }
+  return null;
 }
 
 // A build at a site, as a person puts it down: { clear, blocks }, what to

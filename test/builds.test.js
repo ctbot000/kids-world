@@ -1,6 +1,6 @@
 // Where the AI friend's builds and stamps go (server/builds.js): the open
-// ground found near a friend, and a stamp put down on it, on made-up ground
-// and on islands as they come.
+// ground found near a friend, a stamp put down on it, and the shore a sea
+// bridge is laid from, on made-up ground and on islands as they come.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as B from '../public/js/shared/blocks.js';
@@ -8,7 +8,8 @@ import { Rng } from '../public/js/shared/rng.js';
 import { Room } from '../public/js/shared/room.js';
 import { FACING, stampByKey } from '../public/js/shared/stamps.js';
 import { applyCells } from '../public/js/shared/tools.js';
-import { aboutMiddle, clears, findSite, planAt, reachOf, stampAt } from '../server/builds.js';
+import { isSeaArch, laneOf } from '../public/js/shared/sea-bridges.js';
+import { aboutMiddle, clears, findShore, findSite, planAt, reachOf, stampAt } from '../server/builds.js';
 
 const island = (theme, seed = 7) => new Room({ code: '482753', theme, name: 'Maple Fields', seed }).world;
 const FAR = 30;
@@ -108,4 +109,90 @@ test('a stamp goes down on dry ground on any island: near its friend, its front 
       }
     }
   }
+});
+
+// The arch a sea bridge's edit ends in, and the lane it opens once laid.
+const archOf = (cells) => Array.from({ length: cells.length / 4 }, (_, i) => cells.slice(i * 4, i * 4 + 4)).filter((c) => isSeaArch(c[3]));
+
+test('a sea bridge goes from the nearest low shore straight out to an arch at the island’s edge, to be walked all the way, on any island', () => {
+  const rng = new Rng(20261225);
+  // (A volcano's sea is lava.)
+  for (const theme of ['sunny', 'real', 'volcano', 'flat']) {
+    const world = island(theme, 3);
+    const before = world.blocks.slice();
+    for (let n = 0; n < 8; n++) {
+      const near = n ? { x: rng.int(8, world.W - 9), z: rng.int(8, world.D - 9) } : { x: Math.floor(world.spawn.x), z: Math.floor(world.spawn.z) };
+      if (world.top(near.x, near.z) < world.sea) continue;
+      const what = `for ${near.x},${near.z} on the ${theme} island`;
+      const shore = findShore(world, near, [near]);
+      assert.ok(shore, `a shore ${what}`);
+      assert.ok(B.TERRAIN[world.get(shore.x, shore.y, shore.z)] && shore.y >= world.sea && shore.y <= world.sea + 3, `low ground of the island's own ${what}`);
+      for (let i = 0; i < shore.cells.length; i += 4) assert.ok(!B.SOLID[world.get(...shore.cells.slice(i, i + 3))], `through nothing solid ${what}`);
+      applyCells(world, shore.cells);
+      const arches = archOf(shore.cells);
+      assert.equal(arches.length, 1, what);
+      const [ax, ay, az] = arches[0];
+      const lane = laneOf(world, ax, ay, az);
+      assert.ok(lane, `its arch leads out over the sea ${what}`);
+      const steps = Math.max(Math.abs(ax - shore.x), Math.abs(az - shore.z));
+      for (let a = 0; a <= steps; a++) {
+        const [x, z] = [shore.x + lane.ox * a, shore.z + lane.oz * a];
+        assert.ok(B.SOLID[world.get(x, ay - 1, z)], `planks underfoot ${what}`);
+        if (a < steps) assert.ok(!B.SOLID[world.get(x, ay, z)] && !B.SOLID[world.get(x, ay + 1, z)], `nothing in the way ${what}`);
+      }
+      world.blocks.set(before);
+    }
+  }
+});
+
+test('a sea bridge goes out the side of the island its friend is on, to a side of anyone and anything in its way, not from a rock out at sea, and nowhere with the sea built up', () => {
+  const world = island('flat');
+  const { W, D, sea } = world;
+  const outOf = (near, people = []) => {
+    const shore = findShore(world, near, people);
+    const [[ax, , az]] = archOf(shore.cells);
+    return { ...shore, ax, az };
+  };
+  // Each side in turn.
+  assert.equal(outOf({ x: W - 12, z: 50 }).ax, W - 1);
+  assert.equal(outOf({ x: 12, z: 50 }).ax, 0);
+  assert.equal(outOf({ x: 50, z: D - 12 }).az, D - 1);
+  assert.equal(outOf({ x: 50, z: 12 }).az, 0);
+  // Right out from her, but to a side of anyone in its way.
+  const near = { x: W - 12, z: 50 };
+  assert.equal(outOf(near).z, 50);
+  const { z: beside } = outOf(near, [{ x: W - 3, z: 50.5 }]);
+  assert.ok(Math.abs(beside - 50) >= 4 && Math.abs(beside - 50) <= 6, `clear of who is swimming there, at ${beside}`);
+  // To a side of a cliff too, of what somebody built on the shore, and of
+  // what they left over the sea.
+  const shoreX = outOf(near).x;
+  const before = world.blocks.slice();
+  for (const [what, put] of [
+    ['a cliff', () => around(world, shoreX - 2, 50, 3, (x, g, z) => g >= sea && [1, 2, 3, 4].forEach((up) => world.set(x, g + up, z, B.GRASS)))],
+    ['a floor', () => around(world, shoreX - 2, 50, 3, (x, g, z) => g >= sea && world.set(x, g, z, B.PLANKS))],
+    ['a bed out at sea', () => world.set(W - 2, sea + 2, 50, B.PET_BED)],
+  ]) {
+    put();
+    const { x, y, z } = outOf(near);
+    assert.ok(Math.abs(z - 50) >= 4 && y <= sea + 3 && B.TERRAIN[world.get(x, y, z)], `to a side of ${what}, not from ${x},${z}`);
+    world.blocks.set(before);
+  }
+  // The shore right by her is a ledge, cut off by a ridge all along it: from
+  // one she can walk to, on another side.
+  for (let z = 0; z < D; z++) {
+    const g = world.top(shoreX - 1, z);
+    for (let up = 1; up <= 5 && g >= sea; up++) world.set(shoreX - 1, g + up, z, B.GRASS);
+  }
+  assert.notEqual(outOf(near).ax, W - 1, 'not from the ledge');
+  // (With her up on the ridge itself, it is the nearest there is.)
+  assert.equal(outOf({ x: shoreX - 1, z: 50 }).ax, W - 1);
+  world.blocks.set(before);
+  // Rocks out at sea before her: neither from them nor through them.
+  for (let z = 46; z <= 54; z++) for (let y = 1; y <= sea + 1; y++) world.set(W - 2, y, z, B.GRASS);
+  const { z: past, x: from } = outOf(near);
+  assert.ok(Math.abs(past - 50) >= 8 && from < W - 3, `past the rocks, from the shore, at ${from},${past}`);
+  // A wall in the sea all round.
+  for (let x = 0; x < W; x++) for (const z of [0, D - 1]) world.set(x, sea + 1, z, B.TOY_BRICKS[0]);
+  for (let z = 0; z < D; z++) for (const x of [0, W - 1]) world.set(x, sea + 1, z, B.TOY_BRICKS[0]);
+  assert.equal(findShore(world, near), null);
 });

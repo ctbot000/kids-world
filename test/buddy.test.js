@@ -26,7 +26,8 @@ import { PUBLIC_ISLAND_NAME, PublicAdventure } from '../server/adventure.js';
 import { blockOf, compileDesign, microColorOf } from '../server/design.js';
 import { MICRO_N, microAt } from '../public/js/shared/micro.js';
 import { World } from '../public/js/shared/world.js';
-import { FACING, stampByKey } from '../public/js/shared/stamps.js';
+import { isSeaArch, laneOf } from '../public/js/shared/sea-bridges.js';
+import { FACING, stampByKey, STAMPS } from '../public/js/shared/stamps.js';
 import { adminHandler } from '../server/admin.js';
 import { changeSettings, dayOf, defaultSettings, FriendControl, TokenUsage, USAGE_FILE } from '../server/friend.js';
 import { createIdentity, Keeper, KeeperStore } from '../server/keeper.js';
@@ -431,10 +432,13 @@ test('asked in so many words for something it can make without a design, it make
   const stamp = (key) => ({ stamp: key });
   const ready = (key, big = false) => ({ ready: key, big });
   for (const [text, thing] of [
-    ...[['ok then put a fountain here', stamp('fountain')], ['Pip, make a bouncy castle!!', stamp('bouncy-castle')], ['make a palm tree', stamp('palm')], ['can you make a hedge maze', ready('maze')], ['build a big red castle pls', ready('castle', true)], ['make a treehouse', ready('treehouse')]],
-    ...[['그럼 여기 분수 만들어줘', stamp('fountain')], ['눈사람을 만들어 줄래?', stamp('snowman')], ['핍아 로켓 만들어줘', ready('rocket')], ['생일 케이크 만들어줘', ready('cake')], ['나무집 만들어줘', ready('treehouse')], ['커다란 분홍색 성 만들어 줘!', ready('castle', true)]],
+    ...[['ok then put a fountain here', stamp('fountain')], ['can you make a sea bridge?', stamp('sea-bridge')], ['put a bridge over the sea please', stamp('sea-bridge')], ['make a friend bridge', stamp('friend-bridge')], ['make a bridge', stamp('bridge')], ['Pip, make a bouncy castle!!', stamp('bouncy-castle')], ['make a palm tree', stamp('palm')], ['can you make a hedge maze', ready('maze')], ['build a big red castle pls', ready('castle', true)], ['make a treehouse', ready('treehouse')]],
+    ...[['그럼 여기 분수 만들어줘', stamp('fountain')], ['바다 다리 놔줘', stamp('sea-bridge')], ['바다에 다리 놔줘', stamp('sea-bridge')], ['바다 위에 다리 만들어줘', stamp('sea-bridge')], ['바다를 건너는 다리 지어줘!', stamp('sea-bridge')], ['다리 하나 만들어줘', stamp('bridge')], ['눈사람을 만들어 줄래?', stamp('snowman')], ['핍아 로켓 만들어줘', ready('rocket')], ['생일 케이크 만들어줘', ready('cake')], ['나무집 만들어줘', ready('treehouse')], ['커다란 분홍색 성 만들어 줘!', ready('castle', true)]],
   ])
     assert.deepEqual(askedFor(text, names), thing, text);
+  // Every stamp there is, by its name in the toy box: a new one needs its
+  // words too, or a small model turns it down. (The pyramid it builds.)
+  for (const { key, name } of STAMPS) assert.deepEqual(askedFor(`put a ${name.toLowerCase()} here`, names), key === 'pyramid' ? ready(key) : stamp(key), name);
   for (const text of ['make the rocket red', 'build an ice cream tree', 'i want to build a house', 'did you make that house?', "don't make a rocket", 'what is a fountain?', 'make a fountain and a house', '로켓 만들지 마', '로켓 만들었어', '과자집 만들어줘', '나 좀 놔줘', '유니콘 만들어줘']) assert.equal(askedFor(text, names), null, text);
 
   const answered = (say, build = '', key = '') => ({ says: [say], action: 'none', build: build ? { what: build, size: 'medium' } : null, stamp: key, stop: false, change: null, takeDown: null, remember: [] });
@@ -1357,7 +1361,7 @@ test('without a model that designs, asked for something it has no ready-made bui
   const minji = child(room);
   const llm = model((prompt) => {
     if (prompt.includes('Minji just said: "build a purple dinosaur"')) return { say: 'Okay!', action: 'build', stamp: 'none', build: 'a purple dinosaur' };
-    if (prompt.includes('Minji just said: "a red rocket then"')) return { say: 'A rocket!', action: 'build', stamp: 'none', build: 'a red rocket' };
+    if (/Minji just said: "(?:a red rocket then|make a red rocket!)"/.test(prompt)) return { say: 'A rocket!', action: 'build', stamp: 'none', build: 'a red rocket' };
     if (prompt.includes('Minji just said: "what is that?"')) return { say: 'It is a red rocket!', action: 'build', stamp: 'none', build: 'a red rocket' };
     // Now and then a small model agrees in what it says only, or stops
     // instead of taking down (gemma4:e4b, asked in Korean).
@@ -1396,8 +1400,10 @@ test('without a model that designs, asked for something it has no ready-made bui
   // Asked about it as it goes up, its model may name it as what to build
   // again (gemma4 did): it builds on, as there is nothing to change.
   const stops = () => visit.journal.filter((j) => /stopped/.test(j.text)).length;
-  minji.say({ t: 'say', text: 'a red rocket then' });
+  minji.say({ t: 'say', text: 'make a red rocket!' });
   await eventually(() => visit.project?.next > 0);
+  // (Told that it can, or it may turn it down.)
+  assert.match(llm.asked.find((p) => p.includes('Minji just said: "make a red rocket!"')), /You can build just that by heart \("rocket"\): say yes, and build it\./);
   minji.say({ t: 'say', text: 'what is that?' });
   await eventually(() => said(minji, pip.id, 'It is a red rocket!'));
   await eventually(() => visit.journal.some((j) => j.text === 'you finished building a red rocket for Minji'), 30000);
@@ -1443,7 +1449,10 @@ test('asked for a stamp, it puts it down whole on open ground by its friend, on 
   await eventually(() => said(minji, pip.id, 'Hi!'));
   // Wherever Jun goes, on the spot or at a corner of it, never on Jun.
   const visit = buddy.visits.get(island.code);
+  // Its answer given, said and done.
+  const settled = () => eventually(() => !visit.thinking && !visit.pending && visit.now() > visit.typingUntil + 60);
   const { s: juns } = visit.players.get(jun.me);
+  const was = [...juns];
   for (let n = 0; n < 24; n++) {
     const r = n % 2 ? 11 : 3;
     const free = visit.siteFor(r, minji.me, true);
@@ -1452,10 +1461,24 @@ test('asked for a stamp, it puts it down whole on open ground by its friend, on 
     const site = visit.siteFor(r, minji.me, true);
     assert.ok(Math.max(Math.abs(site.x + 0.5 - juns[0]), Math.abs(site.z + 0.5 - juns[2])) > r + 1, `reaching ${r}, clear of Jun`);
   }
+  [juns[0], juns[2]] = [was[0], was[2]];
   minji.say({ t: 'say', text: '핍, 분수 놔줘' });
   minji.say({ t: 'say', text: '분수 놔줘' });
   const put = await eventually(() => minji.of('edit').find((m) => m.by === pip.id));
   assert.equal(put.kind, 'stamp');
+  // (Its local model is told that it has one, and not while it has to wait.)
+  const told = (line) => llm.asked.filter((p) => p.includes(`Minji just said: "${line}"`)).at(-1) ?? '';
+  assert.match(told('분수 놔줘'), /You have just that as a stamp \("fountain"\): say yes, and put it down\./);
+  await settled();
+  minji.say({ t: 'say', text: '눈사람 만들어줘' });
+  await eventually(() => told('눈사람 만들어줘'));
+  assert.match(told('눈사람 만들어줘'), /You just put down a stamp, so wait a few seconds before another\./);
+  assert.doesNotMatch(told('눈사람 만들어줘'), /You have just that/);
+  await settled();
+  minji.say({ t: 'say', text: 'what is a rocket?' });
+  await eventually(() => told('what is a rocket?'));
+  assert.doesNotMatch(told('what is a rocket?'), /You can build just that|You have just that/);
+  await settled();
   const whole = stampByKey('fountain').cells.length;
   const cells = Array.from({ length: put.cells.length / 4 }, (_, i) => put.cells.slice(i * 4, i * 4 + 4));
   assert.ok(cells.filter((c) => c[3] !== B.AIR).length >= whole, 'all of it, as the island has it');
@@ -1480,10 +1503,68 @@ test('asked for a stamp, it puts it down whole on open ground by its friend, on 
   minji.say({ t: 'say', text: 'a fountain please' });
   await eventually(() => said(minji, pip.id, 'Oh no, there is no room for it here!'));
   assert.match(noRoom[0], /There is no open ground here big enough for a fountain\. Say so, sorry/);
-  await eventually(() => !visit.thinking);
+  await settled();
   await new Promise((done) => setTimeout(done, 400));
   assert.equal(noRoom.length, 1);
   assert.equal(minji.of('edit').filter((m) => m.by === pip.id).length, 1);
+});
+
+test('asked for a sea bridge, it lays one from the nearest shore, waits at its start for its friend and tells them how to have it lead somewhere', async () => {
+  const { room, rooms, island } = server();
+  const minji = child(room);
+  const llm = model((prompt) => {
+    if (prompt.includes('Minji just said: "바다 다리 놔줘"')) return { say: '바다 다리? 좋아! 🌊', action: 'none', stamp: 'none', build: '' };
+    if (prompt.includes('You laid the sea bridge')) return { say: '나 따라와! 끝에 있는 문에서 섬을 골라!', action: 'follow', stamp: 'sea-bridge' };
+    if (prompt.includes('Minji just said: "come back"')) return { say: 'Coming!', action: 'follow', stamp: 'none' };
+    if (prompt.includes('there is none here')) return { say: '여긴 바다 다리를 놓을 데가 없네, 미안!', action: 'none', stamp: 'none' };
+    return { say: 'Hi!', action: 'none', stamp: 'none' };
+  });
+  const buddy = friend({ llm, rooms });
+  await buddy.start();
+  buddy.invited(island, 'Minji');
+  const pip = await eventually(() => buddyIn(room));
+  await eventually(() => said(minji, pip.id, 'Hi!'));
+  const visit = buddy.visits.get(island.code);
+  const { world } = room;
+  const bridges = () => minji.of('edit').filter((m) => m.by === pip.id && m.kind === 'stamp');
+  // From the middle of the island, some way from any shore.
+  minji.say({ t: 'say', text: '바다 다리 놔줘' });
+  const put = await eventually(() => bridges()[0]);
+  const arch = Array.from({ length: put.cells.length / 4 }, (_, i) => put.cells.slice(i * 4, i * 4 + 4)).find((c) => isSeaArch(c[3]));
+  assert.ok(laneOf(world, arch[0], arch[1], arch[2]), 'its arch at the edge of the island as everyone has it');
+  await eventually(() => said(minji, pip.id, '나 따라와! 끝에 있는 문에서 섬을 골라!'));
+  assert.match(llm.asked.at(-1), /starts on the shore \d\d steps from them, and you are going there now, .* pick there which island it goes to\./);
+  // Off to its start, and there until she comes.
+  const start = { ...visit.showing };
+  const off = () => Math.hypot(visit.body.x - start.x, visit.body.z - start.z);
+  const steps = off();
+  await eventually(() => off() < steps - 5);
+  // (The rest of the way in a blink.)
+  const [ox, oz] = [Math.sign(arch[0] - Math.floor(start.x)), Math.sign(arch[2] - Math.floor(start.z))];
+  Object.assign(visit.body, { x: start.x - ox * 3, y: start.y + 1, z: start.z - oz * 3 });
+  await eventually(() => off() < 1.5);
+  await new Promise((done) => setTimeout(done, 300));
+  assert.ok(off() < 1.5 && visit.showing, 'there, and waiting');
+  assert.match(visit.doing, /Waiting for Minji at the sea bridge/);
+  minji.say({ t: 'm', s: [start.x - ox * 4, start.y, start.z - oz * 4, 0, 0, 0] });
+  await eventually(() => !visit.showing);
+  // One more, with her at the shore: right there, to a side of the first, and
+  // nowhere to go to show it. Called back, it stops waiting at one.
+  visit.builtAt = -Infinity;
+  minji.say({ t: 'say', text: '바다 다리 놔줘' });
+  await eventually(() => bridges().length === 2);
+  await eventually(() => /starts on the shore right by them, and runs straight out to sea/.test(llm.asked.at(-1)));
+  assert.equal(visit.showing, null);
+  visit.showing = { ...start, x: start.x - 40, until: Infinity, pid: minji.me };
+  minji.say({ t: 'say', text: 'come back' });
+  await eventually(() => said(minji, pip.id, 'Coming!'));
+  await eventually(() => !visit.showing);
+  // Everything built up at the island's edge: it says so.
+  for (const w of [world, visit.world]) for (let a = 0; a < w.W; a++) for (const [x, z] of [[a, 0], [a, w.D - 1], [0, a], [w.W - 1, a]]) w.set(x, w.sea + 1, z, B.TOY_BRICKS[0]);
+  visit.builtAt = -Infinity;
+  minji.say({ t: 'say', text: '바다 다리 놔줘' });
+  await eventually(() => said(minji, pip.id, '여긴 바다 다리를 놓을 데가 없네, 미안!'));
+  assert.equal(bridges().length, 2);
 });
 
 test('it remembers a friend by their login, what they told it and their time together, which come back to it the next time', async () => {
