@@ -26,7 +26,7 @@ import { PUBLIC_ISLAND_NAME, PublicAdventure } from '../server/adventure.js';
 import { blockOf, compileDesign, microColorOf } from '../server/design.js';
 import { MICRO_N, microAt } from '../public/js/shared/micro.js';
 import { World } from '../public/js/shared/world.js';
-import { FACING } from '../public/js/shared/stamps.js';
+import { FACING, stampByKey } from '../public/js/shared/stamps.js';
 import { adminHandler } from '../server/admin.js';
 import { changeSettings, dayOf, defaultSettings, FriendControl, TokenUsage, USAGE_FILE } from '../server/friend.js';
 import { createIdentity, Keeper, KeeperStore } from '../server/keeper.js';
@@ -1415,6 +1415,75 @@ test('without a model that designs, asked for something it has no ready-made bui
   minji.say({ t: 'say', text: 'bye bye!' });
   await eventually(() => said(minji, pip.id, 'Bye! A purple dinosaur next time!'));
   await eventually(() => visit.ended);
+});
+
+test('asked for a stamp, it puts it down whole on open ground by its friend, on nobody and nothing of theirs; with no room it says sorry', async () => {
+  const { room, rooms, island } = server();
+  const minji = child(room);
+  const jun = child(room, 'Jun');
+  const llm = model((prompt) => {
+    if (prompt.includes('Minji just said: "분수 놔줘"')) return { say: '분수! 좋아! ⛲', action: 'build', stamp: 'none', build: 'fountain' };
+    return { say: 'Hi!', action: 'none', stamp: 'none' };
+  });
+  const buddy = friend({ llm, rooms });
+  await buddy.start();
+  // Minji's wall right beside her, and Jun on the other side.
+  const { world } = room;
+  const [x, z] = [Math.floor(world.spawn.x), Math.floor(world.spawn.z)];
+  const wall = [];
+  for (let dz = -6; dz <= 6; dz++) for (let y = 1; y <= 3; y++) wall.push([x + 6, world.top(x, z) + y, z + dz]);
+  for (const [a, y, c] of wall) world.set(a, y, c, B.TOY_BRICKS[0]);
+  const stand = (kid, sx) => {
+    room.players.get(kid.me).s = [sx, world.top(x, z) + 1, z + 0.5, 0, 0, 0];
+  };
+  stand(minji, x + 0.5);
+  stand(jun, x - 5.5);
+  buddy.invited(island, 'Minji');
+  const pip = await eventually(() => buddyIn(room));
+  await eventually(() => said(minji, pip.id, 'Hi!'));
+  // Wherever Jun goes, on the spot or at a corner of it, never on Jun.
+  const visit = buddy.visits.get(island.code);
+  const { s: juns } = visit.players.get(jun.me);
+  for (let n = 0; n < 24; n++) {
+    const r = n % 2 ? 11 : 3;
+    const free = visit.siteFor(r, minji.me, true);
+    const corner = n % 4 < 2 ? 0 : r;
+    [juns[0], juns[2]] = [free.x + 0.5 + corner, free.z + 0.5 - corner];
+    const site = visit.siteFor(r, minji.me, true);
+    assert.ok(Math.max(Math.abs(site.x + 0.5 - juns[0]), Math.abs(site.z + 0.5 - juns[2])) > r + 1, `reaching ${r}, clear of Jun`);
+  }
+  minji.say({ t: 'say', text: '핍, 분수 놔줘' });
+  minji.say({ t: 'say', text: '분수 놔줘' });
+  const put = await eventually(() => minji.of('edit').find((m) => m.by === pip.id));
+  assert.equal(put.kind, 'stamp');
+  const whole = stampByKey('fountain').cells.length;
+  const cells = Array.from({ length: put.cells.length / 4 }, (_, i) => put.cells.slice(i * 4, i * 4 + 4));
+  assert.ok(cells.filter((c) => c[3] !== B.AIR).length >= whole, 'all of it, as the island has it');
+  assert.ok(wall.every(([a, y, c]) => world.get(a, y, c) === B.TOY_BRICKS[0]), 'the wall as it was');
+  const middle = [0, 2].map((k) => (Math.min(...cells.map((c) => c[k])) + Math.max(...cells.map((c) => c[k]))) / 2 + 0.5);
+  for (const who of [minji, jun]) {
+    const { s } = room.players.get(who.me);
+    const off = Math.hypot(middle[0] - s[0], middle[1] - s[2]);
+    assert.ok(off > 5 && off < 20, `${off.toFixed(1)} steps from ${room.players.get(who.me).name}`);
+  }
+  // A floor laid over all the ground there is: it says sorry, once, even when
+  // its model (one that calls tools) would try again as it says so.
+  for (const w of [world, visit.world]) for (let a = 0; a < w.W; a++) for (let c = 0; c < w.D; c++) w.set(a, w.top(a, c), c, B.PLANKS);
+  visit.builtAt = -Infinity;
+  const noRoom = [];
+  llm.act = async (messages) => {
+    const prompt = messages.at(-1).content;
+    const sorry = prompt.includes('There is no open ground here');
+    if (sorry) noRoom.push(prompt);
+    return { content: '', reasoning: '', calls: [{ id: 'a', name: 'say', args: { text: sorry ? 'Oh no, there is no room for it here!' : 'A fountain!' } }, { id: 'b', name: 'stamp', args: { key: 'fountain' } }] };
+  };
+  minji.say({ t: 'say', text: 'a fountain please' });
+  await eventually(() => said(minji, pip.id, 'Oh no, there is no room for it here!'));
+  assert.match(noRoom[0], /There is no open ground here big enough for a fountain\. Say so, sorry/);
+  await eventually(() => !visit.thinking);
+  await new Promise((done) => setTimeout(done, 400));
+  assert.equal(noRoom.length, 1);
+  assert.equal(minji.of('edit').filter((m) => m.by === pip.id).length, 1);
 });
 
 test('it remembers a friend by their login, what they told it and their time together, which come back to it the next time', async () => {

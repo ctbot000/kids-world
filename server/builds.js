@@ -15,6 +15,7 @@ import * as B from '../public/js/shared/blocks.js';
 import { Rng } from '../public/js/shared/rng.js';
 import { MICRO_N } from '../public/js/shared/micro.js';
 import { FACING, placeTemplate } from '../public/js/shared/stamps.js';
+import { MAX_EDIT_CELLS } from '../public/js/shared/tools.js';
 import { buildOrder } from './design.js';
 
 export const COLORS = B.BRICK_COLORS.map(([key]) => key);
@@ -373,6 +374,17 @@ export function projectCells(key, color = 'red', big = false, seed = 1) {
   return p ? p.make(COLORS.includes(color) ? color : 'red', big, seed) : [];
 }
 
+// A stamp's cells about its middle, as a build's are: its template starts at
+// the feet of whoever puts it down.
+export function aboutMiddle(cells) {
+  const middle = (k) => {
+    const at = cells.map((c) => c[k]);
+    return Math.round((Math.min(...at) + Math.max(...at)) / 2);
+  };
+  const [x, z] = [middle(0), middle(2)];
+  return cells.map(([dx, dy, dz, id]) => [dx - x, dy, dz - z, id]);
+}
+
 // How far from its middle a build reaches, in any direction along the ground.
 export function reachOf(cells) {
   let r = 0;
@@ -385,8 +397,9 @@ const SITE_STEP = 2;
 // How high above the ground trees are cleared away.
 const CLEAR_UP = 14;
 
-// What clears away for a build: trees, flowers, fruit and grass.
-export const clears = (id) => id !== B.AIR && (B.TREE_PART[id] === 1 || B.KIND[id] === B.K_PLANT || B.FRUIT_ITEMS.includes(id));
+// What clears away for a build: trees, flowers, fruit and grass, and a desert's
+// palms and cacti.
+export const clears = (id) => id !== B.AIR && (B.TREE_PART[id] === 1 || B.KIND[id] === B.K_PLANT || B.FRUIT_ITEMS.includes(id) || id === B.CACTUS || id === B.PALM_LEAVES);
 
 // The natural ground of a column under any trees and flowers, or -1 where it
 // is anything else: water, sea, or something somebody built.
@@ -399,49 +412,90 @@ function groundOf(world, x, z) {
   return -1;
 }
 
+// What stands on a column's ground: 0 nothing, 1 what clears away, or -1
+// something else, which somebody put there (a rug, a torch: groundOf sees
+// only what is solid).
+function standsOn(world, x, g, z) {
+  let on = 0;
+  for (let y = g + 1; y <= g + CLEAR_UP; y++) {
+    const id = world.get(x, y, z);
+    if (id === B.AIR) continue;
+    if (!clears(id)) return -1;
+    on = 1;
+  }
+  return on;
+}
+
+// How many steps further off a spot may be (findSite's open) for ground one
+// block more even, and for each column with nothing growing on it.
+const EVEN_STEPS = 3;
+const BARE_STEPS = 0.5;
+
 // Open ground for something reaching r from its middle, near where everyone
 // comes in (or near, a friend's x and z, a few steps from them) but not in
 // the way: natural ground in every column (trees and flowers clear away;
 // never water or anything built), no more than a step or two up or down, and
-// no further than far from near. Returns { x, z, r, base, facing } with its
-// front towards that spot, or null when there is no room.
-export function findSite(world, r, { avoid = [], random = Math.random, near = null, far = Infinity } = {}) {
+// no further than far from near. The nearest there is, or with open, a level
+// and empty one a little further off sooner than one on a slope, in the woods
+// or in somebody's garden. Returns { x, z, r, base, facing } with its front
+// towards that spot, or null when there is no room.
+export function findSite(world, r, { avoid = [], random = Math.random, near = null, far = Infinity, open = false } = {}) {
   const { W, D } = world;
   const ground = new Int16Array(W * D);
-  for (let x = 0; x < W; x++) for (let z = 0; z < D; z++) ground[x * D + z] = groundOf(world, x, z);
+  const grown = new Uint8Array(W * D);
+  for (let x = 0; x < W; x++) {
+    for (let z = 0; z < D; z++) {
+      const g = groundOf(world, x, z);
+      const on = open && g >= 0 ? standsOn(world, x, g, z) : 0;
+      ground[x * D + z] = on < 0 ? -1 : g;
+      grown[x * D + z] = on === 1 ? 1 : 0;
+    }
+  }
   const sp = near ?? world.spawn;
   const gap = near ? r + 3 : r + 8;
   const m = r + 1;
+  // How far off something to keep clear of is: for a stamp, which is all there
+  // at once, along the ground's own axes, or it could stand in a corner of it.
+  const off = open ? (dx, dz) => Math.max(Math.abs(dx), Math.abs(dz)) : Math.hypot;
   const spots = [];
   for (let x = m; x < W - m; x += SITE_STEP) {
     for (let z = m; z < D - m; z += SITE_STEP) {
       const d = Math.hypot(x - sp.x, z - sp.z);
-      if (d < gap || d > far + r || avoid.some((a) => Math.hypot(x - a.x, z - a.z) < r + a.r + 3)) continue;
+      if (d < gap || d > far + r || avoid.some((a) => off(x - a.x, z - a.z) < r + a.r + 3)) continue;
       spots.push({ x, z, d: d + random() * (near ? 3 : 8) });
     }
   }
   spots.sort((a, b) => a.d - b.d);
-  for (const { x, z } of spots) {
+  let best = null;
+  for (const { x, z, d } of spots) {
+    // (In order: none further off is better.)
+    if (best && d >= best.cost) break;
     let lo = Infinity;
     let hi = -Infinity;
     let good = true;
+    let plants = 0;
     for (let dx = -m; dx <= m && good; dx++) {
       for (let dz = -m; dz <= m && good; dz++) {
-        const g = ground[(x + dx) * D + (z + dz)];
+        const k = (x + dx) * D + (z + dz);
+        const g = ground[k];
         lo = Math.min(lo, g);
         hi = Math.max(hi, g);
+        plants += grown[k];
         good = g >= 0 && hi - lo <= MAX_BUMP;
       }
     }
     if (!good) continue;
-    // Its front towards where everyone comes in.
-    const fx = sp.x - x;
-    const fz = sp.z - z;
-    const want = Math.abs(fx) > Math.abs(fz) ? [-Math.sign(fx), 0] : [0, -Math.sign(fz)];
-    const facing = FACING.findIndex(({ f }) => f[0] === want[0] && f[1] === want[1]);
-    return { x, z, r, base: hi + 1, facing };
+    const cost = open ? d + (hi - lo) * EVEN_STEPS + plants * BARE_STEPS : d;
+    if (!best || cost < best.cost) best = { x, z, base: hi + 1, cost };
   }
-  return null;
+  if (!best) return null;
+  // Its front towards where everyone comes in.
+  const { x, z, base } = best;
+  const fx = sp.x - x;
+  const fz = sp.z - z;
+  const want = Math.abs(fx) > Math.abs(fz) ? [-Math.sign(fx), 0] : [0, -Math.sign(fz)];
+  const facing = FACING.findIndex(({ f }) => f[0] === want[0] && f[1] === want[1]);
+  return { x, z, r, base, facing };
 }
 
 // A build at a site, as a person puts it down: { clear, blocks }, what to
@@ -484,6 +538,19 @@ export function planAt(world, cells, site, micro = []) {
     out.push(c);
   }
   return { clear, blocks: [...out, ...steps.slice(s)] };
+}
+
+// A stamp put on a site, as one edit: its blocks, and then the ground round
+// them evened out and cleared (as much of it as one edit holds).
+export function stampAt(world, cells, site) {
+  const { clear, blocks } = planAt(world, cells, site);
+  const its = blocks.map(({ x, y, z, id }) => [x, y, z, id]);
+  const ground = Array.from({ length: clear.length / 4 }, (_, i) => clear.slice(i * 4, i * 4 + 4));
+  // Each cell once, as the last of them leaves it (a flower gone, then earth
+  // in its place), the stamp's own over the ground's and first in the edit.
+  const all = new Map();
+  for (const c of [...its, ...ground, ...its]) all.set(world.index(c[0], c[1], c[2]), c);
+  return [...all.values()].slice(0, MAX_EDIT_CELLS).flat();
 }
 
 // Micro bricks of a build ([gx, gy, gz, colour, ...], design.js's) where

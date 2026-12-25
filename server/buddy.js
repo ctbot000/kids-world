@@ -73,14 +73,14 @@ import { isBoss } from '../public/js/shared/bosses.js';
 import { bodyOf, MONSTER_KINDS } from '../public/js/shared/monsters.js';
 import { BODY, keepApart, makeBody, stepBody, unstick } from '../public/js/shared/physics.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
-import { facingFromYaw, STAMPS } from '../public/js/shared/stamps.js';
+import { facingFromYaw, stampByKey, STAMPS } from '../public/js/shared/stamps.js';
 import { applyMicro, decodeMicro, MICRO_N, microAt, packMicro, unpackMicro } from '../public/js/shared/micro.js';
 import { applyCells, stampEdit } from '../public/js/shared/tools.js';
 import { World } from '../public/js/shared/world.js';
 import { CHAT_MAX, cleanChat, cleanLook, cleanName, EMOTE_KEYS, langOf, petKind, PHRASES, STICKERS } from '../public/js/shared/words.js';
 import { PUBLIC_ISLAND_NAME } from './adventure.js';
 import { ISLAND_NAME as CTB_ISLAND_NAME } from './ctb-office.js';
-import { clears, COLORS, findSite, planAt, PROJECT_KEYS, PROJECTS, projectByKey, projectPlan, reachOf } from './builds.js';
+import { aboutMiddle, clears, COLORS, findSite, planAt, PROJECT_KEYS, PROJECTS, projectByKey, projectPlan, reachOf, stampAt } from './builds.js';
 import { compileDesign, DESIGN_GUIDE, DESIGN_SCHEMA } from './design.js';
 import { Memory, REFLECT_SCHEMA, reflectMessages, whenSaid } from './memory.js';
 import { Works } from './works.js';
@@ -1975,7 +1975,7 @@ export class Visit extends EventEmitter {
     if (!this.home && !this.siteFor(LEAST_REACH[want.size] ?? LEAST_REACH.medium, want.for)) {
       const title = titleOf(want.what);
       this.buddy.log(`AI friend: no room for ${title} on "${this.island.name}", so it was not designed.`);
-      this.event(`There is no open ground here big enough for ${title}. Say so, sorry, and suggest building something smaller, or somewhere with more room.`, want.for || this.friend);
+      this.noRoomFor(title, want.for);
       return;
     }
     const designing = { ...want };
@@ -2042,15 +2042,24 @@ export class Visit extends EventEmitter {
     this.event(`You tried to work out how to build ${want.what}, but this time you could not. Say sorry, and offer one of the things you know how to build by heart instead: ${BY_HEART}.`, want.for || this.friend);
   }
 
+  // Sorry that there is no open ground for what a friend asked for.
+  noRoomFor(title, to) {
+    this.event(`There is no open ground here big enough for ${title}. Say so, sorry, and suggest building something smaller, or somewhere with more room.`, to || this.friend);
+  }
+
   // Open ground for a build reaching r from its middle: on its own island
   // away from what it built before; on a visit a few steps in front of the
-  // friend it is for (or of itself), away from what it built there.
-  siteFor(r, pid) {
-    if (this.home) return findSite(this.world, r, { avoid: this.buddy.builds.filter((b) => Number.isFinite(b.x) && Number.isFinite(b.r)), random: this.random });
-    const friend = this.players.get(pid) ?? this.players.get(this.friend);
-    const spots = [friend?.s ? { x: friend.s[0], z: friend.s[2] } : null, { x: this.body.x, z: this.body.z }].filter(Boolean);
-    for (const near of spots) {
-      const site = findSite(this.world, r, { avoid: [...this.built, ...this.buddy.works.on(this.island.code).map((w) => w.site)], random: this.random, near, far: VISIT_FAR });
+  // friend it is for (or of itself), away from what it built there. For a
+  // stamp, near them on its own island too, as open as there is, and clear of
+  // everyone and of the build under way: it goes down all at once.
+  siteFor(r, pid, stamp = false) {
+    const built = this.home ? this.buddy.builds.filter((b) => Number.isFinite(b.x) && Number.isFinite(b.r)) : [...this.built, ...this.buddy.works.on(this.island.code).map((w) => w.site)];
+    if (this.home && !stamp) return findSite(this.world, r, { avoid: built, random: this.random });
+    const at = (p) => (p?.s ? { x: p.s[0], z: p.s[2], r: 0 } : null);
+    const me = { x: this.body.x, z: this.body.z, r: 0 };
+    const avoid = stamp ? [...built, this.project?.site, me, ...this.others().map(at)].filter(Boolean) : built;
+    for (const near of [at(this.players.get(pid) ?? this.players.get(this.friend)), me].filter(Boolean)) {
+      const site = findSite(this.world, r, { avoid, random: this.random, near, far: VISIT_FAR, open: stamp });
       if (site) return site;
     }
     return null;
@@ -2102,7 +2111,7 @@ export class Visit extends EventEmitter {
         this.buddy.log(`AI friend: no room left on its island for ${title}.`);
       } else {
         this.buddy.log(`AI friend: no room for ${title} on "${this.island.name}".`);
-        this.event(`There is no open ground here big enough for ${title}. Say so, sorry, and suggest building something smaller, or somewhere with more room.`, want.for || this.friend);
+        this.noRoomFor(title, want.for);
       }
       return;
     }
@@ -2996,7 +3005,7 @@ export class Visit extends EventEmitter {
     const asked = !ask.why || this.buddy.canDesign();
     if (reply.change) this.goBackTo({ change: reply.change }, ask);
     else if (reply.build && asked) this.askedToBuild(reply.build, ask);
-    else if (reply.stamp && asked) this.build(reply.stamp);
+    else if (reply.stamp && asked) this.putDown(reply.stamp, ask);
     this.doAction(action, ask);
   }
 
@@ -3196,26 +3205,42 @@ export class Visit extends EventEmitter {
     if (EMOTE_KEYS.includes(e)) this.link.send({ t: 'emote', e });
   }
 
-  // A stamp put down a few steps in front of it, facing it, on the ground there.
-  build(key) {
+  // A stamp put down for a friend: on open ground near them, its front to
+  // them. A Sea Bridge goes from a few steps in front of it the way it looks,
+  // straight out to sea, as a player's does. Nowhere to put it, it says so.
+  putDown(key, ask = {}) {
     const now = this.now();
-    if (now - this.builtAt < BUILD_GAP_MS || (this.settings.build === 'host' && this.host !== this.me)) return false;
+    if (now - this.builtAt < BUILD_GAP_MS || this.cannotBuild()) return;
+    const stamp = stampByKey(key);
+    const title = titleOf(stamp.name.toLowerCase());
     const b = this.body;
-    const fx = Math.sin(this.yaw);
-    const fz = Math.cos(this.yaw);
-    const x = Math.floor(b.x + fx * 5);
-    const z = Math.floor(b.z + fz * 5);
-    const y = this.world.groundBelow(x, Math.floor(b.y + 3), z);
-    if (y < 0) return false;
-    const hit = { x, y, z, nx: 0, ny: 1, nz: 0, id: this.world.get(x, y, z) };
-    // Facing back towards it, as a player's stamp faces them.
-    const { cells } = stampEdit(this.world, hit, key, facingFromYaw(this.yaw + Math.PI));
-    if (!cells.length) return false;
+    let cells = [];
+    if (stamp.sea) {
+      const x = Math.floor(b.x + Math.sin(this.yaw) * 5);
+      const z = Math.floor(b.z + Math.cos(this.yaw) * 5);
+      const y = this.world.groundBelow(x, Math.floor(b.y + 3), z);
+      if (y >= 0) ({ cells } = stampEdit(this.world, { x, y, z, nx: 0, ny: 1, nz: 0, id: this.world.get(x, y, z) }, key, facingFromYaw(this.yaw + Math.PI)));
+    } else {
+      const about = aboutMiddle(stamp.cells);
+      // (The katsura is a single block, drawn as a giant tree.)
+      const site = this.siteFor(key === 'katsura' ? 3 : reachOf(about), ask.to, true);
+      if (site) {
+        cells = stampAt(this.world, about, site);
+        if (!this.home) this.built.push(site);
+      }
+    }
+    if (!cells.length) {
+      this.buddy.log(`AI friend: no room for ${title} on "${this.island.name}".`);
+      // (Said when a friend asked for it, not as it says so.)
+      if (ask.why) return;
+      if (stamp.sea) this.event('You cannot lay a sea bridge from where you are: it goes from the shore straight out to sea, with nothing in its way. Say so, sorry, and suggest going to the shore together.', ask.to || this.friend);
+      else this.noRoomFor(title, ask.to);
+      return;
+    }
     this.builtAt = now;
     applyCells(this.world, cells);
     unstick(this.world, b);
     this.link.send({ t: 'edit', seq: ++this.seq, kind: 'stamp', cells });
-    return true;
   }
 
   // A line from the admin page, said as its own: '' when said, or why not.
