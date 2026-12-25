@@ -182,11 +182,56 @@ test('the local model is asked with room for what the AI friend asks and the ans
   // tokens on a small GPU) does not hold the AI friend's questions.
   assert.deepEqual(sent.map((b) => b.options.num_ctx), [LOCAL_WINDOW, LOCAL_WINDOW]);
   assert.ok(sent.every((b) => b.think === false && b.model === 'tiny' && b.format.type === 'object'));
+  assert.ok(sent.every((b) => b.options.use_mmap === true), 'read from its file, for the system to have back what is not needed');
   assert.ok(sent[1].options.num_predict < 1000, 'what a model that thinks may write is no measure for one that does not');
   // What it is told of itself and the game grows with the game: at 3
   // characters a token (it takes some 3.8), at most half the window, with
   // the rest for the island, its friends and the answer.
   assert.ok(systemPrompt(DEFAULT_NAME).length / 3 < LOCAL_WINDOW / 2, 'a wider LOCAL_WINDOW (server/llm.js) is due');
+});
+
+test('the local model is asked under a copy without its eyes and ears, or as it is when there is none to be had', async () => {
+  const [weights, eyes] = ['a', 'b'].map((c) => c.repeat(64));
+  // A stand-in for Ollama with one model, that makes copies (or refuses).
+  const ollama = ({ files = [weights, eyes], renderer = 'gemma4', refuses = false } = {}) => {
+    const it = { names: ['gemma:4b'], made: [], asked: [] };
+    it.fetch = async (url, init) => {
+      const body = init.body ? JSON.parse(init.body) : null;
+      if (url.endsWith('/api/tags')) return Response.json({ models: it.names.map((name) => ({ name })) });
+      if (url.endsWith('/api/show')) return Response.json({ modelfile: `# FROM gemma:4b\n${files.map((f) => `FROM /models/blobs/sha256-${f}`).join('\n')}\nTEMPLATE {{ .Prompt }}\n`, template: '{{ .Prompt }}', renderer, parser: renderer, parameters: 'top_k                          64\ntop_p                          0.95\nstop                           "<end>"' });
+      if (url.endsWith('/api/create')) {
+        if (refuses) return Response.json({ error: 'no space left' }, { status: 500 });
+        it.made.push(body);
+        it.names.push(body.model);
+        return Response.json({ status: 'success' });
+      }
+      it.asked.push(body.model);
+      return Response.json({ message: { content: '{"say":"Hi!"}' }, done_reason: 'stop' });
+    };
+    it.llm = new Ollama({ url: 'http://ollama.test/', model: 'gemma:4b', fetch: it.fetch });
+    return it;
+  };
+  const hi = [{ role: 'user', content: 'hi' }];
+  const it = ollama();
+  assert.equal(await it.llm.problem(), '');
+  assert.deepEqual(it.made, [{ model: 'kids-world/gemma:4b', files: { 'model.gguf': `sha256:${weights}` }, template: '{{ .Prompt }}', renderer: 'gemma4', parser: 'gemma4', parameters: { top_k: 64, top_p: 0.95 }, stream: false }]);
+  const trace = {};
+  await it.llm.chat(hi, SCHEMA, trace);
+  assert.deepEqual(it.asked, ['kids-world/gemma:4b']);
+  assert.equal(trace.model, 'gemma:4b', 'told of by its own name');
+  // Made once, and again only when it is gone.
+  await it.llm.problem();
+  assert.equal(it.made.length, 1);
+  it.names.pop();
+  await it.llm.problem();
+  assert.equal(it.made.length, 2);
+  // None to leave out, a model that keeps to itself how to talk with it, and
+  // a copy that cannot be made: the model as it is.
+  for (const other of [ollama({ files: [weights] }), ollama({ renderer: '' }), ollama({ refuses: true })]) {
+    assert.equal(await other.llm.problem(), '');
+    await other.llm.chat(hi, SCHEMA);
+    assert.deepEqual([other.made, other.asked], [[], ['gemma:4b']]);
+  }
 });
 
 test('the local model’s failures say why: in Ollama’s words, or that the answer was cut off', async () => {

@@ -11,10 +11,10 @@
 //                          are tried in turn: the general one, then the one
 //                          for a GLM Coding Plan key)
 //   KIDS_WORLD_AI_URL      where Ollama is (http://127.0.0.1:11434)
-//   KIDS_WORLD_AI_MODEL    which model it has (gemma4:12b-it-qat); `ollama
+//   KIDS_WORLD_AI_MODEL    which model it has (gemma4:e4b-it-qat); `ollama
 //                          pull` first
 export const DEFAULT_URL = 'http://127.0.0.1:11434';
-export const DEFAULT_MODEL = 'gemma4:12b-it-qat';
+export const DEFAULT_MODEL = 'gemma4:e4b-it-qat';
 export const ZAI_URLS = ['https://api.z.ai/api/paas/v4', 'https://api.z.ai/api/coding/paas/v4'];
 export const DEFAULT_ZAI_MODEL = 'glm-5.3-flash';
 // The AI friend thinks with Z.ai's best model too (buddy.js): GLM-5.4 calls
@@ -85,16 +85,22 @@ function spent(trace, llm, promptTokens, tokens, model = llm.model, cachedTokens
 // has its answer cut off after a few words. The same for every question, as
 // Ollama loads the model all over again for another size.
 export const LOCAL_WINDOW = 16384;
-const OPTIONS = { temperature: 0.7, num_predict: 160, num_ctx: LOCAL_WINDOW };
+// use_mmap: the model is read where it lies in its file, not copied into
+// memory first (as Ollama does by itself when little is free): then the
+// system can have back what is not needed just now, such as Gemma 4 E4B's
+// 2.3 GB table of words.
+const OPTIONS = { temperature: 0.7, num_predict: 160, num_ctx: LOCAL_WINDOW, use_mmap: true };
 // The most it writes: it does not think first, as GLM does (whose limits are
 // what it is asked with), so a longer answer has gone wrong.
 const LOCAL_MOST = 800;
 // How long it may take at least: this computer is slower than Z.ai's, and
 // has to load the model first when it has not been asked for a while.
 const LOCAL_TIMEOUT_MS = 60000;
-// How long Ollama keeps the model in memory (some 7 GB) after an answer: a
+// How long Ollama keeps the model in memory (some 4 GB) after an answer: a
 // friend talked with, or left alone a while, is spoken to sooner than this.
 const KEEP_ALIVE = '5m';
+// What the server's own copies of models are called in Ollama (see bare).
+const OWN = 'kids-world/';
 const ZAI_OPTIONS = { temperature: 0.7, max_tokens: 200 };
 
 export class Ollama {
@@ -102,6 +108,8 @@ export class Ollama {
     this.name = 'Ollama';
     this.url = url.replace(/\/+$/, '');
     this.model = model;
+    // The name each model is asked under, once it is seen to be there.
+    this.askedAs = new Map();
     this.fetch = fetch;
     // One answer at a time: a small computer makes them one after another anyway.
     this.queue = Promise.resolve();
@@ -118,8 +126,38 @@ export class Ollama {
       return `Ollama is not running at ${this.url}`;
     }
     const names = (tags.models ?? []).map((m) => m.name);
-    const wanted = this.model.includes(':') ? this.model : `${this.model}:latest`;
-    return names.includes(wanted) ? '' : `Ollama has no model ${this.model} (ollama pull ${this.model})`;
+    const { model } = this;
+    const wanted = model.includes(':') ? model : `${model}:latest`;
+    if (!names.includes(wanted)) return `Ollama has no model ${model} (ollama pull ${model})`;
+    // (Its copy is made again when somebody has removed it.)
+    const as = this.askedAs.get(model);
+    if (!as || (as !== model && !names.includes(as))) this.askedAs.set(model, await this.bare(model, OWN + wanted));
+    return '';
+  }
+
+  // The name to ask a model under: a copy of it, called name, without its
+  // eyes and ears. Ollama loads those with it (1 GB of Gemma 4 E4B's) though
+  // nobody shows the local model a picture, and cannot be asked to leave them
+  // out. A copy uses the same file, so it takes no more of the disk. The
+  // model itself when it has none, or when no copy can be made.
+  async bare(model, name) {
+    const post = async (path, body) => {
+      const res = await this.fetch(`${this.url}/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+      if (!res.ok) throw await this.trouble(res);
+      return res.json();
+    };
+    try {
+      const { modelfile, template, renderer, parser, parameters = '' } = await post('show', { model });
+      // Its files, the model's own first. (Without a renderer, the way to
+      // talk with it may be in the model's file only: left as it is.)
+      const [file, ...senses] = [...modelfile.matchAll(/^FROM .*sha256-([0-9a-f]{64})\s*$/gm)].map((m) => m[1]);
+      if (!senses.length || !renderer) return model;
+      const numbers = parameters.split('\n').map((line) => line.trim().split(/\s+/)).filter(([key, value]) => key && Number.isFinite(Number(value)));
+      await post('create', { model: name, files: { 'model.gguf': `sha256:${file}` }, template, renderer, parser, parameters: Object.fromEntries(numbers.map(([key, value]) => [key, Number(value)])), stream: false });
+      return name;
+    } catch {
+      return model;
+    }
   }
 
   // The models Ollama has, by name ([] when it is not there).
@@ -157,7 +195,7 @@ export class Ollama {
       headers: { 'Content-Type': 'application/json' },
       // Its answer at once, without thinking first: a small computer would
       // think longer than a child waits.
-      body: JSON.stringify({ model: this.model, messages, stream: false, think: false, format: schema, keep_alive: KEEP_ALIVE, options }),
+      body: JSON.stringify({ model: this.askedAs.get(this.model) ?? this.model, messages, stream: false, think: false, format: schema, keep_alive: KEEP_ALIVE, options }),
       signal: AbortSignal.timeout(Math.max(opts.timeoutMs ?? 0, LOCAL_TIMEOUT_MS)),
     });
     if (!res.ok) throw await this.trouble(res);

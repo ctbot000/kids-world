@@ -21,7 +21,7 @@ import { Reassembler, sendText } from '../public/js/shared/framing.js';
 import { KEEPER_VERSION } from '../public/js/shared/keeper.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import * as B from '../public/js/shared/blocks.js';
-import { ALONE_MS, Buddy, BYE_MS, callsOf, DEFAULT_NAME, isGoodbye, languageOf, madeOfMicro, sameBuild, systemPrompt, tidySay, whenReal, withoutMicro } from '../server/buddy.js';
+import { ALONE_MS, asAsked, askedFor, Buddy, BYE_MS, callsOf, DEFAULT_NAME, isGoodbye, languageOf, madeOfMicro, plainAsk, sameBuild, systemPrompt, tidySay, whenReal, withoutMicro } from '../server/buddy.js';
 import { PUBLIC_ISLAND_NAME, PublicAdventure } from '../server/adventure.js';
 import { blockOf, compileDesign, microColorOf } from '../server/design.js';
 import { MICRO_N, microAt } from '../public/js/shared/micro.js';
@@ -415,6 +415,43 @@ test('an answer in JSON means what it says: a field filled in with "none" is emp
   const [first, second] = ["Oh, a giant pink unicorn? That sounds super cool! But that's too hard for me today. 🦄", 'Can I build you a big birthday cake instead?'];
   assert.deepEqual(calls({ say: `${first} ${second}`, action: 'none', stamp: 'none' }), [['say', first], ['say', second]]);
   assert.deepEqual(calls({ say: `${'a very long sentence '.repeat(7)}end.`, action: 'none', stamp: 'none' }).map(([, text]) => text.length), [151], 'one sentence stays whole (and is cut to fit as it is said)');
+});
+
+test('asked in so many words to stop building or to take something away, it is known without its model', () => {
+  const stop = { ask: 'stop' };
+  for (const text of ['stop building pls', 'Stop!', 'please stop it', 'stop that now', "don't build it", '그만 만들어', '이제 그만 지어', '그만해', '이제 그만!', '멈춰!', '만들지 마']) assert.deepEqual(plainAsk(text), stop, text);
+  const down = (which) => ({ ask: 'down', which });
+  for (const [text, which] of [['can you take the rocket away?', 'rocket'], ['remove the big castle please', 'castle'], ['take it down', ''], ['tear that down now!', ''], ['get rid of it', ''], ['로켓 치워줘', 'rocket'], ['그 성 좀 치워줘', 'castle'], ['케이크 없애줘', 'birthday cake'], ['이거 치워', '']]) assert.deepEqual(plainAsk(text), down(which), text);
+  // Told not to, asked something else, or not clear what about: its model's to answer.
+  for (const text of ["don't stop building!", 'do not take it down', 'stop following me', 'can you stop that monster?', 'take me away from here', 'remove that monster!', '로켓 치우지 마', '성 없애지 마', '그만 따라와', '나 그만 울게', 'build me a rocket', '로켓 만들어줘', '유니콘 치워줘', 'what is it?', '']) assert.equal(plainAsk(text), null, text);
+});
+
+test('asked in so many words for something it can make without a design, it makes that, whatever its local model filled in', () => {
+  const names = ['pip', '핍'];
+  const stamp = (key) => ({ stamp: key });
+  const ready = (key, big = false) => ({ ready: key, big });
+  for (const [text, thing] of [
+    ...[['ok then put a fountain here', stamp('fountain')], ['Pip, make a bouncy castle!!', stamp('bouncy-castle')], ['make a palm tree', stamp('palm')], ['can you make a hedge maze', ready('maze')], ['build a big red castle pls', ready('castle', true)], ['make a treehouse', ready('treehouse')]],
+    ...[['그럼 여기 분수 만들어줘', stamp('fountain')], ['눈사람을 만들어 줄래?', stamp('snowman')], ['핍아 로켓 만들어줘', ready('rocket')], ['생일 케이크 만들어줘', ready('cake')], ['나무집 만들어줘', ready('treehouse')], ['커다란 분홍색 성 만들어 줘!', ready('castle', true)]],
+  ])
+    assert.deepEqual(askedFor(text, names), thing, text);
+  for (const text of ['make the rocket red', 'build an ice cream tree', 'i want to build a house', 'did you make that house?', "don't make a rocket", 'what is a fountain?', 'make a fountain and a house', '로켓 만들지 마', '로켓 만들었어', '과자집 만들어줘', '나 좀 놔줘', '유니콘 만들어줘']) assert.equal(askedFor(text, names), null, text);
+
+  const answered = (say, build = '', key = '') => ({ says: [say], action: 'none', build: build ? { what: build, size: 'medium' } : null, stamp: key, stop: false, change: null, takeDown: null, remember: [] });
+  const does = (reply, heard, about = {}) => {
+    const { build, stamp: put } = asAsked(reply, heard, { names, ...about });
+    return build?.what ?? put;
+  };
+  assert.equal(does(answered('I can stamp one for you!'), 'put a fountain here'), 'fountain', 'promised, and left out');
+  assert.equal(does(answered('A fountain!', 'sparkly fountain'), 'put a fountain here'), 'fountain', 'a stamp as something to build');
+  assert.equal(does(answered('A snowman!', 'small snowman white and blue'), 'yes please!'), 'snowman', 'offered, and agreed to');
+  assert.equal(does(answered('A cake!', '', 'birthday-party'), '그럼 케이크 만들어줘'), 'birthday cake', 'a stamp for something it builds');
+  assert.equal(does(answered('A castle!', 'big pink castle'), '커다란 분홍색 성 만들어줘'), 'big pink castle', 'as its model has it, colour and all');
+  // Its model's to answer: asked back, not allowed to build, or nothing it can make.
+  assert.equal(does(answered('A small one or a big one? ⛄'), 'make a snowman'), '');
+  assert.equal(does(answered('Only Minji builds here!'), 'make a snowman', { mayBuild: false }), '');
+  assert.equal(does(answered('A tree!', 'ice cream tree'), 'make an ice cream tree'), 'ice cream tree');
+  assert.equal(does(answered('It is a rocket!'), 'what is that?'), '');
 });
 
 test('it types what it says for a moment, less the time its model took to answer', async () => {
@@ -1322,8 +1359,11 @@ test('without a model that designs, asked for something it has no ready-made bui
     if (prompt.includes('Minji just said: "build a purple dinosaur"')) return { say: 'Okay!', action: 'build', stamp: 'none', build: 'a purple dinosaur' };
     if (prompt.includes('Minji just said: "a red rocket then"')) return { say: 'A rocket!', action: 'build', stamp: 'none', build: 'a red rocket' };
     if (prompt.includes('Minji just said: "what is that?"')) return { say: 'It is a red rocket!', action: 'build', stamp: 'none', build: 'a red rocket' };
-    if (prompt.includes('Minji just said: "stop building"')) return { say: 'OK, I stopped!', action: 'stop_building', stamp: 'none', build: 'none' };
-    if (prompt.includes('Minji just said: "take the rocket away"')) return { say: 'Bye bye, rocket!', action: 'take_down', stamp: 'none', build: 'the red rocket' };
+    // Now and then a small model agrees in what it says only, or stops
+    // instead of taking down (gemma4:e4b, asked in Korean).
+    if (prompt.includes('Minji just said: "그만 만들어"')) return { say: '알았어, 멈출게! 케이크는 어때?', action: 'none', stamp: 'none', build: 'birthday cake' };
+    if (prompt.includes('Minji just said: "로켓 치워줘"')) return { say: '치울게!', action: 'stop_building', stamp: 'none', build: 'take_down red rocket' };
+    if (prompt.includes('Minji just said: "put a snowman here"')) return { say: 'A snowman! I can stamp one for you!', action: 'none', stamp: 'none', build: '' };
     if (prompt.includes('Minji just said: "bye bye!"')) return { say: 'Bye! A purple dinosaur next time!', action: 'leave', stamp: 'none', build: 'a purple dinosaur' };
     if (prompt.includes('this time you could not')) return { say: 'Oh no, I could not work that one out!', action: 'none', stamp: 'none' };
     if (prompt.includes('You just finished building a red rocket')) return { say: 'Ta-da, a red rocket!', action: 'cheer', stamp: 'none', build: 'a red rocket' };
@@ -1347,10 +1387,10 @@ test('without a model that designs, asked for something it has no ready-made bui
   const standing = () => builtBy(minji, pip.id).flat().filter((c) => c[3] === red && room.world.get(c[0], c[1], c[2]) === red).length;
   minji.say({ t: 'say', text: 'a red rocket then' });
   await eventually(() => visit.project && standing() > 3);
-  minji.say({ t: 'say', text: 'stop building' });
+  minji.say({ t: 'say', text: '그만 만들어' });
   await eventually(() => !visit.project);
   assert.match(visit.journal.at(-1).text, /^you stopped building a red rocket, as asked$/);
-  minji.say({ t: 'say', text: 'take the rocket away' });
+  minji.say({ t: 'say', text: '로켓 치워줘' });
   await eventually(() => visit.journal.some((j) => j.text === 'you took down a red rocket'), 30000);
   assert.equal(standing(), 0);
   // Asked about it as it goes up, its model may name it as what to build
@@ -1367,6 +1407,10 @@ test('without a model that designs, asked for something it has no ready-made bui
   await eventually(() => said(minji, pip.id, 'Ta-da, a red rocket!'));
   await eventually(() => !visit.thinking);
   assert.ok(!visit.project);
+  // What it says it puts down, it does.
+  minji.say({ t: 'say', text: 'put a snowman here' });
+  await eventually(() => said(minji, pip.id, 'A snowman! I can stamp one for you!'));
+  await eventually(() => minji.of('edit').some((m) => m.by === pip.id && m.kind === 'stamp'));
   // A goodbye that names something it cannot build is a goodbye all the same.
   minji.say({ t: 'say', text: 'bye bye!' });
   await eventually(() => said(minji, pip.id, 'Bye! A purple dinosaur next time!'));

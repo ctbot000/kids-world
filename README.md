@@ -221,10 +221,10 @@ brew services start ollama
 ```
 
 ```bash
-ollama pull gemma4:12b-it-qat
+ollama pull gemma4:e4b-it-qat
 ```
 
-That is Gemma 4 12B, a 7 GB download, for a computer with 16 GB of memory or more: it takes some 7 GB of it while Pip talks with it, given back five minutes after his last word, and answers in about five seconds on an M5. To leave more of the memory to other programs, `ollama pull gemma4:e4b-it-qat` and start the server with `KIDS_WORLD_AI_MODEL=gemma4:e4b-it-qat`: 3 GB and more than twice as quick, but its talk is plainer, above all in Korean, and it misunderstands more.
+That is Gemma 4 E4B, a 6 GB download. On an M5 it answers in about two seconds, and while Pip talks with it takes some 4 GB of memory that nothing else can have, given back five minutes after his last word. For that the server asks a copy of it that it makes itself, without the parts that see and hear (`kids-world/gemma4:e4b-it-qat` in `ollama list`; it uses the same file, so it takes no more of the disk). With memory to spare, `ollama pull gemma4:12b-it-qat` and start the server with `KIDS_WORLD_AI_MODEL=gemma4:12b-it-qat`: its talk is more natural, above all in Korean, for some 8 GB of memory and five seconds an answer.
 
 The terminal says `AI friend: Pip 🤖 is awake` and with which model, and why it is the local one when it is (or why it is asleep: then it is off the players list as playing, and checks again every minute).
 

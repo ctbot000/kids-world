@@ -367,14 +367,51 @@ const READY_WORDS = {
   rocket: /rocket|spaceship|space ship|로켓|우주선/u,
   statue: /statue|robot|동상|로봇/u,
   treehouse: /tree ?house|나무 ?집|트리 ?하우스/u,
-  maze: /maze|labyrinth|미로/u,
-  'ferris-wheel': /ferris|big wheel|관람차/u,
+  maze: /(?:hedge )?maze|labyrinth|미로/u,
+  'ferris-wheel': /ferris(?: ?wheel)?|big wheel|관람차/u,
   pyramid: /pyramid|피라미드/u,
-  trampolines: /trampoline|트램[펄폴플]린|방방/u,
-  cake: /cake|케이크|케익/u,
+  trampolines: /trampolines?(?: park)?|트램[펄폴플]린|방방/u,
+  cake: /(?:birthday )?cake|(?:생일 ?)?(?:케이크|케익)/u,
 };
 const BIG_WORDS = /\b(?:big|giant|huge|large|enormous)\b|(?<!\p{L})큰|커다란|거대/u;
 const readyKey = (what) => Object.keys(READY_WORDS).find((k) => READY_WORDS[k].test(what.toLowerCase()));
+
+// The stamps by the words for them, in English and Korean: the local model
+// names one as something to build as often as not. (A pyramid it builds.)
+const STAMP_WORDS = Object.entries({
+  house: ['house', '집'],
+  'log-cabin': ['(?:log )?cabin', '통나무 ?집|오두막'],
+  tower: ['tower', '탑'],
+  'big-tree': ['tree', '나무'],
+  pine: ['pine(?: tree)?', '소나무'],
+  cactus: ['cactus', '선인장'],
+  palm: ['palm(?: tree)?', '야자수|야자 ?나무'],
+  katsura: ['katsura(?: tree)?', '계수 ?나무'],
+  fountain: ['fountain', '분수대?'],
+  elevator: ['(?:elevator|lift)(?: tower)?', '엘리베이터|승강기'],
+  mall: ['(?:shopping )?mall', '쇼핑 ?몰|백화점'],
+  walkway: ['(?:airport |moving )?walkway', '무빙 ?워크'],
+  'bouncy-castle': ['bouncy (?:castle|house)', '에어 ?바운스'],
+  'circus-tent': ['circus(?: tent)?', '서커스(?: ?(?:장|텐트|천막))?'],
+  'camping-tent': ['(?:camping )?tent', '(?:캠핑 ?)?텐트'],
+  bridge: ['bridge', '다리'],
+  rainbow: ['rainbow', '무지개'],
+  heart: ['heart', '하트'],
+  star: ['star', '별'],
+  snowman: ['snow ?man', '눈 ?사람'],
+  boat: ['(?:sail ?)?boat', '배|돛단배'],
+  'lamp-post': ['(?:street ?)?(?:lamp|light)(?: ?post)?', '가로등'],
+  garden: ['(?:flower )?garden', '꽃밭|정원|화단'],
+  'vegetable-patch': ['vegetable (?:patch|garden)', '텃밭|채소밭'],
+  picnic: ['picnic', '소풍|피크닉'],
+  'tea-party': ['tea party', '티 ?파티'],
+  'birthday-party': ['birthday party', '생일 ?(?:파티|잔치)'],
+  'video-arcade': ['(?:video )?arcade', '오락실'],
+  school: ['school', '학교'],
+  'cooking-school': ['cooking school', '요리 ?(?:학교|교실)'],
+  office: ['office', '사무실'],
+  'stock-exchange': ['stock (?:exchange|market)', '증권 ?거래소'],
+}).map(([key, [en, ko]]) => ({ key, words: new RegExp(`\\b(?:${en})s?\\b|(?<!\\p{L})(?:${ko})(?:을|를|이|가|은|는|도|이랑|랑|하고)?(?!\\p{L})`, 'u') }));
 
 // The words of a build's name as friends say them ("letters" as "letter"),
 // without the little ones.
@@ -412,6 +449,64 @@ export function titleOf(what) {
   if ([...t].length > 48) t = `${[...t].slice(0, 47).join('').replace(/\s+\S*$/u, '')}…`;
   if (/^\p{Script=Latin}/u.test(t) && !/^(a|an|the|some|my|your|two|three|four|five|\d+)\b/iu.test(t)) t = `${/^[aeiou]/iu.test(t) ? 'an' : 'a'} ${t}`;
   return t || 'something';
+}
+
+// Words that say nothing of what is asked for: the asking, where, how nice.
+const ASKING = new Set([
+  ...['can', 'could', 'would', 'will', 'you', 'u', 'please', 'pls', 'plz', 'me', 'us', 'for', 'in', 'on', 'at', 'here', 'there', 'now', 'then', 'ok', 'okay', 'yes', 'yeah', 'no', 'just', 'instead', 'so', 'hey', 'sparkly', 'shiny', 'beautiful', 'lovely', 'magical', 'snowy'],
+  ...['그럼', '그러면', '여기', '여기에', '여기다', '저기', '저기에', '이제', '좀', '하나', '하나만', '응', '그래', '아니', '나', '나도', '우리', '빨리', '또', '제발', '예쁜', '멋진', '귀여운', '작은', '큰', '커다란', '을', '를', '이', '가', '도'],
+]);
+const COLOUR_KO = /^(?:빨간|빨강|파란|파랑|노란|노랑|초록|분홍|핑크|보라|하얀|하늘|주황|까만|검은|무지개)색?$/u;
+const ASK_WORDS = /\b(?:build|make|put|place|stamp)\b|(?:만들어|지어|놔|놓아|세워|심어) ?(?:줘|주|줄|달|봐)\p{L}*(?: ?수 ?있\p{L}*)?|(?:만들|짓)자/gu;
+
+// Whether a line or a build's name is of one thing and nothing else ("a
+// little red fountain", not "an ice cream tree"). In a line its colour and
+// size come before it: "make the house red" asks for something else.
+function onlyOf(words, text, names = null) {
+  const [before, after, more] = text.split(words);
+  if (after === undefined || more !== undefined) return false;
+  const nothing = (part, how) => wordsOf(part).every((w) => ASKING.has(w) || names?.some((n) => [n, `${n}아`, `${n}야`].includes(w)) || (how && (PLAIN_WORDS.has(w) || COLORS.includes(w) || COLOUR_KO.test(w))));
+  return nothing(before, true) && nothing(after, !names);
+}
+const stampIn = (text, names) => STAMP_WORDS.find(({ words }) => onlyOf(words, text, names))?.key ?? '';
+
+// What a friend asks for in so many words, when it is something it can make
+// without a design ("can you put a fountain here?"): a stamp or a ready-made
+// build by its key; null for anything else.
+export function askedFor(text, names = []) {
+  const said = text.toLowerCase();
+  const rest = said.replace(ASK_WORDS, ' ');
+  if (rest === said || TOLD_NOT.test(said)) return null;
+  const stamp = stampIn(rest, names);
+  if (stamp) return { stamp };
+  const ready = readyKey(rest);
+  return ready && onlyOf(READY_WORDS[ready], rest, names) ? { ready, big: BIG_WORDS.test(said) } : null;
+}
+
+// The local model's answer, doing what they asked in so many words: now and
+// then it agrees to something and leaves it out of what it does, stops
+// building when asked to take something down, or names a stamp as something
+// to build (which it would only be sorry about).
+export function asAsked(reply, heard, { names = [], building = false, mine = [], mayBuild = true } = {}) {
+  const only = { ...reply, build: null, stamp: '', change: null };
+  const plain = plainAsk(heard);
+  if (plain?.ask === 'stop') return building ? { ...only, stop: true } : reply;
+  if (plain) {
+    // (Only what is its own: a castle may be one they built.)
+    const its = mine.some((name) => !plain.which || named(plain.which, name));
+    return its && !reply.takeDown ? { ...only, stop: false, takeDown: { which: plain.which } } : reply;
+  }
+  if (!mayBuild) return reply;
+  const what = reply.build?.what ?? '';
+  const thing = askedFor(heard, names);
+  // Asked back ("a small one or a big one?"), it waits for their answer.
+  const asksBack = !reply.build && !reply.stamp && /\?[^\p{L}]*$/u.test(reply.says.at(-1) ?? '');
+  if (thing?.ready && !asksBack) {
+    if (readyKey(what.toLowerCase()) === thing.ready) return reply;
+    return { ...only, build: { what: `${thing.big ? 'big ' : ''}${projectByKey(thing.ready).name}`, size: thing.big ? 'big' : 'medium' } };
+  }
+  const stamp = (!asksBack && thing?.stamp) || (what && stampIn(titleOf(what).toLowerCase()));
+  return stamp ? { ...only, stamp } : reply;
 }
 
 // A cell of a build, as a number to look it up by.
@@ -496,6 +591,22 @@ const between = ([lo, hi], random) => lo + (hi - lo) * random();
 const GOODBYE = /\b(bye|goodbye|see you|go away|go home|leave)\b|잘 ?가|안녕히|바이|빠이|가 ?줘|나가|그만 ?가/iu;
 
 export const isGoodbye = (text) => GOODBYE.test(text);
+
+// Asked in so many words to stop building ("stop"), or to take away what it
+// built ("down", with which: one of the ready-made builds by its name, or ''
+// for "it"); null for anything else, being told not to among it.
+const STOP_ASK = /(?<!(?:n[’']?t|not|never) )\bstop (?:building|making)\b|^[^\p{L}]*(?:(?:please|pls|ok|no) )*stop(?: (?:it|that|now|please|pls))*[^\p{L}]*$|\b(?:don[’']?t|do not) (?:build|make) (?:it|that|this|any)\b|그만 ?(?:좀 ?)?(?:만들|지어|짓|해)|^[^\p{L}]*(?:이제 ?)?그만[^\p{L}]*$|멈춰|(?:만들|짓)지 ?(?:마|말)/iu;
+const AWAY_ASK = /\b(?:take|tear|knock)\b(?! (?:me|us)\b).*\b(?:down|away)\b|\bget rid of\b|\bremove\b|치워|없애 ?(?:줘|주|버려|라|자)|철거/iu;
+const TOLD_NOT = /\b(?:don[’']?t|do not|never)\b|지 ?(?:마|말)/iu;
+const THAT_ONE = /\b(?:it|this|that)(?: (?:down|away|now|please|pls))*[^\p{L}]*$|[이그저](?:거|것|걸)/iu;
+export function plainAsk(text) {
+  if (AWAY_ASK.test(text) && !TOLD_NOT.test(text)) {
+    const key = readyKey(text);
+    if (key) return { ask: 'down', which: projectByKey(key).name };
+    if (THAT_ONE.test(text)) return { ask: 'down', which: '' };
+  }
+  return STOP_ASK.test(text) ? { ask: 'stop' } : null;
+}
 
 // The real date and time now, in words for the model: children ask what time
 // or day it is, and the game's own quick day and night is not it. Said where
@@ -2582,6 +2693,8 @@ export class Visit extends EventEmitter {
       { role: 'system', content: systemPrompt(this.name) },
       { role: 'user', content: this.situation(ask, about) },
     ];
+    // (What they said, that this is the answer to.)
+    if (!ask.why) ask.heard = [...this.chat].reverse().find((c) => !c.mine)?.text ?? '';
     const to = this.players.get(ask.to);
     const res = await this.buddy.askTools(messages, TALK_TOOLS, `what to say on “${this.world?.name ?? this.island.name}”${ask.admin ? ', asked from the admin page' : ''}${ask.then === 'leave' ? ', leaving' : ''}`, {
       effort: TALK_EFFORT,
@@ -2827,6 +2940,10 @@ export class Visit extends EventEmitter {
   // if typing them (less the time its model took over them); and what it does.
   act(reply, ask, took = 0) {
     if (this.ended) return;
+    if (!this.buddy.canDesign()) {
+      const mine = [this.project, ...this.buddy.works.on(this.island.code)].filter(Boolean).map((w) => `${w.name} ${w.title} ${w.what}`);
+      reply = asAsked(reply, ask.heard ?? '', { names: this.callNames, building: Boolean(this.project || this.designing), mine, mayBuild: !this.cannotBuild() });
+    }
     const now = this.now();
     for (const r of reply.remember) this.remember(r, ask);
     // Going (a goodbye said, or time to): nothing more to think about here.
