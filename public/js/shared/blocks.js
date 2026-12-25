@@ -390,6 +390,100 @@ export const BINGSU = sweet(547, 'bingsu', 'Bingsu', '#e6f1f6', false);
 export const CHOCOLATE_FOUNTAIN = sweet(548, 'chocolate-fountain', 'Chocolate Fountain', '#5a3423', false);
 export const SWEETS = [DONUTS, CUPCAKES, MACARONS, COOKIES, SHORTCAKE, CHOCOLATE_CAKE, PANCAKES, GINGERBREAD_HOUSE, CHOCOLATES, LOLLIPOPS, CANDY_JAR, GUMMY_BEARS, TANGHULU, CANDY_CANES, ICE_CREAM, PARFAITS, PUDDING, BINGSU, CHOCOLATE_FOUNTAIN];
 
+// ---------------------------------------------------------------- food and kitchen
+// Real food and drink, and things for a kitchen (shared/food.js), made to look
+// as the real things do (render/food), as the sweets are, in tabs of their own:
+// put them on a table, a kitchen counter or a stove, or anywhere. The food is
+// eaten a piece at a time. The ones that look the same from every side take one
+// id; the rest turn to face whoever puts them down.
+const realThing = (category, usual) => ([id, key, name, color, turns = true, sound = usual]) => furniture(id, key, { name, color, turns, category, sound, real: key });
+export const REAL_FRUITS = [
+  [593, 'apples', 'Apples', '#b3202a', false],
+  [594, 'bananas', 'Bananas', '#f2c833'],
+  [598, 'oranges', 'Oranges', '#ee8420'],
+  [602, 'grapes', 'Grapes', '#6b3f86', false],
+  [603, 'strawberries', 'Strawberries', '#d8283a', false],
+  [604, 'watermelon-slices', 'Watermelon Slices', '#e4434f'],
+  [608, 'pineapple', 'Pineapple', '#d9a22e'],
+  [612, 'peaches', 'Peaches', '#f0a074', false],
+  [613, 'cherries', 'Bowl of Cherries', '#a3132b', false],
+  [614, 'lemons', 'Lemons', '#f3d430', false],
+  [615, 'kiwis', 'Kiwis', '#86b93a'],
+  [619, 'blueberries', 'Blueberries', '#44538f', false],
+  [620, 'mangoes', 'Mangoes', '#f2a531'],
+  [624, 'dragon-fruit', 'Dragon Fruit', '#d6337a'],
+].map(realThing('food', 'plant'));
+export const REAL_VEGETABLES = [
+  [628, 'carrots', 'Carrots', '#ea7a24'],
+  [632, 'tomatoes', 'Tomatoes', '#d8362a', false],
+  [633, 'broccoli', 'Broccoli', '#4d7f35'],
+  [637, 'corn-cobs', 'Corn on the Cob', '#efc33c'],
+  [641, 'potatoes', 'Potatoes', '#b98f55'],
+  [645, 'onions', 'Onions', '#c98a3f'],
+  [649, 'cucumbers', 'Cucumbers', '#4f8a3a'],
+  [653, 'eggplants', 'Eggplants', '#46294f'],
+  [657, 'bell-peppers', 'Bell Peppers', '#dc3a2c'],
+  [661, 'cabbage', 'Cabbage', '#a5c76b'],
+  [665, 'mushrooms', 'Mushrooms', '#d9c6a8', false],
+  [666, 'pea-pods', 'Pea Pods', '#74ab3e'],
+  [670, 'radishes', 'Radishes', '#c22a55', false],
+].map(realThing('food', 'plant'));
+export const REAL_DISHES = [
+  [671, 'pizza', 'Pizza', '#e0a04a', false],
+  [672, 'burger', 'Burger & Fries', '#c17a35'],
+  [676, 'steak', 'Steak', '#7a4228'],
+  [680, 'fried-chicken', 'Fried Chicken', '#bd7a34'],
+  [684, 'breakfast', 'Big Breakfast', '#f0c24a'],
+  [688, 'salad', 'Salad', '#7fae45', false],
+  [689, 'sandwiches', 'Sandwiches', '#dcb77a'],
+  [693, 'tacos', 'Tacos', '#dea648'],
+  [697, 'sushi', 'Sushi', '#ee8458'],
+  [701, 'bibimbap', 'Bibimbap', '#e2762c', false],
+  [702, 'gimbap', 'Gimbap', '#33472f'],
+  [706, 'tteokbokki', 'Tteokbokki', '#d2371c', false],
+  [707, 'ramen', 'Ramen', '#dd9a48'],
+  [711, 'curry-rice', 'Curry Rice', '#b06a22'],
+  [715, 'dumplings', 'Dumplings', '#e9dcc3', false],
+  [716, 'spaghetti', 'Spaghetti', '#c33a1e', false],
+].map(realThing('food', 'glass'));
+export const REAL_DRINKS = [
+  [717, 'orange-juice', 'Orange Juice', '#f39a24'],
+  [721, 'lemonade', 'Lemonade', '#f2e27c'],
+  [725, 'cola', 'Cola', '#4a2417'],
+  [729, 'milk', 'Milk', '#f4f1ea'],
+  [733, 'smoothies', 'Smoothies', '#e8627e'],
+  [737, 'bubble-tea', 'Bubble Tea', '#c79b6e', false],
+  [738, 'hot-chocolate', 'Hot Chocolate', '#6d4128'],
+  [742, 'tea-set', 'Tea Set', '#dfe5ee'],
+  [746, 'fruit-punch', 'Fruit Punch', '#dd3b4a'],
+  [750, 'coconut-drink', 'Coconut Drink', '#7da945', false],
+].map(realThing('food', 'glass'));
+export const KITCHEN_TOOLS = [
+  [751, 'frying-pan', 'Frying Pan', '#33363a'],
+  [755, 'cooking-pot', 'Cooking Pot', '#3f8f93'],
+  [759, 'kettle', 'Kettle', '#b4b8bb'],
+  [763, 'mixing-bowl', 'Mixing Bowl', '#c2c6ca'],
+  [767, 'cutting-board', 'Cutting Board', '#c99a62', true, 'wood'],
+  [771, 'knife-block', 'Knife Block', '#8a5a35', true, 'wood'],
+  [775, 'grater', 'Grater', '#b9bcbf'],
+  [779, 'utensils', 'Cooking Utensils', '#d6cbb2', false, 'wood'],
+  [780, 'rolling-pin', 'Rolling Pin', '#d2a56c', true, 'wood'],
+  [784, 'colander', 'Colander', '#e9e6de', false],
+  [785, 'measuring-cups', 'Measuring Cups', '#d9e2e8'],
+  [789, 'kitchen-scale', 'Kitchen Scale', '#8fc3b4'],
+  [793, 'mortar', 'Mortar & Pestle', '#8d8b86', false, 'stone'],
+  [794, 'salt-and-pepper', 'Salt & Pepper', '#7a4d2c', false, 'wood'],
+  [795, 'spice-rack', 'Spice Rack', '#a87343', true, 'wood'],
+  [799, 'plates', 'Plates & Bowls', '#e9e6de', false],
+  [800, 'place-setting', 'Place Setting', '#9fb1ae'],
+  [804, 'toaster', 'Toaster', '#c9ccd0', true, 'stone'],
+  [808, 'blender', 'Blender', '#d2d8dc'],
+  [812, 'stand-mixer', 'Stand Mixer', '#c8493f', true, 'stone'],
+  [816, 'rice-cooker', 'Rice Cooker', '#eceae4', true, 'stone'],
+  [820, 'microwave', 'Microwave', '#3b3e43', true, 'stone'],
+].map(realThing('kitchen', 'glass'));
+export const REAL_FOODS = [...REAL_FRUITS, ...REAL_VEGETABLES, ...REAL_DISHES, ...REAL_DRINKS];
+
 // ---------------------------------------------------------------- toy bricks
 export const BRICK_COLORS = [
   ['red', 'Red', '#e8453c'],
@@ -877,15 +971,18 @@ export const isReplaceable = (id) => id === AIR || id === WATER || id === LAVA |
 // What lies under the top block of a column, for the hills tool.
 export const underOf = (id) => defs[id]?.under || id;
 
-// The toy box: what can be picked and placed freely, by tab.
+// The toy box: what can be picked and placed freely, by tab (groups: a long
+// one's blocks under headings, in the order they come in).
 export const CATEGORIES = [
   { key: 'bricks', name: 'Toy Bricks', icon: '🧱' },
   { key: 'nature', name: 'Nature', icon: '🌳' },
   { key: 'building', name: 'Building', icon: '🏠' },
   { key: 'candy', name: 'Candy', icon: '🍭' },
+  { key: 'food', name: 'Food', icon: '🍎', groups: [['Fruits', REAL_FRUITS], ['Vegetables', REAL_VEGETABLES], ['Dishes', REAL_DISHES], ['Drinks', REAL_DRINKS]] },
   { key: 'plants', name: 'Plants', icon: '🌷' },
   { key: 'farm', name: 'Farm', icon: '🌾' },
   { key: 'home', name: 'Home', icon: '🛋️' },
+  { key: 'kitchen', name: 'Kitchen', icon: '🍳' },
 ];
 // A tab's blocks in order of id, except that one with `after` comes right
 // after the block it names, to sit with its own kind (a katsura's).

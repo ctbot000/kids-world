@@ -18,7 +18,7 @@ import { clockMaterials, clockModel } from './clock-model.js';
 import { dreamMaterials, dreamModel } from './dream-model.js';
 import { campfireMaterials, campfireModel } from './campfire-model.js';
 import { PARTY_KINDS, partyMaterials, partyModel } from './party-model.js';
-import { SWEET_DETAIL, SWEET_KINDS, SweetShow } from './sweets/index.js';
+import { BAKED_KINDS, SWEET_DETAIL, SweetShow } from './sweets/index.js';
 import { sweetTime } from './sweets/glaze.js';
 import { bricksIn, lightBricks } from './special/index.js';
 import { STOCK_KINDS, stockMaterials, stockModel } from './stock-model.js';
@@ -930,7 +930,7 @@ export class Terrain {
     if (STOCK_KINDS.has(kind)) {
       return stockModel(this.stuff('stock', stockMaterials), kind, cell);
     }
-    if (SWEET_KINDS.has(kind)) return this.sweetShow.model(kind, cell, this.sweets);
+    if (BAKED_KINDS.has(kind)) return this.sweetShow.model(kind, cell, this.sweets);
     return null;
   }
 

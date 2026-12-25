@@ -114,6 +114,25 @@ export const LOOKS = {
   leaf: look(0.55, 0.2, 0.35, { grain: 0.3, fine: 0.4 }),
   ice: look(0.45, 0.3, 0.6, { grain: 0.55, fine: 0.4, pores: 0.12 }),
   milk: look(0.12, 0.8, 0.6),
+  // Of food and kitchens (render/food): a waxy skin, a citrus peel, a fuzzy
+  // skin, juicy flesh, rice, noodles, broth and sauce, meat, what is fried crisp.
+  skin: look(0.3, 0.7, 0.24, { grain: 0.1, fine: 0.35 }),
+  peel: look(0.42, 0.45, 0.32, { grain: 0.16, fine: 0.8, pores: 0.3 }),
+  fuzz: look(0.92, 0, 0.5, { grain: 0.22, fine: 0.95 }),
+  flesh: look(0.26, 0.6, 0.55, { grain: 0.24, fine: 0.5 }),
+  root: look(0.62, 0.1, 0.25, { grain: 0.4, fine: 0.55 }),
+  rice: look(0.4, 0.35, 0.55, { grain: 0.05, fine: 0.6 }),
+  noodle: look(0.26, 0.6, 0.5, { grain: 0.05, fine: 0.5 }),
+  sauce: look(0.16, 0.95, 0.25, { grain: 0.12, fine: 0.35 }),
+  broth: look(0.05, 1, 0.2),
+  meat: look(0.5, 0.35, 0.22, { grain: 0.65, fine: 0.5 }),
+  fried: look(0.62, 0.22, 0.2, { grain: 1, fine: 0.5, pores: 0.25 }),
+  enamel: look(0.1, 1, 0.04),
+  plastic: look(0.38, 0.3, 0.1, { grain: 0.03, fine: 0.9 }),
+  brushed: look(0.34, 0, 0, { metal: 1, grain: 0.05, fine: 0.9 }),
+  iron: look(0.52, 0.12, 0, { metal: 0.35, grain: 0.4, fine: 0.9 }),
+  stone: look(0.8, 0.05, 0.05, { grain: 0.5, fine: 0.8 }),
+  cloth: look(0.95, 0, 0.3, { grain: 0.35, fine: 1 }),
 };
 const KEYS = ['rough', 'coat', 'soft', 'metal', 'grain', 'fine', 'pores', 'sugar'];
 
@@ -185,6 +204,9 @@ export class Batter {
     this.idx = [];
     // Where each piece ends among the triangles, the plate's end first.
     this.cuts = [];
+    // Those that are there only while from lo to hi pieces are left:
+    // [lo, hi, from, to], where among the triangles (Tray.only).
+    this.spells = [];
   }
 
   // A count of segments, as fine as this one is made.
@@ -412,11 +434,11 @@ export class Batter {
   }
 
   // A ball, w by h segments, of radius r (or [rx, ry, rz]).
-  ball({ r = 1, w = 24, h = 16, ...rest }) {
+  ball({ r = 1, w = 24, h = 16, least = [6, 4], ...rest }) {
     const [rx, ry, rz] = Array.isArray(r) ? r : [r, r, r];
     return this.surface({
-      u: this.n(w, 6),
-      v: this.n(h, 4),
+      u: this.n(w, least[0]),
+      v: this.n(h, least[1]),
       closeU: true,
       poles: [true, true],
       at: (s, t) => {
@@ -602,20 +624,65 @@ export class Batter {
     return left >= this.cuts.length ? this.idx.length : this.cuts[left];
   }
 
-  // Everything in it, as numbers for the GPU.
-  buffers() {
+  // Where among the triangles those are that there are with `left` of them
+  // there, a stretch at a time: [from, to].
+  spans(left) {
+    const end = this.end(left);
+    const out = [];
+    const add = (from, to) => {
+      if (from >= to) return;
+      if (out.at(-1)?.[1] === from) out.at(-1)[1] = to;
+      else out.push([from, to]);
+    };
+    let at = 0;
+    for (const [lo, hi, from, to] of this.spells) {
+      add(at, Math.min(from, end));
+      if (left >= lo && left <= hi) add(from, to);
+      at = to;
+    }
+    add(at, end);
+    return out;
+  }
+
+  // The corners of those triangles.
+  shown(left) {
+    const spans = this.spans(left);
+    if (spans.length === 1 && spans[0][1] - spans[0][0] === this.idx.length) return this.idx;
+    return spans.flatMap(([from, to]) => this.idx.slice(from, to));
+  }
+
+  // Its triangles in one list, and the one stretch of it that is there with
+  // none, one, two and so on of `pieces` left: [first, how many corners].
+  // (What is not in one stretch as it was mixed is in the list once more.)
+  runs(pieces) {
+    const spans = Array.from({ length: pieces + 1 }, (_, left) => this.spans(left));
+    if (spans.every((s) => s.length < 2)) return { idx: this.idx, runs: spans.map(([s = [0, 0]]) => [s[0], s[1] - s[0]]) };
+    const idx = spans.some((s) => s.length === 1) ? [...this.idx] : [];
+    const runs = spans.map((s, left) => {
+      if (s.length < 2) return s.length ? [s[0][0], s[0][1] - s[0][0]] : [0, 0];
+      const from = idx.length;
+      for (const i of this.shown(left)) idx.push(i);
+      return [from, idx.length - from];
+    });
+    return { idx, runs };
+  }
+
+  // Everything in it, as numbers for the GPU, cut into so many pieces.
+  buffers(pieces = this.pieces) {
     const bytes = (list) => {
       const out = new Uint8Array(list.length);
       for (let i = 0; i < list.length; i++) out[i] = Math.round(clamp(list[i]) * 255);
       return out;
     };
+    const { idx, runs } = this.runs(pieces);
     return {
       position: new Float32Array(this.pos),
       normal: new Float32Array(this.nor),
       color: new Float32Array(this.col),
       finish: bytes(this.fin),
       micro: bytes(this.mic),
-      index: this.pos.length / 3 > 65535 ? new Uint32Array(this.idx) : new Uint16Array(this.idx),
+      index: this.pos.length / 3 > 65535 ? new Uint32Array(idx) : new Uint16Array(idx),
+      runs,
     };
   }
 }
@@ -658,8 +725,9 @@ export function openness(batters, left, { cells = 46, reach = 0.3, bounce = 0.45
   };
   for (const [k, b] of batters.entries()) {
     kind = k === through ? 2 : 1;
-    const { pos, idx } = b;
-    const end = b.end(left);
+    const { pos } = b;
+    const idx = b.shown(left);
+    const end = idx.length;
     for (let i = 0; i < end; i += 3) {
       const a = idx[i] * 3;
       const p = idx[i + 1] * 3;
@@ -683,9 +751,10 @@ export function openness(batters, left, { cells = 46, reach = 0.3, bounce = 0.45
   const steps = [];
   for (let d = size * 1.9; d < reach; d *= 1.32) steps.push(d);
   return batters.map((b) => {
-    const { pos, nor, idx } = b;
+    const { pos, nor } = b;
+    const idx = b.shown(left);
     const n = pos.length / 3;
-    const end = b.end(left);
+    const end = idx.length;
     const used = new Uint8Array(n);
     for (let i = 0; i < end; i++) used[idx[i]] = 1;
     let open = new Float32Array(n).fill(1);

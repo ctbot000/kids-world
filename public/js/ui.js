@@ -423,9 +423,9 @@ export class UI {
     return new Promise((resolve) => this.drawPic({ look: null, options: { block: id, turn, size: 128 }, done: (src) => resolve(src ?? blockIcon(this.atlas, id, 64)) }));
   }
 
-  // A real sweet's is a picture of the thing itself, as the renderer draws
-  // it (Renderer.portrait), a moment later: it is baked first
-  // (render/sweets/oven.js). null for any other block.
+  // A real sweet's, or real food's or a kitchen thing's, is a picture of the
+  // thing itself, as the renderer draws it (Renderer.portrait), a moment later:
+  // it is baked first (render/sweets/oven.js). null for any other block.
   sweetIcon(id) {
     const sweet = sweetOf(id);
     if (!sweet || !this.handlers.portrait) return null;
@@ -3111,6 +3111,7 @@ export class UI {
           card('🙈', 'Hide and seek', ['With friends on the island, tap 😊 (or the island’s name) and 🙈 I’ll be it! You shut your eyes and count to 20 while everyone hides, then you have 3 minutes to find them: come close with nothing in the way and they are found. Hiders never found earn 🪙 3 coins, and the seeker a coin for each friend found.']),
           card('🎂', 'Birthday party', ['Stamp a 🎂 Birthday Party, a house like a giant cake, or make your own from the toy box\'s 🛋️ Home tab: a Party Table, a Birthday Cake (it stands on the table), Presents, Balloons and a Birthday Banner for the wall (seven side by side say HAPPY BIRTHDAY). Walk up to the cake and press ', h('kbd', {}, 'Q'), ' (or tap 🎂 Sing): everyone near hears the song. When it ends, 🌬️ Blow! blows out the candles in a burst of confetti, and then 🍰 Eat has a slice. 🎁 Open a present for a surprise and a few coins, and 🎈 Pop the balloons, with a tap or a swing.']),
           card('🍩', 'Real sweets', ['Donuts, cakes, gummy bears, bingsu, a chocolate fountain and more: they are last in the toy box\'s 🍭 Candy tab. Put one on a table or anywhere, walk up to it (or sit down at the table) and press ', h('kbd', {}, 'Q'), ' (or tap 🍩 Eat). A piece goes at a time, and soon after the last one there is a fresh one. Taste every kind for a sticker!']),
+          card('🍎', 'Real food and kitchens', ['Fruits, vegetables, dishes and drinks that look just like the real ones are in the toy box\'s 🍎 Food tab, and pots, pans, plates and mixers in 🍳 Kitchen. They stand on a table, a kitchen counter, a stove or anywhere. Walk up to some food (or sit down at the table) and press ', h('kbd', {}, 'Q'), ' (or tap Eat or Drink): a piece or a sip goes at a time, and soon after the last one it is whole again. There is a sticker for tasting every fruit, one for every vegetable, one for every dish and one for every drink!']),
           card('✨', 'Special bricks', ['Solid gold, great cut jewels, and candy you can take a bite of: they are last in the toy box\'s 🧱 Bricks tab, and in the 🛒 shop, and they cost a lot of coins! Put one down and it is out of your pocket; pick it up again and it is back, as only you (or the island\'s owner) can. Stand in front of a candy one and press ', h('kbd', {}, 'Q'), ' (or tap 🍫 Bite) to take a bite: before long it is whole again. 🎅 Santa brings one now and then, and the dreamcatchers, which no shop sells. Hang one over your bed!']),
           card('🕹️', 'Video arcade', ['Put down an arcade machine from the toy box\'s 🛋️ Home tab, or a whole arcade of six with the 🕹️ Video Arcade stamp. Walk up to a machine and press ', h('kbd', {}, 'Q'), ' (or tap Play) for its game: on the purple one, bop the blobs that pop up — the gold ones are worth three; on the teal one, take turns flipping cards to find pairs. Everyone at a machine plays together, and a good game pays out a few coins!']),
           card('📈', 'Stock market', ['Open 📈 Stocks in the 🛒 shop, or walk up to a Stock Terminal (in the toy box\'s 🛋️ Home tab, or stamp a 🏦 Stock Exchange) and press ', h('kbd', {}, 'Q'), ' (or tap 📈 Trade). These are real companies in Seoul, Tokyo and New York at their real prices, with a coin worth a dollar, but the shares are pretend and you buy them with your game coins. Sell for more than you paid to make coins; prices can go down as well as up.']),
@@ -4707,29 +4708,31 @@ export class UI {
             ...(vehicles || open ? [] : [locked]),
           );
         } else {
-          grid.replaceChildren(
-            ...B.blocksIn(current).map((id) =>
-              h(
-                'button',
-                {
-                  class: `choice${this.profile.data.hotbar[g.slot] === id ? ' on' : ''}`,
-                  type: 'button',
-                  onclick: () => {
-                    // (A special brick is bought first: ui-special.js.)
-                    if (pieceOf(id) && !this.profile.pieces(pieceOf(id))) {
-                      pieceDialog(this, pieceOf(id));
-                      return;
-                    }
-                    this.pickBlock(id);
-                    if (id === B.WATERING_CAN) this.toast('🚿', 'Tap farmland to water it: what grows there grows twice as fast!');
-                    else if (id === B.FARMLAND) this.toast('🌱', 'Put down farmland, then plant vegetables from your basket in it. The 🛒 shop has some to start you off!');
-                  },
+          const pick = (id) =>
+            h(
+              'button',
+              {
+                class: `choice${this.profile.data.hotbar[g.slot] === id ? ' on' : ''}`,
+                type: 'button',
+                onclick: () => {
+                  // (A special brick is bought first: ui-special.js.)
+                  if (pieceOf(id) && !this.profile.pieces(pieceOf(id))) {
+                    pieceDialog(this, pieceOf(id));
+                    return;
+                  }
+                  this.pickBlock(id);
+                  if (id === B.WATERING_CAN) this.toast('🚿', 'Tap farmland to water it: what grows there grows twice as fast!');
+                  else if (id === B.FARMLAND) this.toast('🌱', 'Put down farmland, then plant vegetables from your basket in it. The 🛒 shop has some to start you off!');
                 },
-                this.img(id, B.block(id).name),
-                B.block(id).name,
-                pieceOf(id) ? pieceTag(this, id) : price(blockPrice(id)),
-              ),
-            ),
+              },
+              this.img(id, B.block(id).name),
+              B.block(id).name,
+              pieceOf(id) ? pieceTag(this, id) : price(blockPrice(id)),
+            );
+          const { groups } = tabs.find((t) => t.key === current);
+          grid.replaceChildren(
+            // (A long tab's come under headings.)
+            ...(groups ? groups.flatMap(([name, ids]) => [h('h3', { class: 'toy-group' }, name), ...ids.map(pick)]) : B.blocksIn(current).map(pick)),
             // Last in the Bricks tab: the 🔬 Micro tool, for tiny bricks.
             // (Nothing in the other tabs: replaceChildren would write null.)
             ...(current === 'bricks' && !grow

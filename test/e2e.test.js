@@ -2076,6 +2076,91 @@ test('real sweets: pictures of the things themselves in the toy box, put down wi
   await host.browserContext().close();
 });
 
+test('real food and a real kitchen: every picture in their two tabs, a pizza put down and eaten, a drink drunk, and a pan on a stove you can still cook at', { skip }, async () => {
+  const page = await openPlayer(p2p(), { name: 'Sunny Otter' });
+  await makeIsland(page, { theme: 'Flat Land' });
+  await page.evaluate(() => {
+    const room = window.kidsWorld.session.link.room;
+    for (const c of [...room.critters.list]) room.critters.remove(c.id);
+  });
+  await until(page, () => window.kidsWorld.game.critters.size === 0);
+
+  // Each thing has a picture of its own, the food under its headings.
+  await page.click('#btn-toybox');
+  const pictures = async (tab, n) => {
+    await clickButton(page, tab, '#modal');
+    await until(page, (n) => {
+      const pics = [...document.querySelectorAll('#modal img.treat')];
+      return pics.length === n && pics.every((el) => el.naturalWidth === 128);
+    }, n);
+    return page.evaluate(() => ({ different: new Set([...document.querySelectorAll('#modal img.treat')].map((el) => el.src)).size, headings: [...document.querySelectorAll('#modal .toy-group')].map((el) => el.textContent) }));
+  };
+  assert.deepEqual(await pictures('Kitchen', 22), { different: 22, headings: [] });
+  assert.deepEqual(await pictures('Food', 53), { different: 53, headings: ['Fruits', 'Vegetables', 'Dishes', 'Drinks'] });
+  await clickButton(page, 'Pizza', '#modal');
+  const spot = await spotNear(page, 4, 0, { bare: true });
+  await page.mouse.click(spot.at.x, spot.at.y);
+  const pizza = { ...spot.cell, y: spot.cell.y + 1 };
+  await until(page, async (c) => (await import('/js/shared/sweets.js')).sweetOf(window.kidsWorld.game.world.get(c.x, c.y, c.z)) === 'pizza', pizza);
+  await sweetShows(page, 'pizza', 8);
+
+  // A slice of it, a sip of lemonade off a table, and a stove with a pan on it
+  // to cook at, though there is a salad on the counter beside it.
+  const row = await page.evaluate(async (c) => {
+    const B = await import('/js/shared/blocks.js');
+    const room = window.kidsWorld.session.link.room;
+    const [x, y, z] = [c.x - 9, c.y, c.z];
+    for (let dx = -2; dx <= 6; dx++) for (let dz = -2; dz <= 2; dz++) for (let h = 0; h < 4; h++) if (room.world.get(x + dx, y + h, z + dz)) room.natureCell([x + dx, y + h, z + dz], 0);
+    const put = (dx, under, key) => {
+      room.natureCell([x + dx, y, z], under);
+      room.natureCell([x + dx, y + 1, z], B.blockByKey(key).id);
+    };
+    put(0, B.TABLE, 'lemonade');
+    put(4, B.STOVE, 'frying-pan');
+    put(5, B.COUNTER, 'salad');
+    return { x, y, z };
+  }, pizza);
+  // (The island is told where, as it lets you have only what is beside you.)
+  const stand = async (x, y, z) => {
+    await page.evaluate(([x, y, z]) => {
+      const g = window.kidsWorld.game;
+      Object.assign(g.me.body, { x, y, z, vx: 0, vy: 0, vz: 0 });
+      g.sendMove(true);
+      window.kidsWorld.step(1 / 60, 5);
+    }, [x, y, z]);
+    await until(page, ([x, z]) => [...window.kidsWorld.session.link.room.players.values()].some((p) => Math.hypot(p.s[0] - x, p.s[2] - z) < 0.5), [x, z]);
+  };
+  const button = (word) => until(page, (w) => {
+    window.kidsWorld.step(1 / 60, 1);
+    const el = document.getElementById('ride');
+    return !el.hidden && el.textContent.includes(w);
+  }, word);
+  // The button itself, whatever a toast may be lying over it.
+  const tap = () => page.evaluate(() => document.getElementById('ride').click());
+  const told = (text) => until(page, (text) => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes(text)), text);
+  await stand(pizza.x + 0.5, pizza.y, pizza.z + 1.7);
+  await button('🍕 Eat');
+  await tap();
+  await told('That is 1 of 16 dishes you have tasted');
+  await sweetShows(page, 'pizza', 7);
+  await stand(row.x + 0.5, row.y, row.z + 1.7);
+  await button('🍋 Drink');
+  await tap();
+  await told('That is 1 of 10 drinks you have tasted');
+  await sweetShows(page, 'lemonade', 5);
+  const stats = await page.evaluate(() => window.kidsWorld.profile.data.stats);
+  assert.deepEqual([stats.foods, stats.tastedpizza, stats.tastedlemonade, stats.sweets ?? 0], [2, 1, 1, 0]);
+  await stand(row.x + 4.5, row.y, row.z + 1.5);
+  await button('🍳 Cook');
+  await sweetShows(page, 'frying-pan', 0);
+  const pan = await page.evaluate(() => [...window.kidsWorld.renderer.terrain.sweetShow.models].find((m) => m.name === 'sweet frying-pan').position.y);
+  assert.ok(Math.abs(pan - (row.y + 0.94)) < 0.01, `the pan stands on the stove: ${pan - row.y}`);
+  await stand(row.x + 5.5, row.y, row.z + 1.5);
+  await button('🥗 Eat');
+  assert.deepEqual(pageErrors, []);
+  await page.browserContext().close();
+});
+
 // Until a page draws the special bricks there (render/special/), once their
 // shaders are made; bitten: a candy one with a bite out of it.
 const bricksShow = (page, cell, bitten = false) =>

@@ -2,6 +2,7 @@
 // that earn them. Shared, so the keeper can tell real stickers from made-up
 // ones when it ranks players (see ranking.js).
 import { FISH_KINDS } from './fishing.js';
+import { FOOD_GROUPS, FOOD_KINDS } from './food.js';
 import { SWEET_KINDS } from './sweets.js';
 import { DREAMS, PIECES } from './special.js';
 import { BLOCKS, GOLD_BRICK, JEWEL_BRICKS } from './blocks.js';
@@ -97,6 +98,13 @@ export const STICKERS = [
   { key: 'piece-of-cake', icon: '🍰', name: 'Piece of Cake', text: 'Eat 8 slices of birthday cake', test: (s) => s.slices >= 8 },
   { key: 'sweet-tooth', icon: '🍩', name: 'Sweet Tooth', text: 'Eat 10 real sweets', test: (s) => s.sweets >= 10 },
   { key: 'taste-tester', icon: '🍰', name: 'Taste Tester', text: `Taste all ${SWEET_KINDS.length} kinds of real sweets`, test: (s) => SWEET_KINDS.every((k) => s[tastedKey(k)] > 0) },
+  { key: 'good-appetite', icon: '🍽️', name: 'Good Appetite', text: 'Eat or drink 10 real things from the Food tab', test: (s) => s.foods >= 10 },
+  ...[
+    ['fruit-basket', '🍓', 'Fruit Basket', 'kinds of real fruit'],
+    ['eat-your-greens', '🥦', 'Eat Your Greens', 'kinds of real vegetables'],
+    ['head-chef', '🍜', 'Head Chef', 'real dishes'],
+    ['cheers', '🧋', 'Cheers!', 'real drinks'],
+  ].map(([key, icon, name, what], i) => ({ key, icon, name, text: `Taste all ${FOOD_GROUPS[i].kinds.length} ${what}`, test: (s) => FOOD_GROUPS[i].kinds.every((k) => s[tastedKey(k)] > 0) })),
   { key: 'golden-touch', icon: '🧈', name: 'Golden Touch', text: 'Get a Golden Brick', test: (s) => s[gotKey(BLOCKS[GOLD_BRICK].key)] >= 1 },
   { key: 'crown-jewels', icon: '👑', name: 'Crown Jewels', text: 'Get a brick of every jewel, the diamond one too', test: (s) => JEWEL_BRICKS.every((id) => s[gotKey(BLOCKS[id].key)] >= 1) },
   { key: 'house-nibbler', icon: '🍫', name: 'House Nibbler', text: 'Take 20 bites out of candy bricks', test: (s) => s.bites >= 20 },
@@ -197,7 +205,8 @@ export const popKey = (kind) => `pop${kind}`;
 // to catch (fishing.js FISH_KINDS), counted as caught<kind>. Kept with
 // the other counts, so a kind caught on one device is caught on them all.
 export const caughtKey = (kind) => `caught${kind}`;
-// Every kind of real sweet eaten (sweets.js SWEET_KINDS), counted as
+// Every kind of real sweet eaten (sweets.js SWEET_KINDS), and of real food and
+// drink (food.js FOOD_KINDS), counted as
 // tasted<kind>, its dashes left out: a count's name is letters only.
 export const tastedKey = (kind) => `tasted${kind.replaceAll('-', '')}`;
 // Every special brick and dreamcatcher ever yours (special.js PIECES), bought or
@@ -209,4 +218,4 @@ export const gotKey = (key) => `got${key.replaceAll('-', '')}`;
 // one told is the ticket to the second.
 export const TOLD_KEYS = EPISODES.map((e) => toldKey(e.n));
 
-export const STAT_KEYS = ['placed', 'picked', 'painted', 'hills', 'stamps', 'planted', 'sprouts', 'fruit', 'shells', 'stars', 'gems', 'diamonds', 'petted', 'fed', 'invited', 'perched', 'adopted', 'tricks', 'petpals', 'spouts', 'slides', 'rides', 'searides', 'drives', 'drilled', 'railed', 'lifts', 'escalators', 'walkways', 'stockbuys', 'stockwins', 'stockgain', 'stocksheld', 'stockworld', 'wishes', 'slices', 'presents', 'balloons', 'sweets', 'bites', 'santa', 'reindeer', 'bounces', 'ropejumps', 'ropebest', 'campouts', 'toasted', 'freed', 'helped', 'kings', 'queens', 'beasts', 'towers', 'defended', 'said', 'danced', 'visits', 'guests', 'swims', 'highest', 'nights', 'rainbows', 'steps', 'popped', 'loot', 'crits', 'furnished', 'volcanohouses', 'sat', 'along', 'flights', 'teas', 'arcade', 'blobpops', 'pairsfound', 'hideseek', 'hidden', 'seekfound', 'capsules', 'capsuletoys', 'monsterfigs', 'monstertoys', 'chests', 'keys', 'parts', 'forged', 'souls', 'fused', 'soulmax', 'trades', 'notes', 'tunes', 'channels', 'strokes', 'gogames', 'gowins', 'gomokugames', 'gomokuwins', 'quizzes', 'quizright', 'quizperfect', 'dishes', 'cookright', 'studies', 'studyright', 'byheart', 'photos', 'sown', 'harvested', 'watered', 'pearls', 'islands', 'laps', 'races', 'racewins', 'escapes', 'tornadoes', 'coasters', 'typed', 'typewpm', 'rainbest', 'robotruns', 'fished', 'fishcm', 'earned', ...TOLD_KEYS, ...MONSTER_LOG.flatMap((k) => [seenKey(k), popKey(k)]), ...FISH_KINDS.map((c) => caughtKey(c.key)), ...SWEET_KINDS.map(tastedKey), ...PIECES.map((p) => gotKey(p.key))];
+export const STAT_KEYS = ['placed', 'picked', 'painted', 'hills', 'stamps', 'planted', 'sprouts', 'fruit', 'shells', 'stars', 'gems', 'diamonds', 'petted', 'fed', 'invited', 'perched', 'adopted', 'tricks', 'petpals', 'spouts', 'slides', 'rides', 'searides', 'drives', 'drilled', 'railed', 'lifts', 'escalators', 'walkways', 'stockbuys', 'stockwins', 'stockgain', 'stocksheld', 'stockworld', 'wishes', 'slices', 'presents', 'balloons', 'sweets', 'foods', 'bites', 'santa', 'reindeer', 'bounces', 'ropejumps', 'ropebest', 'campouts', 'toasted', 'freed', 'helped', 'kings', 'queens', 'beasts', 'towers', 'defended', 'said', 'danced', 'visits', 'guests', 'swims', 'highest', 'nights', 'rainbows', 'steps', 'popped', 'loot', 'crits', 'furnished', 'volcanohouses', 'sat', 'along', 'flights', 'teas', 'arcade', 'blobpops', 'pairsfound', 'hideseek', 'hidden', 'seekfound', 'capsules', 'capsuletoys', 'monsterfigs', 'monstertoys', 'chests', 'keys', 'parts', 'forged', 'souls', 'fused', 'soulmax', 'trades', 'notes', 'tunes', 'channels', 'strokes', 'gogames', 'gowins', 'gomokugames', 'gomokuwins', 'quizzes', 'quizright', 'quizperfect', 'dishes', 'cookright', 'studies', 'studyright', 'byheart', 'photos', 'sown', 'harvested', 'watered', 'pearls', 'islands', 'laps', 'races', 'racewins', 'escapes', 'tornadoes', 'coasters', 'typed', 'typewpm', 'rainbest', 'robotruns', 'fished', 'fishcm', 'earned', ...TOLD_KEYS, ...MONSTER_LOG.flatMap((k) => [seenKey(k), popKey(k)]), ...FISH_KINDS.map((c) => caughtKey(c.key)), ...[...SWEET_KINDS, ...FOOD_KINDS].map(tastedKey), ...PIECES.map((p) => gotKey(p.key))];

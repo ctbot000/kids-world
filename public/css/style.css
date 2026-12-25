@@ -2753,10 +2753,14 @@ body.touch.playing #joystick {
   gap: 10px;
 }
 
-.grid .pet-group {
+.grid .pet-group,
+.grid .toy-group {
   grid-column: 1 / -1;
   margin: 6px 0 0;
   text-align: left;
+}
+.grid .toy-group:first-child {
+  margin-top: 0;
 }
 .grid.wide {
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -7638,7 +7642,7 @@ body.watching :is(#toolbar, #toolopts, #hp-row, #basket, .hotrow, #talk, #btn-at
 }
 
 /* 🎨 Change me's choices, each seen on you (ui.js lookPic), and the real
-   sweets, small things to see well (ui.js sweetIcon). */
+   sweets and food, small things to see well (ui.js sweetIcon). */
 .choice .look-pic,
 .choice img.treat {
   display: block;

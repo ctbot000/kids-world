@@ -90,6 +90,8 @@ export const XP_FOR = {
   presents: { xp: 3, cap: 60 },
   // Real sweets eaten, a piece at a time (sweets.js).
   sweets: { xp: 1, cap: 60 },
+  // Real food and drink had, the same (food.js).
+  foods: { xp: 1, cap: 60 },
   // Bites out of candy bricks, on top of being sweets (special.js).
   bites: { xp: 1, cap: 60 },
   // Presents out of Santa Claus's own hands (santa.js).

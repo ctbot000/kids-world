@@ -85,6 +85,7 @@ import { partWaits, placeOf, soulOf, soulOfEpisode, soulWeapon, woodOf, woodPart
 import { chestNear, chestTreasure, isGoldChest } from './shared/treasure.js';
 import { CHEST_RATTLE_MS, CHEST_TAKE_MS, CHEST_TAKE_SECS, openingChest } from './render/chest-model.js';
 import { CANDLE_TOP, SLICES, SONG_MS, SURPRISES, balloonColors, balloonSpots, candleSpot, isBalloons, partyNear, presentCoins } from './shared/party.js';
+import { foodGroup } from './shared/food.js';
 import { candyNear, SWEET_KINDS, sweetNear, sweetOf, treatInfo, treatOf } from './shared/sweets.js';
 import { pieceInfo, pieceOf, putDown } from './shared/special.js';
 import { terminalNear } from './shared/stocks.js';
@@ -5811,8 +5812,8 @@ export class Game extends EventTarget {
     return this.renderer.time * 1000;
   }
 
-  // What of a birthday party is beside you to use, or a real sweet to eat
-  // (shared/sweets.js), whichever is nearer, or null. A chair plainly
+  // What of a birthday party is beside you to use, or a real sweet or real food
+  // to eat (shared/sweets.js), whichever is nearer, or null. A chair plainly
   // nearer to you than it wins, so you can walk up to one at the table and
   // sit; otherwise it is the chair that waits, as the gap beside the cake has
   // chairs either side of it.
@@ -5827,6 +5828,8 @@ export class Game extends EventTarget {
     ];
     const t = far(sweet) < far(party) ? sweet : party;
     if (!t) return null;
+    // So does a stove, with food on the counter beside it: you came to cook.
+    if (!this.seat && far(stoveNear(this.world, on)) + 0.35 < far(t)) return null;
     const s = this.seatTarget;
     if (s) {
       if (far(s) + 0.35 < far(t)) return null;
@@ -5863,10 +5866,11 @@ export class Game extends EventTarget {
     this.send({ t: t.kind === 'sweet' ? 'sweet' : 'party', at: [t.x, t.y, t.z] });
   }
 
-  // Somebody had a piece of a real sweet, as the island tells it: a few
-  // crumbs of it and a heart or two, and it counts for whoever ate it, each
-  // kind on its own too (stickers.js tastedKey). A bite out of a candy brick is
-  // the same, the crumbs flying off the side it was bitten from.
+  // Somebody had a piece of a real sweet, or of real food, or a sip of a drink,
+  // as the island tells it: a few crumbs of it and a heart or two, and it counts
+  // for whoever ate it, each kind on its own too (stickers.js tastedKey). A bite
+  // out of a candy brick is the same, the crumbs flying off the side it was
+  // bitten from.
   sweetNews(msg) {
     if (!Array.isArray(msg.at) || !msg.at.every(Number.isInteger)) return;
     const [x, y, z] = msg.at;
@@ -5874,6 +5878,7 @@ export class Game extends EventTarget {
     if (!this.renderer.terrain.sweets.hear(id, keyOf(x, y, z), msg, this.partyNow)) return;
     const sweet = treatOf(id);
     const brick = !sweetOf(id);
+    const group = foodGroup(sweet);
     const foot = y + (brick ? 0.3 : furnitureDrop(id, this.world.get(x, y - 1, z)));
     let [cx, cz] = [x + 0.5, z + 0.5];
     const eater = brick && this.players.get(msg.pid)?.avatar?.root.position;
@@ -5884,17 +5889,17 @@ export class Game extends EventTarget {
     }
     if (this.near(cx, y, cz, 30)) {
       const fx = this.renderer.effects;
-      const { crumbs } = treatInfo(sweet);
+      const { crumbs, verb } = treatInfo(sweet);
       for (let i = 0; i < 12; i++) {
         const a = Math.random() * Math.PI * 2;
         const s = 0.3 + Math.random() * 0.7;
         fx.add('square', cx + Math.cos(a) * 0.12, foot + 0.3, cz + Math.sin(a) * 0.12, { vx: Math.cos(a) * s, vy: 1 + Math.random() * 1.2, vz: Math.sin(a) * s, size: 0.02 + Math.random() * 0.03, life: 0.45 + Math.random() * 0.3, gravity: 7, drag: 1.2, color: crumbs[i % crumbs.length] });
       }
       fx.hearts(cx, foot + 0.7, cz, 2);
-      this.sound.play('yum');
+      this.sound.play(verb === 'Drink' ? 'sip' : 'yum');
     }
     if (msg.pid !== this.pid) return;
-    this.partyCount('sweets', cx, foot + 1, cz);
+    this.partyCount(group ? 'foods' : 'sweets', cx, foot + 1, cz);
     if (brick) {
       this.profile.count('bites');
       return;
@@ -5903,8 +5908,9 @@ export class Game extends EventTarget {
     const first = !(stats[tastedKey(sweet)] > 0);
     this.profile.count(tastedKey(sweet));
     if (first) {
-      const tasted = SWEET_KINDS.filter((k) => stats[tastedKey(k)] > 0).length;
-      this.emit('toast', { icon: treatInfo(sweet).icon, text: tasted < SWEET_KINDS.length ? `Yum! That is ${tasted} of ${SWEET_KINDS.length} kinds of sweets you have tasted.` : `Yum! You have tasted all ${SWEET_KINDS.length} kinds of sweets there are!` });
+      const { kinds, of } = group ?? { kinds: SWEET_KINDS, of: 'kinds of sweets' };
+      const tasted = kinds.filter((k) => stats[tastedKey(k)] > 0).length;
+      this.emit('toast', { icon: treatInfo(sweet).icon, text: tasted < kinds.length ? `Yum! That is ${tasted} of ${kinds.length} ${of} you have tasted.` : `Yum! You have tasted all ${kinds.length} ${of} there are!` });
     }
   }
 

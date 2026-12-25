@@ -13,6 +13,12 @@ import * as bakery from './bakery.js';
 import * as candy from './candy.js';
 import * as cold from './cold.js';
 import { chocolateFountain } from './fountain.js';
+import * as fruits from '../food/fruits.js';
+import * as vegetables from '../food/vegetables.js';
+import * as dishes from '../food/dishes.js';
+import * as rice from '../food/rice.js';
+import * as drinks from '../food/drinks.js';
+import * as tools from '../food/tools.js';
 
 // By its kind (the `real` of its block).
 const RECIPES = {
@@ -35,6 +41,81 @@ const RECIPES = {
   pudding: cold.pudding,
   bingsu: cold.bingsu,
   'chocolate-fountain': chocolateFountain,
+  apples: fruits.apples,
+  bananas: fruits.bananas,
+  oranges: fruits.oranges,
+  grapes: fruits.grapes,
+  strawberries: fruits.strawberries,
+  'watermelon-slices': fruits.watermelon,
+  pineapple: fruits.pineapple,
+  peaches: fruits.peaches,
+  cherries: fruits.cherries,
+  lemons: fruits.lemons,
+  kiwis: fruits.kiwis,
+  blueberries: fruits.blueberries,
+  mangoes: fruits.mangoes,
+  'dragon-fruit': fruits.dragonFruit,
+  carrots: vegetables.carrots,
+  tomatoes: vegetables.tomatoes,
+  broccoli: vegetables.broccoli,
+  'corn-cobs': vegetables.cornCobs,
+  potatoes: vegetables.potatoes,
+  onions: vegetables.onions,
+  cucumbers: vegetables.cucumbers,
+  eggplants: vegetables.eggplants,
+  'bell-peppers': vegetables.bellPeppers,
+  cabbage: vegetables.cabbage,
+  mushrooms: vegetables.mushrooms,
+  'pea-pods': vegetables.peaPods,
+  radishes: vegetables.radishes,
+  pizza: dishes.pizza,
+  burger: dishes.burger,
+  steak: dishes.steak,
+  'fried-chicken': dishes.friedChicken,
+  breakfast: dishes.breakfast,
+  salad: dishes.salad,
+  sandwiches: dishes.sandwiches,
+  tacos: dishes.tacos,
+  sushi: rice.sushi,
+  bibimbap: rice.bibimbap,
+  gimbap: rice.gimbap,
+  tteokbokki: rice.tteokbokki,
+  ramen: rice.ramen,
+  'curry-rice': rice.curryRice,
+  dumplings: rice.dumplings,
+  spaghetti: rice.spaghetti,
+  'orange-juice': drinks.orangeJuice,
+  lemonade: drinks.lemonade,
+  cola: drinks.cola,
+  milk: drinks.milkBottle,
+  smoothies: drinks.smoothies,
+  'bubble-tea': drinks.bubbleTea,
+  'hot-chocolate': drinks.hotChocolate,
+  'tea-set': drinks.teaSet,
+  'fruit-punch': drinks.fruitPunch,
+  'coconut-drink': drinks.coconut,
+  'frying-pan': tools.fryingPan,
+  'cooking-pot': tools.cookingPot,
+  kettle: tools.kettle,
+  'mixing-bowl': tools.mixingBowl,
+  'cutting-board': tools.cuttingBoard,
+  'knife-block': tools.knifeBlock,
+  grater: tools.grater,
+  utensils: tools.utensils,
+  'rolling-pin': tools.rollingPin,
+  colander: tools.colander,
+  'measuring-cups': tools.measuringCups,
+  'kitchen-scale': tools.kitchenScale,
+  mortar: tools.mortar,
+  'salt-and-pepper': tools.saltAndPepper,
+  'spice-rack': tools.spiceRack,
+  plates: tools.plates,
+  'place-setting': tools.placeSetting,
+  toaster: tools.toaster,
+  blender: tools.blender,
+  'stand-mixer': tools.standMixer,
+  'rice-cooker': tools.riceCooker,
+  microwave: tools.microwave,
 };
 export const RECIPE_KINDS = Object.keys(RECIPES);
 // (The candy bricks go in the same oven.)
@@ -58,6 +139,17 @@ class Tray {
   piece() {
     this.pieces++;
     for (const part of PARTS) this[part].piece();
+  }
+
+  // What make mixes in is there only while from `lo` to `hi` pieces are left:
+  // how high a drink stands after each sip.
+  only(lo, hi, make) {
+    const from = PARTS.map((part) => this[part].idx.length);
+    make();
+    PARTS.forEach((part, i) => {
+      const to = this[part].idx.length;
+      if (to > from[i]) this[part].spells.push([lo, hi, from[i], to]);
+    });
   }
 }
 
@@ -83,8 +175,8 @@ export function trayOf(kind, q) {
 // One of them with `left` pieces of it there, as { left, light, parts }:
 // light is how light it is in each corner of each part of it (openness), and
 // parts, if the `whole` of it is wanted, the rest: by part, its corners and
-// triangles (Batter.buffers) and where its triangles end with none, one, two
-// and so on of its pieces there.
+// triangles, and which of those there are with none, one, two and so on of
+// its pieces there (Batter.buffers).
 export function bake(kind, q, left, whole = true) {
   const tray = trayOf(kind, q);
   const n = Math.min(left, tray.pieces);
@@ -95,7 +187,7 @@ export function bake(kind, q, left, whole = true) {
   const parts = {};
   for (const part of PARTS) {
     if (!tray[part].idx.length) continue;
-    parts[part] = { ...tray[part].buffers(), ends: Array.from({ length: tray.pieces + 1 }, (_, i) => tray[part].end(i)) };
+    parts[part] = tray[part].buffers(tray.pieces);
   }
   return { left: n, light: { solid, flow, gel }, parts };
 }

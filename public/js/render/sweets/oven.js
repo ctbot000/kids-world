@@ -9,9 +9,11 @@
 import * as THREE from '../../../vendor/three.module.js';
 import { bake, FINE, PARTS } from './recipes.js';
 
-// Fine ones kept at most, once they are not being looked at (ms ago): they
-// take a couple of megabytes each, and are soon baked again.
+// How many are kept at most, once they are not being looked at (ms ago): a fine
+// one takes a couple of megabytes, a coarse one a few hundred kilobytes, and
+// they are soon baked again.
 const FINE_KEPT = 6;
+const COARSE_KEPT = 30;
 const LOOKED_AT = 5000;
 
 // A corner's numbers by name: how many there are, and whether they are bytes
@@ -23,7 +25,7 @@ class Batch {
   constructor(kind, q) {
     this.kind = kind;
     this.q = q;
-    // By part: { corners, index, ends }, once it is out of the oven.
+    // By part: { corners, index, runs }, once it is out of the oven.
     this.parts = null;
     // By how many pieces are left: how light each corner is, by part, and
     // its shapes, by part.
@@ -40,7 +42,7 @@ class Batch {
         if (!p) continue;
         const corners = {};
         for (const [name, [size, bytes = false]] of Object.entries(CORNERS)) corners[name] = new THREE.BufferAttribute(p[name], size, bytes);
-        this.parts[part] = { corners, index: new THREE.BufferAttribute(p.index, 1), ends: p.ends };
+        this.parts[part] = { corners, index: new THREE.BufferAttribute(p.index, 1), runs: p.runs };
       }
     }
     if (!this.parts) return;
@@ -60,14 +62,14 @@ class Batch {
     if (s) return s;
     s = {};
     const light = this.light.get(left) ?? this.light.values().next().value;
-    for (const [part, { corners, index, ends }] of Object.entries(this.parts)) {
-      const end = ends[Math.min(left, ends.length - 1)];
-      if (!end) continue;
+    for (const [part, { corners, index, runs }] of Object.entries(this.parts)) {
+      const [first, count] = runs[Math.min(left, runs.length - 1)];
+      if (!count) continue;
       const g = new THREE.BufferGeometry();
       for (const [name, a] of Object.entries(corners)) g.setAttribute(name, a);
       if (light[part]) g.setAttribute('ao', light[part]);
       g.setIndex(index);
-      g.setDrawRange(0, end);
+      g.setDrawRange(first, count);
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.4, 0), 0.9);
       s[part] = g;
     }
@@ -143,7 +145,7 @@ export class Oven {
   out({ kind, q, ...baked }) {
     this.orders.delete(`${kind}|${q}|${baked.left}`);
     this.batches.get(`${kind}|${q}`)?.out(baked);
-    if (q === FINE) this.clearOut();
+    this.clearOut(q);
   }
 
   // Once a frame: with no worker, the next one ordered is baked.
@@ -154,10 +156,10 @@ export class Oven {
     this.out({ kind, q, ...bake(kind, q, left, !parts) });
   }
 
-  clearOut() {
+  clearOut(q) {
     const now = performance.now();
-    const fine = [...this.batches.values()].filter((b) => b.q === FINE).sort((a, b) => b.used - a.used);
-    for (const b of fine.slice(FINE_KEPT)) {
+    const all = [...this.batches.values()].filter((b) => b.q === q).sort((a, b) => b.used - a.used);
+    for (const b of all.slice(q === FINE ? FINE_KEPT : COARSE_KEPT)) {
       if (now - b.used < LOOKED_AT) continue;
       b.dispose();
       this.batches.delete(`${b.kind}|${b.q}`);

@@ -1,7 +1,8 @@
-// Real sweets: their blocks in the toy box, how each is made (as many pieces
-// as there are to eat, inside its cell, its faces outward), what is eaten of
-// one and when it is whole again, the one beside you, what the island tells
-// everyone, the stickers for it, and what is drawn of it as it goes.
+// Real sweets: their blocks in the toy box, how each of them and of the real
+// food and kitchen things (food.test.js) is made (as many pieces as there are
+// to eat, inside its cell, its faces outward), what is eaten of one and when it
+// is whole again, the one beside you, what the island tells everyone, the
+// stickers for it, and what is drawn of it as it goes.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { keyOf } from '../public/js/shared/arcade.js';
@@ -12,7 +13,7 @@ import { XP_FOR } from '../public/js/shared/levels.js';
 import { LightMap } from '../public/js/shared/light.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import { STAT_KEYS, STICKERS, tastedKey } from '../public/js/shared/stickers.js';
-import { FRESH_MS, SWEET_BACK_MS, SWEET_INFO, SWEET_KINDS, sweetNear, sweetOf, Sweets } from '../public/js/shared/sweets.js';
+import { FRESH_MS, SWEET_BACK_MS, SWEET_INFO, SWEET_KINDS, sweetNear, sweetOf, Sweets, treatInfo } from '../public/js/shared/sweets.js';
 import { World } from '../public/js/shared/world.js';
 import { meshChunk } from '../public/js/render/mesher.js';
 import { bake, COARSE, FINE, memoryOf, PARTS, RECIPE_KINDS, trayOf } from '../public/js/render/sweets/recipes.js';
@@ -24,7 +25,7 @@ const { Terrain } = await import('../public/js/render/terrain.js');
 test('real sweets come last in the Candy tab, one block or one for each way it can face, and are drawn as real models', () => {
   assert.ok(B.SWEETS.length >= 19, 'plenty of them');
   assert.deepEqual(B.blocksIn('candy').slice(-B.SWEETS.length), B.SWEETS, 'after the blocks of candy, together');
-  assert.deepEqual(RECIPE_KINDS, SWEET_KINDS, 'a recipe for each');
+  assert.deepEqual(RECIPE_KINDS.slice(0, SWEET_KINDS.length), SWEET_KINDS, 'a recipe for each');
   assert.deepEqual(Object.keys(SWEET_INFO), SWEET_KINDS);
   assert.equal(new Set(B.SWEETS.map((id) => B.block(id).name)).size, B.SWEETS.length, 'each its own name');
   for (const id of B.SWEETS) {
@@ -46,9 +47,9 @@ test('real sweets come last in the Candy tab, one block or one for each way it c
   assert.deepEqual(meshChunk(w, light, visuals, 0, 0).reals.map((r) => r[3]), B.SWEETS.slice(0, 14));
 });
 
-test('each is made of as many pieces as there are to eat, near or far, inside its cell and the right way out', () => {
-  for (const kind of SWEET_KINDS) {
-    const { pieces } = SWEET_INFO[kind];
+test('each sweet, food and kitchen thing is made of as many pieces as there are to eat, near or far, inside its cell and the right way out', () => {
+  for (const kind of RECIPE_KINDS) {
+    const { pieces } = treatInfo(kind);
     assert.equal(trayOf(kind, FINE).pieces, pieces, `${kind}, close up`);
     const tray = trayOf(kind, COARSE);
     assert.equal(tray.pieces, pieces, `${kind}, further off`);
@@ -64,18 +65,20 @@ test('each is made of as many pieces as there are to eat, near or far, inside it
       if (light[part]) assert.equal(light[part].length, n, `${kind}: how light each corner is`);
       assert.ok(p.position.every(Number.isFinite) && p.normal.every(Number.isFinite) && p.color.every((c) => c >= 0 && c <= 1), `${kind}: numbers that make sense`);
       assert.ok(p.index.every((i) => i < n), `${kind}: corners that are there`);
-      // Its triangles in order of its pieces: fewer of them, less of it.
-      assert.equal(p.ends.length, pieces + 1);
-      assert.equal(p.ends[pieces], p.index.length);
-      for (let i = 0; i < pieces; i++) assert.ok(p.ends[i] <= p.ends[i + 1]);
-      whole += p.index.length / 3;
+      // Which of its triangles are there with none, one, two and so on left.
+      assert.equal(p.runs.length, pieces + 1);
+      for (const [first, count] of p.runs) assert.ok(first >= 0 && first % 3 === 0 && count % 3 === 0 && first + count <= p.index.length, `${kind}: triangles that are there`);
+      const [first, count] = p.runs[pieces];
+      whole += count / 3;
       box.union(new THREE.Box3().setFromArray(p.position));
       // How much its faces hold, more than nothing when they face outward.
       const at = (i) => new THREE.Vector3().fromArray(p.position, p.index[i] * 3);
-      if (part === 'solid') for (let i = 0; i < p.index.length; i += 3) volume += at(i).dot(at(i + 1).cross(at(i + 2))) / 6;
+      if (part === 'solid') for (let i = first; i < first + count; i += 3) volume += at(i).dot(at(i + 1).cross(at(i + 2))) / 6;
     }
-    // Every piece is something to see gone.
-    for (let i = 0; i < pieces; i++) assert.ok(Object.values(parts).some((p) => p.ends[i] < p.ends[i + 1]), `${kind}: there is a piece ${i + 1}`);
+    // Every piece is something to see gone, and what it was on is left.
+    const seen = (n) => Object.values(parts).map((p) => p.index.slice(p.runs[n][0], p.runs[n][0] + p.runs[n][1]).join()).join('|');
+    for (let i = 0; i < pieces; i++) assert.notEqual(seen(i), seen(i + 1), `${kind}: there is a piece ${i + 1}`);
+    assert.ok(Object.values(parts).some((p) => p.runs[0][1] > 0), `${kind}: something of it stays`);
     assert.ok(box.min.x >= -0.501 && box.max.x <= 0.501 && box.min.z >= -0.501 && box.max.z <= 0.501 && box.min.y >= -0.001 && box.max.y <= 1.001, `${kind} fits its cell: ${JSON.stringify(box)}`);
     assert.ok(volume > 0, `${kind}: its faces outward`);
     assert.ok(whole > 1000 && whole < 20_000, `${kind}: ${whole} triangles, not too many for a table of them`);

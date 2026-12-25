@@ -50,7 +50,7 @@ export const MANY_AT_ONCE = ['stamp', 'hills'];
 
 // What each thing from the toy box costs on a Grow Island. Most go by the
 // toy box tab they are in; the bigger and cleverer things cost more.
-const TAB_PRICES = { bricks: 1, nature: 1, candy: 1, plants: 2, farm: 3, building: 3, home: 8 };
+const TAB_PRICES = { bricks: 1, nature: 1, candy: 1, plants: 2, farm: 3, building: 3, food: 6, home: 8, kitchen: 8 };
 const KEY_PRICES = {
   // Nature
   water: 2, ice: 2, cloud: 3, lava: 4,
@@ -70,6 +70,11 @@ const KEY_PRICES = {
   // Candy: the real sweets.
   donuts: 6, cupcakes: 6, macarons: 6, cookies: 6, pancakes: 6, pudding: 6, lollipops: 6, 'gummy-bears': 6, tanghulu: 6, 'candy-canes': 6,
   chocolates: 8, 'candy-jar': 8, 'ice-cream': 8, parfaits: 8, bingsu: 8, shortcake: 10, 'chocolate-cake': 10, 'gingerbread-house': 12, 'chocolate-fountain': 15,
+  // Food: the cooked dishes and the drinks (fruit and vegetables are 6 each).
+  pizza: 10, burger: 10, steak: 12, 'fried-chicken': 10, breakfast: 10, salad: 8, sandwiches: 8, tacos: 8, sushi: 12, bibimbap: 10, gimbap: 8, tteokbokki: 8, ramen: 10, 'curry-rice': 10, dumplings: 8, spaghetti: 10,
+  'tea-set': 10, 'fruit-punch': 10,
+  // Kitchen: the things with a plug.
+  toaster: 12, blender: 12, 'stand-mixer': 15, 'rice-cooker': 15, microwave: 20,
 };
 // (A special piece is yours already: bought, or from Santa.)
 export function blockPrice(id) {

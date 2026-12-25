@@ -1,14 +1,15 @@
 // The real sweets (shared/sweets.js, blocks.js SWEETS), made as the real
 // things look and not of boxes: donuts and cakes, candy and ices, each on its
-// plate, eaten a piece at a time.
+// plate, eaten a piece at a time. The real food and kitchen things
+// (shared/food.js) are drawn as they are.
 //
 // How they are made is in recipes.js, what they are made of in glaze.js; they
 // are baked in oven.js, coarsely for most of the time and finely for the few
 // that are looked at close up.
 import * as THREE from '../../../vendor/three.module.js';
 import { keyOf } from '../../shared/arcade.js';
-import { BLOCKS, SWEETS } from '../../shared/blocks.js';
-import { SWEET_INFO } from '../../shared/sweets.js';
+import { BLOCKS, KITCHEN_TOOLS, REAL_FOODS, SWEETS } from '../../shared/blocks.js';
+import { treatInfo } from '../../shared/sweets.js';
 import { sweetMaterials } from './glaze.js';
 import { oven } from './oven.js';
 import { COARSE, FINE, PARTS } from './recipes.js';
@@ -17,10 +18,12 @@ export { sweetMaterials } from './glaze.js';
 export { oven } from './oven.js';
 export { COARSE, FINE, trayOf } from './recipes.js';
 
-export const SWEET_KINDS = new Set(SWEETS.map((id) => BLOCKS[id].real));
+// Every block drawn here, and their kinds.
+const ALL = [...SWEETS, ...REAL_FOODS, ...KITCHEN_TOOLS];
+export const BAKED_KINDS = new Set(ALL.map((id) => BLOCKS[id].real));
 // The kinds that look the same from every side, whose blocks do not turn:
 // each stands a little differently from the one beside it.
-const ROUND = new Set(SWEETS.filter((id) => !BLOCKS[id].turns).map((id) => BLOCKS[id].real));
+const ROUND = new Set(ALL.filter((id) => !BLOCKS[id].turns).map((id) => BLOCKS[id].real));
 
 let made = null;
 const materials = () => (made ??= sweetMaterials());
@@ -48,7 +51,7 @@ function show(meshes, shapes) {
 
 // One of a kind standing on its own, for its picture (Renderer.portrait), or
 // null while it is still in the oven. now: made at once, whatever it takes.
-export function sweetModel(kind, { q = COARSE, left = SWEET_INFO[kind].pieces, now = false } = {}) {
+export function sweetModel(kind, { q = COARSE, left = treatInfo(kind).pieces, now = false } = {}) {
   const shapes = now ? oven.now(kind, q, left) : oven.get(kind, q, left);
   if (!shapes) return null;
   const group = new THREE.Group();

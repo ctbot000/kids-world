@@ -12,8 +12,11 @@
 //
 // The candy bricks (blocks.js CANDY_BRICKS) are eaten in the same way, a bite
 // at a time: a wall of them shows the marks of teeth till they are whole again.
-import { BITES, BLOCKS, CANDY_BRICKS, SOLID, SWEETS } from './blocks.js';
+// So is all the real food and drink (food.js), and the real things for a
+// kitchen are drawn as the sweets are, with nothing on them to eat.
+import { BITES, BLOCKS, CANDY_BRICKS, KITCHEN_TOOLS, REAL_FOODS, SOLID, SWEETS } from './blocks.js';
 import { cellNear, keyOf } from './arcade.js';
+import { FOOD_INFO, TOOL_KINDS } from './food.js';
 
 // Each kind, by its block's `real`: how many pieces there are to eat (as many
 // as it is made of: render/sweets/recipes.js), its icon, what having one is
@@ -49,12 +52,13 @@ export const BRICK_INFO = {
   'caramel-brick': { pieces: BITES, verb: 'Bite', icon: '🍮', have: 'Take a bite of the caramel brick', crumbs: ['#c06a1c', '#eab064'] },
   'rainbow-brick': { pieces: BITES, verb: 'Bite', icon: '🌈', have: 'Take a bite of the rainbow brick', crumbs: ['#e6262f', '#f7cf1d', '#2fb344', '#2b56d8'] },
 };
-const EATEN = { ...SWEET_INFO, ...BRICK_INFO };
+const EATEN = { ...SWEET_INFO, ...FOOD_INFO, ...BRICK_INFO, ...Object.fromEntries(TOOL_KINDS.map((kind) => [kind, { pieces: 0 }])) };
 export const treatInfo = (kind) => EATEN[kind];
 
-// Which kind of sweet a block is, or null for one that is none; and which kind
-// of thing to eat, with the candy bricks among them.
-const BY_ID = new Map(SWEETS.flatMap((id) => BLOCKS[id].faces.map((face) => [face, BLOCKS[id].real])));
+// Which kind of sweet a block is, or of real food or kitchen thing, or null for
+// one that is none; and which kind of thing to eat, with the candy bricks
+// among them.
+const BY_ID = new Map([...SWEETS, ...REAL_FOODS, ...KITCHEN_TOOLS].flatMap((id) => BLOCKS[id].faces.map((face) => [face, BLOCKS[id].real])));
 export const sweetOf = (id) => BY_ID.get(id) ?? null;
 const BRICK_BY_ID = new Map(CANDY_BRICKS.map((id) => [id, BLOCKS[id].key]));
 export const treatOf = (id) => BY_ID.get(id) ?? BRICK_BY_ID.get(id) ?? null;
@@ -139,7 +143,7 @@ export class Sweets {
   // The same, as the island tells it. Whether it made sense.
   hear(id, key, { left }, now) {
     const sweet = treatOf(id);
-    if (!sweet || !Number.isInteger(left)) return false;
+    if (!sweet || !EATEN[sweet].pieces || !Number.isInteger(left)) return false;
     this.eaten.set(key, { sweet, left: Math.max(0, Math.min(EATEN[sweet].pieces - 1, left)), at: now });
     return true;
   }
