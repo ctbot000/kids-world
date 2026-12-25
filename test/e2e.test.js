@@ -156,6 +156,15 @@ async function openPlayer(url, profile = {}, init = null) {
   // And in a hurry: the seconds a player never notices, before the keeper is first called,
   // between saves and between asking for a list again, are a tenth as long (see hurry.js).
   await page.evaluateOnNewDocument(() => (window.kidsWorldHurry = true));
+  // And nothing glides into view: it is there at once. Under way, a glide moves
+  // what a click is aimed at (as `landed`, below), and one that a redrawn list
+  // cuts short leaves that scrolled too far.
+  await page.evaluateOnNewDocument(() => {
+    const { scrollIntoView } = Element.prototype;
+    Element.prototype.scrollIntoView = function (how) {
+      scrollIntoView.call(this, how?.behavior === 'smooth' ? { ...how, behavior: 'instant' } : how);
+    };
+  });
   // And never a critical hit on an island in the page, nor a soul weapon's part in
   // a wooden chest, unless init says so.
   await page.evaluateOnNewDocument(() => (window.kidsWorldLuck = 0));
