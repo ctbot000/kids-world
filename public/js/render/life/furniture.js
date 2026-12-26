@@ -881,7 +881,7 @@ export function furnitureIn(w, world, x0, z0, x1, z1, fires) {
       const base = (x * D + z) * H;
       for (let y = 0; y < H; y++) {
         const id = blocks[base + y];
-        if (!id || B.KIND[id] !== B.K_FURNITURE) continue;
+        if (!id || B.KIND[id] !== B.K_FURNITURE || B.ROOF[id]) continue;
         const def = B.BLOCKS[id];
         if (def.real) continue;
         if (id === B.MICRO) {

@@ -8,15 +8,18 @@
 // which live with them, are in vehicle-models.js. (The giant mosquito, the
 // one big animal that flies, is a monster now: mosquito-model.js.)
 import * as THREE from '../../vendor/three.module.js';
+import { lifelike } from '../shared/world.js';
 import { bake, bakeCached, blobShadow, capsule, cone, cylinder, lathe, mesh, onSurface, ownOf, sphere, toon, torus } from './toon.js';
 import { DogRig } from './dog-model.js';
 import { dragon as realDragon } from './dragon-model.js';
 import { drive, VEHICLE_BUILDERS } from './vehicle-models.js';
 import { RIDE_BUILDERS } from './ride-models.js';
+import { RACER_BUILDERS } from './racer-model.js';
 import { BEASTS } from './life/beasts.js';
 import { drake } from './life/companions.js';
 import { FOWL } from './life/fowl.js';
 import { INSECTS } from './life/insects.js';
+import { RACERS } from './life/racers.js';
 import { SEA } from './life/sea.js';
 import { SMALL } from './life/small.js';
 import { VEHICLES } from './life/vehicles.js';
@@ -1903,15 +1906,15 @@ function kangaroo(id) {
   return { group: g, body, head, eyes, legs, arms, tail, height: 0.95, pick: 0.42, center: 0.5 };
 }
 
-const BUILDERS = { bunny, chick, sheep, duck, butterfly, bird, owl, bee, firefly, seagull, fish, dolphin, whale, turtle, crab, octopus, clam, penguin, seal, pony, cow, elephant, giraffe, reindeer, polarbear, unicorn, dog, dragon, lion, tiger, zebra, hippo, rhino, panda, flamingo, monkey, kangaroo, camel, magpie, ...VEHICLE_BUILDERS, ...RIDE_BUILDERS };
+const BUILDERS = { bunny, chick, sheep, duck, butterfly, bird, owl, bee, firefly, seagull, fish, dolphin, whale, turtle, crab, octopus, clam, penguin, seal, pony, cow, elephant, giraffe, reindeer, polarbear, unicorn, dog, dragon, lion, tiger, zebra, hippo, rhino, panda, flamingo, monkey, kangaroo, camel, magpie, ...RACER_BUILDERS, ...VEHICLE_BUILDERS, ...RIDE_BUILDERS };
 
 let real = null;
-const realOnes = () => (real ??= { ...BEASTS, ...FOWL, ...INSECTS, ...SEA, ...SMALL, dragon: drake, ...VEHICLES });
+const realOnes = () => (real ??= { ...BEASTS, ...FOWL, ...INSECTS, ...SEA, ...SMALL, dragon: drake, ...RACERS, ...VEHICLES });
 
 export class CritterModel {
   constructor(type, id, theme = 'sunny') {
     // (On a Real Island, the animals themselves: render/life/.)
-    const parts = ((theme === 'real' && realOnes()[type]) || BUILDERS[type] || bunny)(id, theme);
+    const parts = ((lifelike(theme) && realOnes()[type]) || BUILDERS[type] || bunny)(id, theme);
     Object.assign(this, parts);
     this.type = type;
     this.id = id;

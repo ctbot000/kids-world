@@ -11,7 +11,7 @@
 // blocks (render/terrain.js), and keeps up as they change.
 import * as THREE from '../../../vendor/three.module.js';
 import * as B from '../../shared/blocks.js';
-import { CHUNK } from '../../shared/world.js';
+import { CHUNK, lifelike } from '../../shared/world.js';
 import { flameMaterial } from '../campfire-model.js';
 import { flameReal } from '../fire.js';
 import { setStudio, studioLight, toyFinish } from '../toon.js';
@@ -33,7 +33,7 @@ import { groundSurfaces, noisePictures } from './textures.js';
 import { Trees, treesOf } from './trees.js';
 import { mirrorBrush, Water, waveBrush } from './water.js';
 
-export const isLife = (theme) => theme === 'real';
+export const isLife = lifelike;
 
 // What each picture quality can afford: how fine the surfaces are painted,
 // how big the far shadows' map is, and how far off the land is drawn plain.

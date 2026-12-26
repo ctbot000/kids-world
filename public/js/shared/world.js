@@ -5,6 +5,9 @@ import { AIR, MAGIC_FLOOR, MICRO, SOLID, isKnown } from './blocks.js';
 import { cleanIslandName } from './words.js';
 
 export const CHUNK = 16;
+// The kinds of island drawn as the real thing (render/life/): a Real Island,
+// and a Dragon Race Island.
+export const lifelike = (theme) => theme === 'real' || theme === 'skyrace';
 // A Grow Island's world (grow.js) grows by whole steps this wide, up to
 // this wide, and this big all told (a long thin island may be far longer
 // than a square one), where every other island is at most 512 a side.
@@ -104,7 +107,7 @@ export class World {
 
 export function normalizeMeta(meta) {
   const int = (v, lo, hi, fallback) => (Number.isInteger(v) && v >= lo && v <= hi ? v : fallback);
-  const theme = ['sunny', 'real', 'snowy', 'candy', 'desert', 'volcano', 'park', 'race', 'zoo', 'escape', 'flat', 'grow', 'dunes', 'crystal', 'hollow', 'works', 'spires', 'tulip', 'maple', 'honey', 'jungle', 'lagoon', 'moor', 'vale', 'wildcoast', 'wildwood', 'wildfalls', 'wildpeak', 'wildfen', 'toonbay', 'toonwood', 'tooncanyon', 'toonpeak', 'toonstorm', 'nodpillow', 'nodgarden', 'nodmusic', 'nodclock', 'nodmare', 'nodsoulstar', 'nodsoulrainbow', 'nodsoulwild', 'nodsoulbells', 'nodsoultoon', 'nodsoulnod', 'nodsoulbook', 'nodsoulkingdom', 'nodsoulmelody', 'bookmeadow', 'bookharbor', 'bookturret', 'bookstarry', 'bookinkwell', 'lostverdant', 'lostlagoon', 'lostcanyon', 'lostpeaks', 'lostcitadel', 'gigbongo', 'gigwhistle', 'gigoompah', 'gigdisco', 'gighumdrum'].includes(meta?.theme) ? meta.theme : 'sunny';
+  const theme = ['sunny', 'real', 'snowy', 'candy', 'desert', 'volcano', 'park', 'race', 'zoo', 'escape', 'flat', 'grow', 'dunes', 'crystal', 'hollow', 'works', 'spires', 'tulip', 'maple', 'honey', 'jungle', 'lagoon', 'moor', 'vale', 'wildcoast', 'wildwood', 'wildfalls', 'wildpeak', 'wildfen', 'toonbay', 'toonwood', 'tooncanyon', 'toonpeak', 'toonstorm', 'nodpillow', 'nodgarden', 'nodmusic', 'nodclock', 'nodmare', 'nodsoulstar', 'nodsoulrainbow', 'nodsoulwild', 'nodsoulbells', 'nodsoultoon', 'nodsoulnod', 'nodsoulbook', 'nodsoulkingdom', 'nodsoulmelody', 'bookmeadow', 'bookharbor', 'bookturret', 'bookstarry', 'bookinkwell', 'lostverdant', 'lostlagoon', 'lostcanyon', 'lostpeaks', 'lostcitadel', 'gigbongo', 'gigwhistle', 'gigoompah', 'gigdisco', 'gighumdrum', 'skyrace'].includes(meta?.theme) ? meta.theme : 'sunny';
   const grow = theme === 'grow';
   // A Grow Island's world is whole steps a side. Any island may grow as
   // big as one (the AI friend's does, server/widen.js), no bigger.

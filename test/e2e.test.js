@@ -13280,6 +13280,116 @@ test('a Grow Island: land bought a block at a time, a friend carried along as th
   await guest.browserContext().close();
 });
 
+test('a Dragon Race Island from the menu: up on a dragon on its deck, flown through the gates with your own lap clock, then a race called, with robots up on the others, a countdown, GO! and gate after gate', { skip }, async () => {
+  const page = await openPlayer(base + '?p2p=1');
+  await makeIsland(page, { online: false, theme: 'Dragon Race Island' });
+  const there = await page.evaluate(() => {
+    const { game, renderer } = window.kidsWorld;
+    return { theme: game.world.theme, real: Boolean(renderer.life), dragons: [...game.critters.values()].filter((c) => game.skyCourse.mounts(c.type)).length, gates: game.skyCourse.gates.length };
+  });
+  assert.deepEqual({ ...there, gates: there.gates > 10 }, { theme: 'skyrace', real: true, dragons: 4, gates: true });
+  // Beside one of them, and up with Q.
+  await page.evaluate(() => {
+    const kw = window.kidsWorld;
+    const c = [...kw.game.critters.values()].find((c) => c.type === 'cragram');
+    const p = c.model.group.position;
+    Object.assign(kw.game.me.body, { x: p.x - Math.sin(c.model.group.rotation.y) * 1.9, y: p.y + 0.05, z: p.z - Math.cos(c.model.group.rotation.y) * 1.9, vx: 0, vy: 0, vz: 0 });
+    kw.step(1 / 60, 30);
+  });
+  await until(page, () => {
+    const { game } = window.kidsWorld;
+    return game.critters.get(game.rideTarget)?.type === 'cragram';
+  });
+  await page.keyboard.press('q');
+  await until(page, () => window.kidsWorld.game.riding?.type === 'cragram');
+  // Flown with the keys, the camera turned towards the next gate, until it
+  // has gone through `gates` more of them (or no more than `most` seconds).
+  const fly = async (gates, most = 30) => {
+    await page.keyboard.down('w');
+    await page.keyboard.down('Space');
+    const got = await page.evaluate(
+      async (gates, most) => {
+        const kw = window.kidsWorld;
+        const g = kw.game;
+        const { room } = kw.session.link;
+        const from = g.lap?.start === undefined ? -1 : g.nextGate;
+        // (Not drawn on the way: seconds of it are hundreds of pictures.)
+        Object.defineProperty(kw.renderer, 'drawing', { get: () => false, set() {}, configurable: true });
+        let through = 0;
+        let was = g.nextGate;
+        for (let i = 0; i < most * 60 && through < gates; i++) {
+          // (The island counts gates too, from where it hears you are: it goes
+          // along with the page, ten times a second.)
+          if (i % 6 === 5) {
+            g.sendMove(true);
+            room.tick();
+            await new Promise((done) => setTimeout(done));
+          }
+          const b = g.riding.body;
+          const k = g.skyCourse.gates[g.nextGate];
+          const { line } = g.skyCourse;
+          const near = line.nearest(b.x, null, b.z);
+          const on = Math.hypot(k.x - b.x, k.z - b.z) < 14 || near.d > 14 ? { x: k.x + k.tx * 3, z: k.z + k.tz * 3 } : line.at(near.s + 9);
+          kw.renderer.view.yaw = Math.atan2(on.x - b.x, on.z - b.z) + Math.PI;
+          // (Up off the deck; then the wind of the course holds its height.)
+          if (b.flying) kw.input.keys?.delete?.('Space');
+          kw.step(1 / 60);
+          if (g.nextGate !== was) through++;
+          was = g.nextGate;
+        }
+        g.sendMove(true);
+        room.tick();
+        await new Promise((done) => setTimeout(done, 50));
+        Object.defineProperty(kw.renderer, 'drawing', { value: true, writable: true, configurable: true, enumerable: true });
+        kw.step(1 / 60);
+        return { from, through, next: g.nextGate, flying: g.riding?.body.flying, bar: document.getElementById('race').textContent };
+      },
+      gates,
+      most,
+    );
+    await page.keyboard.up('Space');
+    await page.keyboard.up('w');
+    return got;
+  };
+  const free = await fly(3);
+  assert.equal(free.through, 3, JSON.stringify(free));
+  assert.equal(free.flying, true);
+  assert.match(free.bar, /⏱️ 0:\d\dGate 3\/\d+/);
+  // Back on the deck, a race called with the button, everyone lined up.
+  await page.evaluate(() => {
+    const kw = window.kidsWorld;
+    const p = kw.game.skyCourse.perches.get('cragram');
+    Object.assign(kw.game.riding.body, { x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0, flying: false });
+    kw.step(1 / 60, 20);
+  });
+  await until(page, () => !document.getElementById('race-btn').hidden && document.getElementById('race-btn').textContent.includes('Race!'));
+  await page.click('#race-btn');
+  await until(page, () => window.kidsWorld.game.race?.phase === 'grid');
+  const { racers, robots } = await page.evaluate(() => {
+    const kw = window.kidsWorld;
+    kw.step(1 / 60, 3);
+    const up = [...kw.game.critters.values()].filter((c) => c.model.robot?.visible);
+    return { racers: kw.game.race.racers.length, robots: up.map((c) => c.type).sort() };
+  });
+  assert.equal(racers, 4);
+  assert.deepEqual(robots, ['kelpmane', 'lampwing', 'pufflewing'], 'a robot up on each of the others');
+  // (No need to wait the whole countdown out.)
+  await page.evaluate(() => {
+    const { round } = window.kidsWorld.session.link.room.race;
+    round.until = Date.now() + 1500;
+  });
+  await until(page, () => window.kidsWorld.game.race?.phase === 'race');
+  const raced = await fly(2);
+  assert.equal(raced.through, 2, JSON.stringify(raced));
+  assert.match(raced.bar, /🏁 Lap 1\/3.*of 4.*Gate 2\/\d+/);
+  // Whoever called it stops it, and the robots' dragons are off home.
+  await until(page, () => document.getElementById('race-btn').textContent.includes('Stop'));
+  await page.click('#race-btn');
+  await until(page, () => window.kidsWorld.game.race?.phase === 'done' || !window.kidsWorld.game.race);
+  assert.deepEqual(pageErrors, []);
+  await page.browserContext().close();
+});
+
 test('🔬 Micro Bricks from the toy box build with micro bricks: a click puts one down in the colour picked, a Big click a plate, a right-click takes them away, Undo puts them back, and a block of them picked up comes back whole', { skip }, async () => {
   const page = await openPlayer(base + '?p2p=1', { name: 'Tiny Mouse' });
   await makeIsland(page, { online: false });

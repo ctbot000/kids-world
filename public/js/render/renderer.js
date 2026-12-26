@@ -82,6 +82,7 @@ import { gigKey } from '../shared/gig/index.js';
 import { isVista } from './vista/themes.js';
 import { isReal } from './real.js';
 import { isLife } from './life/index.js';
+import { SkyCourseView } from './sky-course.js';
 import { realCreature } from './life/monsters.js';
 import { sendAhead } from './life/paint.js';
 import { isCartoon } from './cartoon.js';
@@ -563,6 +564,7 @@ export class Renderer {
     // Keep a sensible sideways view on tall, narrow screens.
     const wide = 2 * Math.atan(Math.tan((62 * Math.PI) / 360) / this.camera.aspect) * (180 / Math.PI);
     this.camera.fov = this.book ? this.bookFov() : Math.min(80, Math.max(58, wide));
+    this.baseFov = this.camera.fov;
     this.camera.updateProjectionMatrix();
     const post = this.post;
     if (post) {
@@ -1472,6 +1474,16 @@ export class Renderer {
   // it is to be.
   finishCamera(dt) {
     const v = this.view;
+    // On a racing dragon (game.js flyView): leaning into its turns, and seeing
+    // wider the faster it goes.
+    if (v.bank) this.camera.rotateZ(v.bank);
+    if (v.rush !== undefined && this.baseFov && !this.book) {
+      const fov = Math.min(96, this.baseFov * (1 + 0.2 * v.rush));
+      if (Math.abs(this.camera.fov - fov) > 0.02) {
+        this.camera.fov = fov;
+        this.camera.updateProjectionMatrix();
+      }
+    }
     // A blow landing, or the ground shaking under you (render/jolt.js).
     const jolt = this.jolted.update(dt);
     if (jolt.roll) this.camera.rotateZ(jolt.roll);
@@ -1485,6 +1497,14 @@ export class Renderer {
       const seen = 1 / (1 + jolt.zoom);
       cam.setViewOffset(wide, 1, (wide * (1 - seen)) / 2 - jolt.shiftX, (1 - seen) / 2 - jolt.shiftY + v.liftNow, wide * seen, seen);
     } else if (cam.view?.enabled) cam.clearViewOffset();
+  }
+
+  // A Dragon Race Island's course (shared/skyrace.js), its gates up in the
+  // air; null for any other island.
+  setCourse(course) {
+    this.course?.dispose();
+    this.course = course ? new SkyCourseView(course) : null;
+    if (this.course) this.scene.add(this.course.group);
   }
 
   // Whether blocks right in front of the camera dissolve (render/terrain.js):

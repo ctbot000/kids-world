@@ -34,6 +34,7 @@ export const MIST = {
   volcano: ['#ff7a1f', '#ffd23f'],
   park: ['#ffd23f', '#ff8fc8'],
   race: ['#fff07a', '#9fd8ff'],
+  skyrace: ['#ffc65a', '#7fc3dc'],
   zoo: ['#9bd44a', '#ffe27a'],
   escape: ['#a27bff', '#62e0d0'],
   flat: ['#8fe36b', '#a8e6ff'],

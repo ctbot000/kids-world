@@ -16,6 +16,7 @@ import { ArcadeSim, gameOfBlock, keyOf, REACH } from './arcade.js';
 import { BUILD_REACH, DefenseSim } from './defense.js';
 import { HideSeekSim } from './hideseek.js';
 import { RaceSim, raceTrack } from './race.js';
+import { skyCourse } from './skyrace.js';
 import { buildHouse, escapeHouse, houseCells, houseUsed, inHouse, puzzleAt, RESET_MS, useEscape } from './escape.js';
 import { GoSim, isGoBoard, REACH as GO_REACH } from './go.js';
 import { BLOCK_CM, cleanKit, IslandEnv, isKit, MAX_BOTS, MAX_KITS, problems, RobotSim, startFrom } from './robokit.js';
@@ -29,7 +30,7 @@ import { FIRE as BLAZE, Fires, strikeSpot } from './fire.js';
 import { blastEdit, findsTreasure, gemBlastEdit, growEdit, REACH as TAP_REACH, validCells } from './tools.js';
 import { cellHitsBody, BODY } from './physics.js';
 import { applyMicro, currentMicro, decodeMicro, isEmptyMicro, MAX_MICRO, packMicro, unpackMicro, validMicro } from './micro.js';
-import { World } from './world.js';
+import { lifelike, World } from './world.js';
 import { editPrice, friendPrice, grownWorld, isGrow, isLand, landCount, landPrice, landProblem, MANY_AT_ONCE, PAID_KINDS, raiseColumn, seaWanted, settleSea } from './grow.js';
 import { generate, hideGems, palette, SIZES } from './worldgen.js';
 import { buildIsle } from './isle-maps.js';
@@ -366,6 +367,7 @@ export class Room {
       if (isle || duel) made.world.name = duel ? `The soul of ${duel.name}` : islandName;
       this.world = made.world;
       this.critters = new CritterSim(s ^ 0x5bd1e995);
+      this.critters.perches = skyCourse(this.world)?.perches ?? null;
       this.critters.max = maxCritters(this.world);
       // (On a chapter of the isle told in challenges, its own animals first —
       // its monkeys, its lost chicks, Jinx — so there is always room for them.)
@@ -1637,6 +1639,11 @@ export class Room {
           this.notice(conn, riding.hooper ? `Someone is ${riding.type === 'rope' ? 'jumping with' : 'spinning'} ${riding.name}! Wait until it drops.` : `Someone is riding ${riding.name}! Wait until they get off.`, 'info');
           return;
         }
+        // Nor do a Dragon Race Island's racing dragons go.
+        if (riding && CRITTER_INFO[riding.type].racer) {
+          this.notice(conn, `${riding.name} is one of the island’s own racing dragons — they stay!`, 'info');
+          return;
+        }
         // The island's own dragon stays: the volcano island would not be
         // itself without it. (One brought tame from the toy box can go.)
         if (isWild(riding)) {
@@ -1983,7 +1990,8 @@ export class Room {
     if (this.trades.list.size) for (const t of this.trades.expire(now)) this.tradeOver(t, { late: true });
     // A race round a racing island's track, as it goes.
     if (this.race?.round) {
-      const drivers = new Set(this.critters.list.filter((c) => c.type === 'kart' && c.rider).map((c) => c.rider));
+      const { mounts } = this.race.course;
+      const drivers = new Set(this.critters.list.filter((c) => c.rider && mounts(c.type)).map((c) => c.rider));
       for (const fx of this.race.step(now, dt, where, drivers)) this.broadcast({ t: 'rcfx', ...fx });
       this.sendRace();
     }
@@ -3059,7 +3067,7 @@ export class Room {
     if (!def) return;
     const now = this.now();
     if (msg.cmd === 'start') {
-      if (!def.start(now, this.online, this.world.theme === 'real')) return;
+      if (!def.start(now, this.online, lifelike(this.world.theme))) return;
       this.broadcast({ t: 'dwave', k: 'start', wave: def.wave, by: p.id });
       this.sendDefense();
       return;
@@ -3288,10 +3296,11 @@ export class Room {
 
   // ------------------------------------------------ races
 
-  // A racing island's races (race.js), never saved: null on any other island.
+  // A racing island's races (race.js), or a Dragon Race Island's (skyrace.js),
+  // never saved: null on any other island.
   raceSim() {
     if (this.race === undefined) {
-      const track = raceTrack(this.world);
+      const track = raceTrack(this.world) ?? skyCourse(this.world);
       this.race = track ? new RaceSim(track) : null;
     }
     return this.race;
@@ -3299,18 +3308,20 @@ export class Room {
 
   // 🏁 Race! from someone driving a go-kart on a racing island (everyone in
   // a kart lines up, and the island's other karts race too, driven by the
-  // computer), or 🏳️ Stop from whoever called it or the island's owner.
+  // computer), or 🏳️ Stop from whoever called it or the island's owner. On a
+  // Dragon Race Island, its dragons for go-karts.
   raceOp(conn, p, msg) {
     const race = this.raceSim();
     if (!race) return;
     const now = this.now();
     if (msg.op === 'start') {
+      const { mounts, near, kind } = race.course;
       const kart = this.critters.list.find((c) => c.rider === p.id);
-      if (kart?.type !== 'kart') {
-        this.notice(conn, 'Get in a go-kart to start a race!', 'info');
+      if (!kart || !mounts(kart.type)) {
+        this.notice(conn, kind === 'sky' ? 'Climb on a dragon to start a race!' : 'Get in a go-kart to start a race!', 'info');
         return;
       }
-      const free = this.critters.list.filter((c) => c.type === 'kart' && !c.rider && !c.passengers?.some(Boolean) && Math.max(Math.abs(c.x - race.track.cx), Math.abs(c.z - race.track.cz)) <= 26);
+      const free = this.critters.list.filter((c) => mounts(c.type) && !c.rider && !c.passengers?.some(Boolean) && near(c, 1));
       const res = race.start(p.id, free, now);
       if (res.why === 'busy') this.notice(conn, 'A race is going already!', 'info');
       if (!res.ok) return;
@@ -4842,6 +4853,7 @@ export class Room {
     const seed = this.world.seed;
     this.rng = new Rng(seed ^ 0x27d4eb2d ^ (Number(save.savedAt) | 0));
     this.critters = new CritterSim(seed ^ 0x5bd1e995 ^ (Number(save.savedAt) | 0));
+    this.critters.perches = skyCourse(this.world)?.perches ?? null;
     this.critters.max = maxCritters(this.world);
     for (const c of Array.isArray(save.critters) ? save.critters.slice(0, this.critters.max) : []) {
       if (!CRITTER_INFO[c?.type] || ![c.x, c.y, c.z].every(finite)) continue;

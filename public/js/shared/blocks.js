@@ -682,6 +682,18 @@ export const DOORS = DOOR_COLORS.map(([key, name, color], i) => {
   furniture(id + DOOR_STEP, `door-${key}-open`, { name: `${name} Door`, color, after: id, category: false, sound: 'wood', door: 'open', solid: false });
   return shut;
 });
+// A roof's slope: from its foot at its front (turned to face you) up to the
+// top of the cell at its back. Put the next one up a step and back from the
+// last for as steep a roof as you like, and another row the other way round to
+// meet it. Of slates, of red tiles, and of turf with the grass still growing
+// on it, as the cottages of a Dragon Race Island have (shared/skyland.js).
+// After the brick wall.
+export const ROOFS = [
+  ['slate', 'Slate Roof', '#5f6875'],
+  ['tile', 'Red Tile Roof', '#c2573f'],
+  ['turf', 'Turf Roof', '#6aa84a'],
+].map(([key, name, color], i) => furniture(824 + i * 4, `roof-${key}`, { name, color, after: i ? 820 + i * 4 : BRICK_WALL, category: 'building', sound: key === 'turf' ? 'grass' : 'stone', roof: key }));
+export const [ROOF_SLATE, ROOF_TILE, ROOF_TURF] = ROOFS;
 // A campfire (render/campfire-model.js): a ring of stones round logs
 // leaning together, flames licking up out of them, sparks and smoke rising
 // and a soft crackle beside it. It lights up the camp at night and burns
@@ -935,6 +947,9 @@ export const isJewel = (id) => GEM_ROCK[id] === 1 || GEM_ITEMS.includes(id);
 // What fruit can hang from.
 export const TREE_PART = new Uint8Array(BLOCK_IDS);
 for (const id of [7, 8, 9, 24, 25, 46, 48, 49, 67, 68, ...WILD_TREES, ...TOON_TREES]) TREE_PART[id] = 1;
+// Roofs, whichever way they are turned.
+export const ROOF = new Uint8Array(BLOCK_IDS);
+for (const d of defs) if (d?.roof) ROOF[d.id] = 1;
 // Tent cloth, what makes a tent.
 export const CLOTH = new Uint8Array(BLOCK_IDS);
 for (const id of CLOTHS) CLOTH[id] = 1;

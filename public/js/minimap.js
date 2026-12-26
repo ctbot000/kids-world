@@ -287,6 +287,33 @@ export class MiniMap {
       ctx.imageSmoothingEnabled = false;
     }
 
+    // A Dragon Race Island's course (shared/skyrace.js): the way round it, its
+    // gates, and, up on a dragon, the one you are after.
+    if (g.skyCourse) {
+      const { line, gates } = g.skyCourse;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.lineWidth = 1.2 * u;
+      ctx.setLineDash([3 * u, 3 * u]);
+      ctx.beginPath();
+      for (let s = 0; s <= line.length; s += 6) {
+        const p = line.at(s);
+        ctx.lineTo(X(p.x), Y(p.z));
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const next = g.nextGate;
+      gates.forEach((q, i) => {
+        ctx.beginPath();
+        ctx.arc(X(q.x), Y(q.z), (i === next ? 4.4 : 2) * u, 0, Math.PI * 2);
+        ctx.fillStyle = i === next ? YOU : '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = (i === next ? 1.4 : 0.8) * u;
+        ctx.stroke();
+      });
+    }
+
     // The way you are looking, as a soft wedge as wide as the screen's view.
     // Yellow like you, because white disappears on snow. (Unlike the other
     // calls here, the gradient throws on a number that is not finite, and a

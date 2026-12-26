@@ -977,6 +977,33 @@ export class Sound {
         this.noise(0.35, { type: 'bandpass', freq: 700, sweep: 1600, q: 0.8, gain: 0.08, attack: 0.03 });
         for (let i = 0; i < 3; i++) this.tone(NOTE(86 + PENTA[i]), { at: 0.32 + i * 0.06, decay: 0.2, gain: 0.03 });
         break;
+      // The racing dragons (shared/skyrace.js): a Pufflewing's gruff croak, a
+      // Lampwing's soft trill, a Kelpmane's long bubbling call, a Cragram's bleat.
+      case 'pufflewing':
+        for (const at of [0, 0.16]) this.tone(210 * r(), { at, type: 'sawtooth', attack: 0.02, decay: 0.16, gain: 0.05, slide: 150, slideTime: 0.13, vibrato: 28 });
+        this.noise(0.22, { type: 'bandpass', freq: 620, q: 1.6, gain: 0.05, attack: 0.02 });
+        break;
+      case 'lampwing':
+        for (let i = 0; i < 6; i++) this.tone((620 + 90 * Math.sin(i * 1.4)) * r(), { at: i * 0.055, type: 'triangle', attack: 0.012, decay: 0.09, gain: 0.05 });
+        this.tone(NOTE(88), { at: 0.36, decay: 0.5, gain: 0.02 });
+        break;
+      case 'kelpmane':
+        this.tone(170 * r(), { type: 'triangle', attack: 0.07, decay: 0.75, gain: 0.08, slide: 330, slideTime: 0.4, vibrato: 9 });
+        for (let i = 0; i < 4; i++) this.tone((420 + Math.random() * 260), { at: 0.1 + i * 0.09, attack: 0.008, decay: 0.07, gain: 0.03, slide: 820, slideTime: 0.06 });
+        break;
+      case 'cragram':
+        this.tone(165 * r(), { type: 'sawtooth', attack: 0.04, decay: 0.55, gain: 0.055, slide: 135, slideTime: 0.45, vibrato: 13 });
+        this.noise(0.45, { type: 'bandpass', freq: 480, q: 1.1, gain: 0.05, attack: 0.05 });
+        break;
+      // One beat of a dragon's wings, and through a gate on a gust of wind: a
+      // rush of air and its lanterns ringing, a note higher each gate.
+      case 'flap':
+        this.noise(0.26, { type: 'lowpass', freq: 240 + (opts.speed ?? 10) * 12, sweep: 110, gain: 0.09, attack: 0.05 });
+        break;
+      case 'gate':
+        this.noise(0.55, { type: 'bandpass', freq: 500, sweep: 2100, q: 0.7, gain: 0.13, attack: 0.05 });
+        [0, 2, 4].forEach((k, i) => this.tone(NOTE(72 + PENTA[((opts.n ?? 0) + k) % PENTA.length] + 12 * (Math.floor((opts.n ?? 0) / PENTA.length) % 2)), { at: i * 0.07, type: 'triangle', decay: 0.45, gain: 0.045 }));
+        break;
       case 'roar':
         // The volcano island's great dragon: a deep, rumbling roar.
         this.tone(95 * r(), { type: 'sawtooth', attack: 0.08, decay: 0.9, gain: 0.07, slide: 150, slideTime: 0.35, vibrato: 18 });

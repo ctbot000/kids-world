@@ -68,7 +68,7 @@ import { dinnerServed, EMOTE_TRICKS, hearsay, makePet, placePet, petPose, sendTo
 import { BODY, BOUNCE, bodyOverlapsSolid, cellHitsBody, keepApart, makeBody, MOVE, onTrampoline, SCOOT, stepBody, unstick } from './shared/physics.js';
 import { raycast } from './shared/raycast.js';
 import { freeSpot, scootsAt, seatNear, seatOf, seatPose, standUpAt, teaTableNear, tubsShared } from './shared/seats.js';
-import { getOffAt, rideState, startRide, stepRide } from './shared/riding.js';
+import { getOffAt, gusted, rideState, startRide, stepRide } from './shared/riding.js';
 import { isValidCode } from './shared/codes.js';
 import { PROTOCOL } from './shared/room.js';
 import { RUMBLE_MS, SPLASH_HOT_MS, SPLASH_R } from './shared/volcano.js';
@@ -77,6 +77,7 @@ import { gearMove, isAimed, METEOR_FALL_MS, ownedAimed, POTION, ROD_LOB_MS, weap
 import { flyShot, makeShot } from './shared/aim.js';
 import { facingFromYaw, STAMPS } from './shared/stamps.js';
 import { cleanRace, COUNT_MS, lapStep, lapTime, ordinal, raceTrack } from './shared/race.js';
+import { skyCourse, skyStep, windAt } from './shared/skyrace.js';
 import { doorOpen, escapeHouse, puzzleNear, roomAt } from './shared/escape.js';
 import { underTent } from './shared/tents.js';
 import { applyCells, buildEdit, doorEdit, drillEdit, emptied, findsTreasure, harvestEdit, hillEdit, mowEdit, paintEdit, paintVanEdit, pickEdit, REACH, stampEdit, waterEdit } from './shared/tools.js';
@@ -120,6 +121,8 @@ export const HILL_MODES = [
 const WHIRL_SECONDS = 3.2;
 // How fast left and right turn you round looking through your own eyes (radians a second).
 const TURN_SPEED = 2.4;
+// How fast pushing sideways turns you up on a racing dragon, flying ahead.
+const SOAR_TURN = 1.5;
 // Watching an island unseen, how fast you fly about (blocks a second), and
 // how much faster running (Ctrl or R) or backed far off; and how far past
 // its edges and above it you can go.
@@ -1348,6 +1351,9 @@ export class Game extends EventTarget {
     }
     // A racing island's track, to time laps round (race.js).
     this.raceTrack = raceTrack(this.world);
+    // A Dragon Race Island's course, its gates in the air (skyrace.js).
+    this.skyCourse = skyCourse(this.world);
+    this.renderer.setCourse(this.skyCourse);
     this.lap = null;
     // An escape island's escape house, its puzzles to use (escape.js).
     this.escapeHouse = escapeHouse(this.world);
@@ -1453,7 +1459,8 @@ export class Game extends EventTarget {
       if (!crossed) this.renderer.view.yaw = over.place.yawFromHome(this.renderer.view.yaw);
     } else this.renderer.view.yaw = view ? yaw : Math.PI * 0.9;
     if (view) {
-      this.renderer.view.pitch = ARRIVE_PITCH;
+      // (Down over the landing deck of a Dragon Race Island, not up at a gate.)
+      this.renderer.view.pitch = this.skyCourse ? 0.3 : ARRIVE_PITCH;
       this.me.yaw = yaw + Math.PI;
     }
     // The island hears which monster figures you have, for the bop bonus of
@@ -7772,6 +7779,12 @@ export class Game extends EventTarget {
     // A little hop up onto its back.
     ride.hop = { t: 0, x: b.x, y: b.y, z: b.z };
     this.riding = ride;
+    // Room to see a racing dragon and the way ahead of it.
+    if (ride.r.soar) {
+      const v = this.renderer.view;
+      ride.viewWas = v.goal?.dist ?? v.dist;
+      v.goal = { dist: Math.max(ride.viewWas, 10), pitch: 0.2 };
+    }
     // Its own hearts, for the bar by yours (ui.js renderHp): full, until the
     // island says a bump has taken some.
     entry.rideHearts = entry.rideHearts ?? RIDE_HEARTS;
@@ -7799,9 +7812,10 @@ export class Game extends EventTarget {
       this.profile.count('drives');
     } else {
       const how = this.touch ? 'Tap 👋 Get off to get down.' : 'Press Q to get off.';
+      const soar = `Hold jump to take off! Push ahead to gather speed, sideways to turn, and ${this.touch ? '⬇️' : 'Shift'} to dive.${this.skyCourse ? ' Follow the arrow through the gates!' : ''}`;
       const trick =
         { leap: 'Jump to leap!', spout: 'Jump to blow water!', spray: 'Jump to spray water!' }[ride.r.trick] ??
-        (ride.r.air ? `Hold jump to fly up, and ${this.touch ? '⬇️' : 'Shift'} to come down!` : 'Jump to jump!');
+        (ride.r.soar ? soar : ride.r.air ? `Hold jump to fly up, and ${this.touch ? '⬇️' : 'Shift'} to come down!` : 'Jump to jump!');
       // A dragon bops from the saddle: fire at whatever is ahead (attack above).
       const fire = entry.type === 'dragon' ? ` Bop (${this.touch ? '👊' : 'X'}) to breathe fire!` : '';
       this.emit('toast', { icon: info.icon, text: `You are riding ${name}! ${trick}${fire} ${how}` });
@@ -7827,6 +7841,7 @@ export class Game extends EventTarget {
     const ride = this.riding;
     if (!ride) return;
     this.riding = null;
+    if (ride.viewWas !== undefined) this.renderer.view.goal = { dist: ride.viewWas, pitch: this.renderer.view.pitch };
     const at = getOffAt(this.world, ride);
     const b = this.me.body;
     // Out of a helicopter or a balloon up in the air, you fly — but never
@@ -8015,12 +8030,17 @@ export class Game extends EventTarget {
     const ride = this.riding;
     const me = this.me;
     // On the grid for 3, 2, 1… nobody goes till GO.
-    const move = this.raceFrozen() ? { x: 0, y: 0 } : this.steer(input.readMove(), dt);
+    const frozen = this.raceFrozen();
+    const move = frozen ? { x: 0, y: 0 } : this.steer(input.readMove(), dt);
+    const soaring = Boolean(ride.r.soar && ride.body.flying);
+    // Up on a racing dragon, sideways as you push on ahead turns you.
+    if (soaring && move.y > 0.2) this.renderer.view.yaw -= move.x * SOAR_TURN * dt;
     const yaw = this.renderer.view.yaw;
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
+    const wind = soaring && this.skyCourse && !frozen ? windAt(this.skyCourse, me.body.x, me.body.y, me.body.z, ride.body.vx, ride.body.vz) : 0;
     // Down (Shift, or ⬇️) dives at sea (and gets off on land: see pressDown).
-    const ev = stepRide(this.world, ride, { mx: fx * move.y + -fz * move.x, mz: fz * move.y + fx * move.x, jump: input.jump, down: input.down, run: input.run }, dt, { ramps: this.ramps });
+    const ev = stepRide(this.world, ride, { mx: fx * move.y + -fz * move.x, mz: fz * move.y + fx * move.x, jump: input.jump && !frozen, down: input.down && !frozen, run: input.run, wind }, dt, { ramps: this.ramps });
     const r = ride.body;
     // Rolling along rails, the camera swings round behind you the way you
     // are going, as on a roller coaster: pushing ahead keeps you going ahead.
@@ -8066,7 +8086,8 @@ export class Game extends EventTarget {
     if (ev.dig) this.drill(ev.dig);
     if (ev.paint) this.paintTrail(ev.paint);
     if (ev.mow) this.mow(ev.mow);
-    if (this.raceTrack) this.timeLap(r);
+    if (this.raceTrack) this.timeLap(lapStep(this.lapClock(), this.raceTrack, r.x, r.y, r.z, performance.now()));
+    else if (this.skyCourse && ride.r.soar) this.flyGates(b, dt);
     // Along the rails: clickety-clack over each rail, a clunk at the end of the line.
     if (ev.rolled) {
       this.railed += ev.rolled;
@@ -8116,6 +8137,14 @@ export class Game extends EventTarget {
         this.stepAcc = 0;
         this.sound.play('hoof', { big: ride.type === 'elephant' || ride.type === 'polarbear' });
         this.profile.count('steps');
+      }
+    }
+    // A racing dragon's wings, now and then as it glides.
+    if (soaring) {
+      this.stepAcc += dt * (r.vy > 2 ? 1.6 : 1);
+      if (this.stepAcc > 0.95) {
+        this.stepAcc = 0;
+        this.sound.play('flap', { speed });
       }
     }
     // A unicorn leaves sparkles where it goes.
@@ -8202,22 +8231,82 @@ export class Game extends EventTarget {
   // starts it, and crossing it again after going all the way round tells
   // you your time, and whether it is your best on this island yet (kept in
   // this browser).
-  timeLap(r) {
-    const key = `${this.world.name}|${this.world.seed}`;
-    if (this.lap?.id !== this.riding.id) this.lap = { id: this.riding.id, best: load('laps', {})[key] };
-    const ev = lapStep(this.lap, this.raceTrack, r.x, r.y, r.z, performance.now());
+  timeLap(ev) {
     if (!ev) return;
-    if (ev.lap !== undefined) this.profile.count('laps');
+    const key = this.lapKey;
+    if (ev.lap !== undefined) this.profile.count(this.skyCourse ? 'skylaps' : 'laps');
     // In a race, the race tells you how you are doing instead (raceFx).
     if (this.racing) return;
     if (ev.start) {
-      this.emit('toast', { icon: '🏁', text: 'Go! Your lap clock is running — all the way round and back over the line!' });
+      this.emit('toast', { icon: '🏁', text: this.skyCourse ? 'Go! Your lap clock is running — through every gate and back to this one!' : 'Go! Your lap clock is running — all the way round and back over the line!' });
       this.sound.play('ding');
       return;
     }
+    if (ev.lap === undefined) return;
     if (ev.best) save('laps', { ...load('laps', {}), [key]: ev.lap });
     this.emit('toast', { icon: ev.best ? '🏆' : '🏁', text: `Lap: ${lapTime(ev.lap)}${ev.best ? ' — your best yet!' : ` (your best: ${lapTime(this.lap.best)})`}` });
     this.sound.play(ev.best ? 'fanfare' : 'ding');
+  }
+
+  get lapKey() {
+    return `${this.world.name}|${this.world.seed}`;
+  }
+
+  // Your lap clock on what you are riding, a new one for each.
+  lapClock() {
+    if (this.lap?.id !== this.riding.id) this.lap = { id: this.riding.id, best: load('laps', {})[this.lapKey] };
+    return this.lap;
+  }
+
+  // Up on one of a Dragon Race Island's dragons, round its gates
+  // (skyrace.js): each one you go through blows a gust of wind behind you.
+  flyGates(b, dt) {
+    const c = this.skyCourse;
+    const now = performance.now();
+    const clock = this.lapClock();
+    // In a race it is the island that counts your gates: where its count and
+    // yours are not the same a while (one of you just missed one), its.
+    const mine = this.racing && this.race.phase === 'race' ? this.race.racers.find((q) => q.pid === this.pid) : null;
+    if (mine && (mine.next ?? 0) !== (clock.next ?? 0)) {
+      this.gatesOff = (this.gatesOff ?? 0) + dt;
+      if (this.gatesOff > 1.2) Object.assign(clock, { next: mine.next ?? 0, was: undefined });
+    } else this.gatesOff = 0;
+    const ev = skyStep(clock, c.gates, b.x, b.y, b.z, now);
+    if (!ev) return;
+    gusted(this.riding);
+    this.renderer.course?.through(ev.gate);
+    this.sound.play('gate', { n: ev.gate });
+    const g = c.gates[ev.gate];
+    this.renderer.effects.sparkles(g.x, g.y, g.z, 14, ['#fff3c4', '#ffd35a', '#ffffff', '#ffb870']);
+    this.timeLap(ev);
+  }
+
+  // The gate you are after, up on one of its dragons: -1 with none.
+  get nextGate() {
+    if (!this.skyCourse || !this.riding?.r.soar) return -1;
+    return this.lap?.id === this.riding.id ? (this.lap.next ?? 0) : 0;
+  }
+
+  // How flying a racing dragon looks: the camera leaning into its turns and
+  // drawing wider with its speed, its gates, and the wind past you.
+  flyView(dt) {
+    const v = this.renderer.view;
+    const ride = this.riding?.r.soar && this.riding.body.flying ? this.riding : null;
+    const b = ride?.body;
+    const speed = b ? Math.hypot(b.vx, b.vz) : 0;
+    if (ride || v.rush) {
+      const rush = ride ? Math.min(1, Math.max(0, (speed - 9) / 13)) * (this.renderer.joltScale < 1 ? 0.4 : 1) : 0;
+      v.rush = (v.rush ?? 0) + (rush - (v.rush ?? 0)) * Math.min(1, dt * 2.5);
+      if (!ride && v.rush < 0.004) v.rush = 0;
+      const d = ride ? ride.yaw - (ride.wasYaw ?? ride.yaw) : 0;
+      if (ride) ride.wasYaw = ride.yaw;
+      const turning = (d - Math.PI * 2 * Math.floor((d + Math.PI) / (Math.PI * 2))) / Math.max(dt, 1e-3);
+      // (Hardly at all for whoever asked their computer for less motion.)
+      const bank = Math.min(0.13, Math.max(-0.13, turning * 0.075)) * v.rush * this.renderer.joltScale;
+      v.bank = (v.bank ?? 0) + (bank - (v.bank ?? 0)) * Math.min(1, dt * 3);
+      if (!ride && Math.abs(v.bank) < 1e-3) v.bank = 0;
+    }
+    this.renderer.course?.update(dt, { next: this.nextGate, rider: b ? { x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz } : null, camera: this.renderer.camera });
   }
 
   // ------------------------------------------------ the escape house
@@ -8297,8 +8386,13 @@ export class Game extends EventTarget {
   // A race round a racing island's track (shared/race.js), as the island
   // tells of it, each time it changes.
   setRace(raw) {
+    const was = this.race?.phase;
     this.race = cleanRace(raw);
     this.raceAt = performance.now();
+    // Which dragons have a robot up (skyrace.js).
+    this.robots = new Set(this.skyCourse ? (this.race?.racers ?? []).filter((q) => q.pid === undefined).map((q) => Number(q.key.slice(1))) : []);
+    // Off from the first gate, whatever your clock was doing before.
+    if (this.skyCourse && this.race?.phase === 'race' && was === 'grid') this.lap = null;
     this.emit('race');
   }
 
@@ -8312,18 +8406,24 @@ export class Game extends EventTarget {
   get racing() {
     const r = this.race;
     if (!r || r.phase === 'done') return false;
-    return r.racers.some((q) => q.pid === this.pid && !q.done) || (r.phase === 'grid' && this.riding?.type === 'kart');
+    return r.racers.some((q) => q.pid === this.pid && !q.done) || (r.phase === 'grid' && this.onRacer);
+  }
+
+  // Up on what races here: a go-kart, or on a Dragon Race Island a dragon.
+  get onRacer() {
+    const type = this.riding?.type;
+    return Boolean(type) && (this.skyCourse ? this.skyCourse.mounts(type) : type === 'kart');
   }
 
   // The countdown before GO, when nobody on the grid moves.
   raceFrozen() {
-    return this.race?.phase === 'grid' && this.riding?.type === 'kart' && this.raceLeft() <= COUNT_MS;
+    return this.race?.phase === 'grid' && this.onRacer && this.raceLeft() <= COUNT_MS;
   }
 
-  // Whether 🏁 Race! can be called: driving a go-kart on a racing island
-  // with no race going.
+  // Whether 🏁 Race! can be called: driving a go-kart on a racing island (or
+  // up on a dragon, on theirs) with no race going.
   canCallRace() {
-    return Boolean(this.raceTrack) && this.riding?.type === 'kart' && !(this.race && this.race.phase !== 'done');
+    return Boolean(this.raceTrack ?? this.skyCourse) && this.onRacer && !(this.race && this.race.phase !== 'done');
   }
 
   raceStart() {
@@ -8352,7 +8452,7 @@ export class Game extends EventTarget {
       case 'start': {
         this.sound.play('fanfare');
         const who = msg.by === this.pid ? 'You called a race!' : `${this.players.get(msg.by)?.name ?? 'A friend'} called a race!`;
-        toast('🏁', `${who} Get in a go-kart and line up behind the finish line — three laps!`);
+        toast('🏁', this.skyCourse ? `${who} Climb on a dragon by the landing deck — three laps, through every gate!` : `${who} Get in a go-kart and line up behind the finish line — three laps!`);
         break;
       }
       case 'go':
@@ -8377,7 +8477,7 @@ export class Game extends EventTarget {
       }
       case 'end': {
         if (msg.why === 'stopped') toast('🏳️', 'The race was stopped. Call another any time!');
-        else if (msg.why === 'empty' && !msg.results.length) toast('🏁', 'Nobody lined up in a go-kart, so there was no race.');
+        else if (msg.why === 'empty' && !msg.results.length) toast('🏁', this.skyCourse ? 'Nobody was up on a dragon, so there was no race.' : 'Nobody lined up in a go-kart, so there was no race.');
         const me = msg.results.find((q) => q.pid === this.pid);
         if (me && !msg.why?.match(/stopped/)) {
           const coins = { 1: 5, 2: 3, 3: 1 }[me.place] ?? 0;
@@ -9946,6 +10046,7 @@ export class Game extends EventTarget {
     this.updatePartySong();
     this.updateLines(dt);
     this.updateCritters(dt);
+    this.flyView(dt);
     this.seatPassengers(dt);
     this.updatePets(dt);
     this.updateMonsters(dt);
@@ -10373,7 +10474,7 @@ export class Game extends EventTarget {
       // A jump rope in someone's hands is drawn there (render/avatar.js).
       if (c.type === 'rope' && (c.hooper || state === 'hoop')) m.group.visible = false;
       // A go-kart racing with nobody in it has the computer's driver at the wheel.
-      if (m.robot) m.robot.visible = state === 'race' && !c.rider;
+      if (m.robot) m.robot.visible = (state === 'race' || Boolean(this.robots?.has(c.id))) && !c.rider;
       if (m.group.visible) {
         const ground = this.renderer.groundUnder(s.x, s.y, s.z);
         m.update(dt, state, moving, ground === null ? 9 : s.y - ground);

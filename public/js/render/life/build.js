@@ -301,7 +301,105 @@ const flower = (c, d, u, v, r, petal, turn) => {
   w.disc(x, y, z, d, u, v, r * 0.34, paperOf([222, 178, 92]), { lift: 0.0024, sides: 8 });
 };
 
+// A roof's slope (blocks.js ROOFS): from its foot, at its front, up to the
+// top of the cell at its back, in courses of slates or tiles each lying over
+// the one below it, or a mat of turf with its grass blowing about. Drawn with
+// what is built, not the furniture: a roof is seen from far off.
+const slateOf = [104, 114, 128];
+const tileOf = [186, 88, 62];
+const turfOf = [104, 138, 66];
+const board = made('planks', [150, 124, 98]);
+function slope(c, kind) {
+  const { w, world, x, y, z, id } = c;
+  const { front } = B.BLOCKS[id];
+  // Up it is -z in here, its foot at +z.
+  w.place(x + 0.5, y, z + 0.5, [PI / 2, 0, -PI / 2, PI][front]);
+  // Its underside, and its ends, where nothing goes on beside it.
+  const up = -PI / 4;
+  const side = [[0, -1], [1, 0], [0, 1], [-1, 0]][front];
+  const goesOn = (s) => B.BLOCKS[world.get(x + side[0] * s, y, z + side[1] * s)]?.front === front;
+  const L = Math.SQRT2;
+  w.place(0, 0.5, 0, 0, { lean: -up });
+  w.box(-0.5, -0.075, -L / 2, 0.5, -0.02, L / 2, board, { r: 0.004 });
+  const h = (i, k) => hash3(x * 9 + i, y * 13 + k, z * 9 + front);
+  if (kind === 'turf') {
+    // One sheet of grass from cell to cell: how high it lies and how green it
+    // is come from where it is in the world, so no seams show.
+    const at = (a, b) => {
+      const [X, Y, Z] = w.world(a, 0, b);
+      const q = X + Z * 1.7 + Y * 2.3;
+      return 0.5 + 0.25 * sin(X * 1.9 + Z * 1.3 + Y) + 0.25 * sin(Z * 2.7 - X * 0.8 + q * 0.3);
+    };
+    const sod = made('wool', turfOf.map((q) => q * 0.8), { rough: 1.1 });
+    w.sheet((u, v) => {
+      const [a, b] = [u - 0.5, (0.5 - v) * (L + 0.02)];
+      return [a, 0.05 + 0.075 * at(a, b), b];
+    }, 6, 8, sod, { both: true });
+    w.box(-0.5, -0.02, L / 2 - 0.05, 0.5, 0.06, L / 2 + 0.02, made('wool', [92, 74, 50], { rough: 1.1 }), { r: 0.02 });
+    for (let i = 0; i < 90; i++) {
+      const [a, b] = [h(i, 2) - 0.5, (h(i, 3) - 0.5) * L];
+      const green = at(a, b);
+      const tall = 0.12 + 0.2 * h(i, 4) * (0.6 + 0.8 * green);
+      const wide = 0.012 + 0.012 * h(i, 8);
+      const dry = h(i, 9) > 0.86;
+      const blade = made('wool', dry ? [176, 160, 88] : turfOf.map((q, k) => q * (0.72 + 0.4 * h(i, 5) + 0.3 * green) + (k === 1 ? 12 : 0)), { rough: 1 });
+      const turn = h(i, 6) * PI;
+      const [cx, cz] = [cos(turn) * wide, sin(turn) * wide];
+      // (Up, not out from the slope of it: grass grows up.)
+      const [lx, ly, lz] = [(h(i, 7) - 0.5) * 0.12, tall * 0.8, -tall * 0.6 + 0.05 * h(i, 10)];
+      const y0 = 0.05 + 0.075 * green;
+      const n = [0, 0.8, 0.6];
+      const ids = [[a - cx, y0, b - cz], [a + cx, y0, b + cz], [a + lx, y0 + ly, b + lz]].map(([px, py, pz], k) => w.v(px, py, pz, ...n, k * 0.02, py, blade));
+      w.tri(ids[0], ids[1], ids[2]);
+      w.tri(ids[2], ids[1], ids[0]);
+    }
+  } else {
+    const slate = kind === 'slate';
+    const rows = slate ? 5 : 4;
+    const cols = slate ? 4 : 5;
+    const deep = L / rows;
+    for (let i = 0; i < rows; i++) {
+      // (From the foot of it up; every other row half a slate along.)
+      const foot = L / 2 - i * deep;
+      const shift = slate && (i + y * rows) % 2 ? 0.5 / cols : 0;
+      for (let j = shift ? -1 : 0; j < cols; j++) {
+        const a = max(-0.5, -0.5 + j / cols + shift) + 0.004;
+        const b = min(0.5, -0.5 + (j + 1) / cols + shift) - 0.004;
+        if (b - a < 0.02) continue;
+        const own = h(i * 7 + j + 20, 8);
+        const mat = made(slate ? 'stone' : 'plaster', (slate ? slateOf : tileOf).map((q) => q * (0.78 + 0.4 * own)), { rough: slate ? 0.75 : 0.95 });
+        const low = foot + 0.03 + 0.012 * h(i * 7 + j, 9);
+        if (slate) {
+          w.place(0, 0, low, 0, { lean: 0.07 });
+          w.box(a, -0.01, -deep - 0.06, b, 0.024, 0, mat, { r: 0.004 });
+          w.back();
+        } else {
+          // Each tile bowed across, as half a pipe is.
+          w.place((a + b) / 2, -0.015, low, 0, { lean: 0.09 });
+          w.sheet((u, v) => {
+            const q = (u - 0.5) * PI;
+            return [sin(q) * (b - a) * 0.5, 0.012 + cos(q) * 0.062, -v * (deep + 0.05)];
+          }, 6, 1, mat, { both: true });
+          w.back();
+        }
+      }
+    }
+  }
+  w.back();
+  // A board along each end of it.
+  for (const s of [-1, 1]) {
+    if (goesOn(s)) continue;
+    w.place(s * 0.5, 0.5, 0, 0, { lean: -up });
+    w.box(-0.03, -0.12, -L / 2 - 0.02, 0.03, 0.07, L / 2 + 0.02, darkWood, { r: 0.008 });
+    w.back();
+  }
+  w.back();
+}
+
 const BLOCK = {
+  'roof-slate': (c) => slope(c, 'slate'),
+  'roof-tile': (c) => slope(c, 'tile'),
+  'roof-turf': (c) => slope(c, 'turf'),
   stone: (c) => cube(c, stoneWall),
   'brick-wall': (c) => cube(c, brick),
   planks: (c) => cube(c, oak),
@@ -724,11 +822,12 @@ export function builtIn(world, x0, z0, x1, z1) {
         const id = blocks[base + y];
         if (!id) continue;
         const kind = B.KIND[id];
-        // (A special brick is drawn as on any island: ../special/.)
-        if ((kind !== B.K_SOLID && kind !== B.K_GLASS) || B.SPECIAL[id]) continue;
+        // (A roof is furniture, but drawn with what is built. A special brick
+        // is drawn as on any island: ../special/.)
+        if ((kind !== B.K_SOLID && kind !== B.K_GLASS && !B.ROOF[id]) || B.SPECIAL[id]) continue;
         const gems = GEMS[id];
         if (NATURAL[id] && !gems) continue;
-        const key = B.BLOCKS[id].key;
+        const key = B.ROOF[id] ? `roof-${B.BLOCKS[id].roof}` : B.BLOCKS[id].key;
         const draw = BLOCK[key];
         if (!draw && (isCrown(id) || B.TREE_PART[id] || B.isTreeFoot(id) || id === B.CACTUS || id === B.BOULDER || id === B.LOGS || id === B.BRAMBLE)) continue;
         let any = false;

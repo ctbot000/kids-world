@@ -32,7 +32,7 @@ export const LAND = { sea: 0, beach: 1, shingle: 2, rock: 3, meadow: 4, wood: 5,
 
 // How far each spot is from the nearest one marked (1) in `mask`, in
 // blocks: two passes over the map, near enough round for a coast.
-function distances(mask, W, D) {
+export function distances(mask, W, D) {
   const d = new Float32Array(W * D);
   for (let i = 0; i < d.length; i++) d[i] = mask[i] ? 0 : 1e6;
   const q = Math.SQRT2;
@@ -69,7 +69,7 @@ function distances(mask, W, D) {
 // time: each picks up earth where it runs fast and lays it down where it
 // slows, wearing gullies into the slopes and filling their feet. `worn` says
 // how much of it each spot takes (none on the beach or the meadow).
-function rain(h, worn, W, D, rng, drops) {
+export function rain(h, worn, W, D, rng, drops) {
   const at = (x, z) => {
     const i = floor(x);
     const j = floor(z);

@@ -137,6 +137,7 @@ import { bodyOverlapsSolid, makeBody, MOVE as BODY_MOVE, pushOut, shove, stepBod
 import { MAX_LEVEL } from './levels.js';
 import { Rng } from './rng.js';
 import { underTent } from './tents.js';
+import { lifelike } from './world.js';
 
 // Your HP (hit points): BASE_HP at level 1 and HP_PER_LEVEL more with each
 // level up (levels.js), so the higher your level the more bumps you can take.
@@ -812,7 +813,7 @@ export class MonsterSim {
   // and a Mummy only on a desert island. Now and then it is a beast (see WILD).
   // A Real Island has kinds of its own (see WILDLIFE).
   pickKind(night, theme = null) {
-    if (theme === 'real') {
+    if (lifelike(theme)) {
       let r = this.kindRng.next();
       for (const [kind, share] of Object.entries(WILDLIFE[night ? 'night' : 'day'])) {
         if (r < share) return kind;

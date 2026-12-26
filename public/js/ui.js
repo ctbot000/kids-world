@@ -29,6 +29,7 @@ import { CLOTHES, canPay, diamondsIn, fixPrice, GEAR, isAimed, isBroken, levelDo
 import { STAMPS } from './shared/stamps.js';
 import { PASSWORD_MAX, PASSWORD_MIN, passwordProblem, REPORT_TEXT_MAX, TELL_US_LEVEL, USERNAME_MAX, USERNAME_MIN, usernameProblem, WISH_TEXT_MAX } from './shared/keeper.js';
 import { ACCESSORIES, ANIMALS, CHAT_MAX, cleanChat, cleanIslandName, cleanLook, cleanName, EMOTES, BODIES, buildOf, FACES, FUR_COLORS, GENDERS, GROWN_UP, HAIR_COLORS, HAIRS, HATS, headOf, HEADS, heightOf, HEIGHTS, ISLAND_NAME_MAX, isPerson, isValidName, langOf, lookHair, lookIcon, lookTall, NAME_MAX, PET_COATS, petKind, PETS, petYours, PHRASES, randomPetName, SHIRT_COLORS, SKIN_TONES, STICKERS as STICKER_EMOJI, randomIslandName, randomName } from './shared/words.js';
+import { lifelike } from './shared/world.js';
 import { SIZES, THEMES } from './shared/worldgen.js';
 import { blockPrice, friendPrice, isGrow, MANY_AT_ONCE } from './shared/grow.js';
 import { COUNT_MS, lapTime, ordinal, RACE_MS } from './shared/race.js';
@@ -404,7 +405,7 @@ export class UI {
 
   icon(id) {
     // (On a Real Island, a photo of the real thing.)
-    const real = this.handlers.theme?.() === 'real';
+    const real = lifelike(this.handlers.theme?.());
     const key = real ? `real ${id}` : id;
     let entry = this.icons.get(key);
     if (!entry) {
@@ -918,7 +919,8 @@ export class UI {
       const draw = () => {
         sizeHead.hidden = theme === 'grow';
         sizes.hidden = theme === 'grow';
-        defenseRow.hidden = theme === 'grow';
+        // (Nor has a Dragon Race Island, all cliffs and stairs.)
+        defenseRow.hidden = theme === 'grow' || theme === 'skyrace';
         grid.replaceChildren(
           ...THEMES.map((t) =>
             h(
@@ -3101,6 +3103,7 @@ export class UI {
           card('🚁', 'Fly', ['Get in the helicopter or the hot-air balloon and hold jump (', h('kbd', {}, 'Space'), ') to fly up, and ⬇️ (', h('kbd', {}, 'Shift'), ') to come down. Friends can hop on too: two in the helicopter, four in the balloon.']),
           card('🎡', 'Fun park', ['A 🎡 Fun Park Island has a roller coaster, a Ferris wheel and a merry-go-round. Walk up to one and tap Hop on (or press ', h('kbd', {}, 'Q'), ') to ride with your friends. Hop in the roller coaster’s train while it waits at the station: up the lift hill, down the drop and round the loop it goes, and you get off back at the station.']),
           card('🏁', 'Racing', ['A 🏁 Racing Island has a race track with 🏎️ go-karts waiting on the grid. Hop in one and drive over the checkered finish line to start your lap clock, go all the way round, and cross it again to see your lap time. To race, tap 🏁 Race! in your kart: everyone in a go-kart lines up behind the line, the computer drives the karts left over, and after 3, 2, 1, GO! it is three laps — first over the line wins!']),
+          card('🐉', 'Dragon racing', ['A 🐉 Dragon Race Island has four racing dragons waiting on its landing deck: a Pufflewing turns the quickest, a Lampwing keeps its speed the longest, a Kelpmane is the fastest flat out, and a Cragram dives and climbs the best. Climb on one, hold jump to take off, push ahead to gather speed and dive to go faster still. Fly through the ring that glows: each gate blows you on, and the arrow points to the next. All the way round is a lap. Tap 🏁 Race! while you ride to race your friends and the robots, three laps, first home wins!']),
           card('🔐', 'Escape house', ['A 🔐 Escape Island has an escape house of three locked rooms. Walk up to a puzzle and press ', h('kbd', {}, 'Q'), ' (or tap 👆 Press, 📦 Open or 🔢 Turn): in room 1, press the buttons in the order the stars over 1, 2, 3, 4 show; in room 2, open the crate the treasure map marks with an X to find the key; in room 3, count the stars of each colour and turn each dial to its number. Solve them together with friends! When everyone has left, it locks up again with new puzzles.']),
           card('🦒', 'Zoo', ['A 🦒 Zoo Island has a big zoo: come in under the ZOO gate, past the café and the gift shop, and walk the loop of path round the exhibits — giraffes, zebras and a rhino on the savanna, lions on their rock, elephants, tigers, pandas, a polar bear, penguins and hippos (take the steps down to look in under the water), kangaroos, monkey island and the flamingo lagoon. Open the petting farm’s gate to go in and pet the animals. Lions, tigers, zebras, hippos, rhinos and pandas can be ridden, and they are all in the toy box too!']),
           card('🌱', 'Grow Island', ['A 🌱 Grow Island starts as open sea, without one block of land. Swim to where you want land and tap 🌱 Buy land (or press ', h('kbd', {}, 'K'), '): one block of ground rises where the green box shows, beside the land you have. Everything from the toy box costs coins there, each thing its own price (shown on it), and goes down one block at a time: no stamps, no Hills. Undo gives the coins back. The 🪙 by the island’s name is everything everyone has spent on it. Keep buying and the sea grows round your land, as far as you like!']),
@@ -5663,22 +5666,30 @@ export class UI {
     if (count.hidden === Boolean(big)) count.hidden = !big;
     const secs = Math.ceil(left / 1000);
     const going = r?.phase === 'race' ? Math.floor((RACE_MS - left) / 1000) : 0;
-    const key = r ? `${r.phase}|${secs}|${going}|${r.racers.map((q) => `${q.key}:${q.lap}:${q.place}`).join()}` : '';
+    // Up on a dragon round its gates (shared/skyrace.js): which one is next,
+    // and, with no race on, your own lap clock.
+    const sky = g?.nextGate >= 0 ? g.skyCourse.gates.length : 0;
+    const gate = sky ? (g.lap?.start === undefined ? 'To the first gate' : `Gate ${g.nextGate || sky}/${sky}`) : '';
+    const own = sky && !r && g.lap?.start !== undefined ? Math.floor((performance.now() - g.lap.start) / 1000) : -1;
+    const key = r ? `${r.phase}|${secs}|${going}|${gate}|${r.racers.map((q) => `${q.key}:${q.lap}:${q.place}`).join()}` : own >= 0 ? `own|${own}|${gate}` : '';
     if (el.dataset.key === key) return;
     el.dataset.key = key;
-    el.hidden = !r;
-    if (!r) return;
+    el.hidden = !key;
+    if (!r) {
+      if (own >= 0) el.replaceChildren(h('span', {}, `⏱️ ${Math.floor(own / 60)}:${String(own % 60).padStart(2, '0')}`), h('span', { class: 'muted' }, gate));
+      return;
+    }
     const me = r.racers.findIndex((q) => q.pid === g.pid);
     const clock = `${Math.floor(going / 60)}:${String(going % 60).padStart(2, '0')}`;
     if (r.phase === 'grid') {
-      el.replaceChildren(h('span', {}, `🏁 Race in ${secs}`), h('span', { class: 'muted' }, g.riding?.type === 'kart' ? `${r.racers.length} lined up — behind the line!` : 'Get in a 🏎️ go-kart to race!'));
+      el.replaceChildren(h('span', {}, `🏁 Race in ${secs}`), h('span', { class: 'muted' }, g.skyCourse ? (g.onRacer ? `${r.racers.length} lined up — wait for GO!` : 'Climb on a 🐉 dragon to race!') : g.onRacer ? `${r.racers.length} lined up — behind the line!` : 'Get in a 🏎️ go-kart to race!'));
     } else if (r.phase === 'race') {
       const mine = r.racers[me];
       if (mine) {
         el.replaceChildren(
           h('span', {}, mine.done ? `🏁 ${lapTime(mine.ms)}` : `🏁 Lap ${Math.max(1, mine.lap)}/${r.laps}`),
           h('span', { class: 'place' }, `${ordinal(me + 1)} of ${r.racers.length}`),
-          h('span', { class: 'muted' }, `⏱️ ${clock}`),
+          h('span', { class: 'muted' }, gate && !mine.done ? `${gate} · ⏱️ ${clock}` : `⏱️ ${clock}`),
         );
       } else {
         el.replaceChildren(h('span', {}, '🏁 Race on!'), h('span', { class: 'place' }, `🥇 ${g.racerName(r.racers[0])}`), h('span', { class: 'muted' }, `⏱️ ${clock}`));
@@ -5689,7 +5700,8 @@ export class UI {
     }
   }
 
-  // 🏁 Race!, while driving a go-kart on a racing island with no race going;
+  // 🏁 Race!, while driving a go-kart on a racing island (or up on a dragon
+  // on a Dragon Race Island) with no race going;
   // 🏳️ Stop the race, for whoever called it, while it goes. Down over the
   // hotbar, to the left of the kart (its own Get out is on its right).
   raceButton(g, r) {
@@ -5705,12 +5717,15 @@ export class UI {
     if (el.dataset.key !== label) {
       el.dataset.key = label;
       el.textContent = label;
-      el.setAttribute('aria-label', call ? 'Start a race: everyone in a go-kart lines up' : 'Stop the race');
+      el.setAttribute('aria-label', call ? (g.skyCourse ? 'Start a race: everyone up on a dragon lines up' : 'Start a race: everyone in a go-kart lines up') : 'Stop the race');
     }
     const w = r.canvas.clientWidth;
     const hgt = r.canvas.clientHeight;
     const width = el.offsetWidth || 150;
-    el.style.transform = `translate(${Math.max(16 + width / 2, w / 2 - 70 - width / 2)}px, ${Math.max(140, hgt - 230)}px) translate(-50%, -100%)`;
+    // Up in the air on a dragon, down beside how the race is going instead, out
+    // of the way of where you are flying.
+    const low = g.riding?.r.soar && g.riding.body.flying && w >= 900 && hgt >= 600;
+    el.style.transform = low ? `translate(${w / 2 - 175 - width / 2}px, ${hgt - 84}px) translate(-50%, -100%)` : `translate(${Math.max(16 + width / 2, w / 2 - 70 - width / 2)}px, ${Math.max(140, hgt - 230)}px) translate(-50%, -100%)`;
     el.hidden = false;
   }
 
@@ -5788,7 +5803,7 @@ export class UI {
     const draw = this.handlers.portrait;
     if (!draw) return icon;
     // (On a Real Island everything is drawn as real.)
-    const key = JSON.stringify([look, options, options?.critter || options?.stamp ? this.handlers.theme?.() : this.handlers.theme?.() === 'real']);
+    const key = JSON.stringify([look, options, options?.critter || options?.stamp ? this.handlers.theme?.() : lifelike(this.handlers.theme?.())]);
     this.pics ??= new Map();
     const cls = `look-pic${options?.body ? ' body' : ''}`;
     const url = this.pics.get(key);
@@ -5961,7 +5976,9 @@ export class UI {
     const on = g.riding ?? g.aboard;
     const c = g.critters.get(on?.id ?? g.rideTarget);
     const at = on ? g.players.get(g.pid)?.avatar?.root.position : c?.model.group.position;
-    if (!c || !at || this.modalOpen) {
+    // (Nor up in the air on a racing dragon, where it would be in the way of
+    // where you are going: come down first.)
+    if (!c || !at || this.modalOpen || (g.riding?.r.soar && g.riding.body.flying)) {
       el.hidden = true;
       return;
     }

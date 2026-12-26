@@ -70,6 +70,9 @@ const chestBody = () => [box(0.12, 0, 0.22, 0.88, 0.46, 0.82, '#a8692f', 'planks
 const chestBands = (top) =>
   [0.2, 0.72].flatMap((x) => [box(x, 0, 0.2, x + 0.08, top, 0.21, GOLD, 'plain'), box(x, top, 0.2, x + 0.08, top + 0.01, 0.84, GOLD, 'plain'), box(x, 0, 0.83, x + 0.08, top, 0.84, GOLD, 'plain')]);
 
+// A roof's (MODELS['roof-slate'] and so on), its rows in two colours by turns.
+const roofSteps = (a, b) => Array.from({ length: 6 }, (_, i) => box(0, i / 6, i / 6, 1, (i + 1) / 6, 1, i % 2 ? b : a, 'plain'));
+
 // An escalator's boxes (MODELS.escalator), going up (way 1) or down: its
 // steps between low steel sides, each topped with a black handrail, and a
 // green arrow on the floor where you get on (on the floor before the foot
@@ -153,6 +156,12 @@ const MODELS = {
     }
     return out;
   },
+
+  // A roof's slope, rising to the back in little steps, each a row of slates
+  // or tiles, or turf.
+  'roof-slate': () => roofSteps('#5f6875', '#4d5561'),
+  'roof-tile': () => roofSteps('#c2573f', '#a94733'),
+  'roof-turf': () => roofSteps('#6aa84a', '#5c9640'),
 
   // A swing set (render/swing-model.js): an A-frame of wood with a top bar,
   // and two seats on chains under it. These straightened boxes are only its

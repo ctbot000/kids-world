@@ -34,7 +34,7 @@ export function startRide(world, type, m) {
     Object.assign(body, { radius: r.radius, height: r.height, float: r.float });
     if (bodyOverlapsSolid(world, body)) return null;
   }
-  return { type, r, body, yaw: m.yaw, leap: null, held: false, rail: null, drillIn: 0, paintIn: 0, mowIn: 0 };
+  return { type, r, body, yaw: m.yaw, pace: 0, rush: 0, gust: 0, leap: null, held: false, rail: null, drillIn: 0, paintIn: 0, mowIn: 0 };
 }
 
 // One step of the ride: input is { mx, mz } (which way, in the world), jump,
@@ -46,7 +46,7 @@ export function startRide(world, type, m) {
 export function stepRide(world, ride, input, dt, { ramps = false } = {}) {
   const r = ride.r;
   if (r.rails && !ride.rail) ride.rail = ontoRails(world, ride);
-  const ev = r.sea ? swim(world, ride, input, dt) : ride.rail ? roll(world, ride, input, dt) : r.air ? fly(world, ride, input, dt) : r.sled ? slide(world, ride, input, dt) : walk(world, ride, input, dt, ramps);
+  const ev = r.sea ? swim(world, ride, input, dt) : ride.rail ? roll(world, ride, input, dt) : r.soar ? soar(world, ride, input, dt) : r.air ? fly(world, ride, input, dt) : r.sled ? slide(world, ride, input, dt) : walk(world, ride, input, dt, ramps);
   ride.held = Boolean(input.jump);
   const b = ride.body;
   if (!ride.rail && Math.hypot(b.vx, b.vz) > 0.3) ride.yaw = turn(ride.yaw, Math.atan2(b.vx, b.vz), Math.min(1, dt * 8));
@@ -151,6 +151,61 @@ function fly(world, ride, input, dt) {
   ev.touchedDown = was && !b.flying;
   ev.trick = false;
   return ev;
+}
+
+// A racing dragon in the air (critters.js soar). Pushed on one way it builds
+// up speed by itself, and it takes a wide sweep to turn it: turning hard
+// costs it some. Diving, it gathers speed (rush) and keeps it a while when it
+// levels out; a gust from a gate (gusted, below) shoves it on; and climbing
+// takes a little off. On the ground, jump held lifts it off, as any flyer;
+// and over the edge of a drop it spreads its wings by itself.
+// input.wind is how fast the wind of the course carries it up or down where
+// you hold neither (skyrace.js windAt).
+const PACE_UP = 2.4;
+function soar(world, ride, input, dt) {
+  const b = ride.body;
+  const under = b.y - (standHeight(world, b.x, b.z, b.y + 0.2) ?? -Infinity);
+  if (!b.flying) {
+    Object.assign(ride, { pace: 0, rush: 0, gust: 0 });
+    const over = !b.onGround && !b.inWater && !input.down && under > 3;
+    return fly(world, ride, over ? { ...input, jump: true } : input, dt);
+  }
+  const { r } = ride;
+  const s = r.soar;
+  const len = Math.min(1, Math.hypot(input.mx || 0, input.mz || 0));
+  const v = Math.hypot(b.vx, b.vz);
+  // How much of the push is the way it is going already.
+  const along = len > 0.3 && v > 1 ? (b.vx * input.mx + b.vz * input.mz) / (v * Math.hypot(input.mx, input.mz)) : 0;
+  if (len > 0.3 && along > 0.86) ride.pace = Math.min(1, ride.pace + (len * dt) / PACE_UP);
+  else ride.pace = Math.max(0, ride.pace - dt * (len > 0.3 ? 0.55 : 1.2));
+  const down = input.down && !input.jump;
+  if (down && len > 0.3) ride.rush = Math.min(s.dive, ride.rush + s.dive * 1.3 * dt);
+  else ride.rush = Math.max(0, ride.rush - (s.dive * dt) / (1.8 * s.keep));
+  ride.gust = Math.max(0, ride.gust - (s.gust * dt) / (1.6 * s.keep));
+  // (The wind never sets you down on anything: that is up to you.)
+  const wind = input.jump || down || (input.wind < 0 && under < 2.5) ? 0 : clamp(input.wind ?? 0, -r.flyUp, r.flyUp);
+  const top = r.fly + (r.flyRun - r.fly) * ride.pace + ride.rush + ride.gust - (input.jump ? 1.2 : 0);
+  // (Coming down in a dive is quicker than climbing.)
+  const flyUp = wind ? Math.abs(wind) : down ? r.flyUp * 1.5 : r.flyUp;
+  const move = { ...r, fly: top, flyUp, groundAccel: s.turn };
+  const ev = stepBody(world, b, { mx: input.mx, mz: input.mz, jump: Boolean(input.jump) || wind > 0, down: down || wind < 0 }, dt, { move, autoJump: false });
+  if (ev.bumped) Object.assign(ride, { pace: ride.pace * 0.5, rush: 0, gust: 0 });
+  if (b.flying && b.inWater && !input.jump) {
+    // (It skims the waves: only held down does it go in.)
+    if (down) {
+      b.flying = false;
+      ev.splashed = true;
+    } else b.vy = Math.max(b.vy, 4);
+  }
+  ev.tookOff = false;
+  ev.touchedDown = !b.flying;
+  ev.trick = false;
+  return ev;
+}
+
+// A gust of wind from behind, through a gate: k of all its kind gets of one.
+export function gusted(ride, k = 1) {
+  if (ride?.r.soar && ride.body.flying) ride.gust = Math.max(ride.gust, ride.r.soar.gust * k);
 }
 
 // At sea: along the top of the water (or down under it), only where this

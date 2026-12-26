@@ -52,6 +52,7 @@ export const ISLAND_WORDS = {
   park: ['Funland', 'Jolly', 'Whirly', 'Carnival', 'Popcorn', 'Lollipop', 'Ticket', 'Giggle', 'Wonder', 'Rollercoaster', 'Confetti', 'Merry'],
   race: ['Speedy', 'Zoom', 'Turbo', 'Checkered', 'Vroom', 'Thunder', 'Rocket', 'Nitro', 'Racer', 'Pitstop', 'Swift', 'Dash'],
   escape: ['Mystery', 'Puzzle', 'Secret', 'Riddle', 'Hidden', 'Clue', 'Keyhole', 'Locked', 'Sneaky', 'Tricky', 'Puzzling', 'Treasure'],
+  skyrace: ['Windy', 'Lantern', 'Gale', 'Skylark', 'Thunder', 'Highcliff', 'Puffin', 'Stormy', 'Cloudtop', 'Kelpie', 'Swift', 'Misty'],
   zoo: ['Safari', 'Jungle', 'Wild', 'Paws', 'Whisker', 'Pawprint', 'Roar', 'Tusk', 'Stripy', 'Spotty', 'Hoof', 'Feather'],
   flat: ['Builder', 'Brick', 'Meadow', 'Sunny', 'Happy', 'Grassy', 'Wide', 'Clover', 'Daisy', 'Breezy', 'Maple', 'Buttercup'],
   grow: ['Seedling', 'Sprout', 'Acorn', 'Little', 'Tiny', 'Budding', 'Growing', 'Piggybank', 'Penny', 'Patchwork', 'Someday', 'Dream'],
@@ -63,7 +64,7 @@ export const ISLAND_PLACES = ['Island', 'Cove', 'Bay', 'Isle', 'Meadow', 'Hills'
 // name rolled is one of them, another of that kind's names left, if any is.
 export function randomIslandName(theme = 'sunny', random = Math.random, taken = []) {
   const words = ISLAND_WORDS[theme] ?? ISLAND_WORDS.sunny;
-  const places = theme === 'flat' ? ['Meadow', 'Park', 'Fields', 'Village', 'Plains'] : theme === 'park' ? ['Park', 'Island', 'Fair', 'Land', 'Pier', 'Isle'] : theme === 'race' ? ['Speedway', 'Raceway', 'Circuit', 'Island', 'Isle', 'Track'] : theme === 'zoo' ? ['Zoo', 'Safari', 'Island', 'Isle', 'Park', 'Gardens'] : theme === 'escape' ? ['Manor', 'House', 'Island', 'Isle', 'Mansion', 'Hall'] : theme === 'grow' ? ['Island', 'Isle', 'Acres', 'Plot', 'Land'] : ISLAND_PLACES;
+  const places = theme === 'flat' ? ['Meadow', 'Park', 'Fields', 'Village', 'Plains'] : theme === 'park' ? ['Park', 'Island', 'Fair', 'Land', 'Pier', 'Isle'] : theme === 'race' ? ['Speedway', 'Raceway', 'Circuit', 'Island', 'Isle', 'Track'] : theme === 'skyrace' ? ['Cliffs', 'Fjord', 'Isle', 'Stacks', 'Point', 'Harbor'] : theme === 'zoo' ? ['Zoo', 'Safari', 'Island', 'Isle', 'Park', 'Gardens'] : theme === 'escape' ? ['Manor', 'House', 'Island', 'Isle', 'Mansion', 'Hall'] : theme === 'grow' ? ['Island', 'Isle', 'Acres', 'Plot', 'Land'] : ISLAND_PLACES;
   const place = pick(places, random);
   const name = `${pick(words, random)} ${place}`;
   const mine = new Set(taken.map((other) => String(other).toLocaleLowerCase()));

@@ -17,7 +17,7 @@ import { generate, SIZES, THEMES as ALL_THEMES } from '../public/js/shared/world
 
 // Every kind of island but a Grow Island, open sea with no land for a road
 // (grow.js): Make an island offers it no tower defense.
-const THEMES = ALL_THEMES.filter((t) => t.key !== 'grow');
+const THEMES = ALL_THEMES.filter((t) => t.key !== 'grow' && t.key !== 'skyrace');
 
 function clock(start = 1_000_000) {
   const c = { t: start };

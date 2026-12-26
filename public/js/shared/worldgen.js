@@ -12,10 +12,11 @@ import { buildRace } from './race.js';
 import { buildEscape } from './escape.js';
 import { buildZoo, ZOO_BLEND, ZOO_HALF } from './zoo.js';
 import * as B from './blocks.js';
-import { busesClearOf, CRITTER_INFO, maxCritters, placeAircraft, placeBig, placeBuses, placeDragon, placeFlyers, placePolar, placeScooters, placeSea, placeVehicles, scaleCounts } from './critters.js';
+import { busesClearOf, CRITTER_INFO, maxCritters, placeAircraft, placeBig, placeBuses, placeDragon, placeFlyers, placePolar, placeScooters, placeSea, placeVehicles, RACERS, scaleCounts } from './critters.js';
 import { fbm } from './noise.js';
 import { makeGrowWorld } from './grow.js';
 import { layLand } from './realland.js';
+import { laySky, SKY_H } from './skyland.js';
 import { Rng, hash2 } from './rng.js';
 import { fruitTree, oakTree, pineTree, candyTree, cactus, palmTree, katsuraTree, placeTemplate } from './stamps.js';
 import { World } from './world.js';
@@ -29,6 +30,7 @@ export const THEMES = [
   { key: 'volcano', name: 'Volcano Island', icon: '🌋', blurb: 'A smoking crater, lakes of lava and one dragon' },
   { key: 'park', name: 'Fun Park Island', icon: '🎡', blurb: 'A roller coaster, a Ferris wheel and more' },
   { key: 'race', name: 'Racing Island', icon: '🏁', blurb: 'A race track with go-karts and lap times' },
+  { key: 'skyrace', name: 'Dragon Race Island', icon: '🐉', blurb: 'Sea cliffs, painted cottages, and dragons to race through the sky' },
   { key: 'zoo', name: 'Zoo Island', icon: '🦒', blurb: 'Lions, elephants, giraffes, pandas, penguins and more' },
   { key: 'escape', name: 'Escape Island', icon: '🔐', blurb: 'An escape house of puzzles to solve, to get out' },
   { key: 'flat', name: 'Flat Land', icon: '🟩', blurb: 'A big flat meadow for building' },
@@ -129,6 +131,9 @@ export function palette(theme) {
     // rock under it all (realland.js).
     case 'real':
       return { top: B.GRASS, under: B.DIRT, deep: B.BASALT, beach: B.SAND, flowers: [B.DAISY, B.COSMOS, B.BLUEBELL], grass: B.TALL_GRASS };
+    // A Dragon Race Island (skyland.js), drawn as the real thing too.
+    case 'skyrace':
+      return { top: B.GRASS, under: B.DIRT, deep: B.BASALT, beach: B.PEBBLES, flowers: [B.BLUEBELL, B.COSMOS, B.DAISY], grass: B.TALL_GRASS };
     case 'volcano':
       return { top: B.BASALT, under: B.STONE, deep: B.STONE, beach: B.BASALT, flowers: [B.TULIP, B.COSMOS], grass: 0 };
     default:
@@ -138,11 +143,12 @@ export function palette(theme) {
 
 // defense: with a road for monsters to march along, and towers to build
 // beside it (see defense.js).
-export function generate({ seed = 1, theme = 'sunny', name = 'My Island', size = 'small', W = sizeSide(size), H = 64, D = W, sea = 20, defense = false } = {}) {
+export function generate({ seed = 1, theme = 'sunny', name = 'My Island', size = 'small', W = sizeSide(size), H = theme === 'skyrace' ? SKY_H : 64, D = W, sea = 20, defense = false } = {}) {
   // A Grow Island is open sea and nothing else, whatever its size (grow.js).
   if (theme === 'grow') return { world: makeGrowWorld({ seed, name, sea, H }), critters: [], fruit: null, mines: [], defense: null };
   const world = new World({ W, H, D, sea, theme, seed, name });
   if (theme === 'real') return generateReal(world, seed, defense);
+  if (theme === 'skyrace') return generateSky(world, seed);
   // How much more there is of everything than on a cozy island: by area, and side to side.
   const area = (W * D) / (128 * 128);
   const more = (n) => Math.round(n * area);
@@ -712,6 +718,37 @@ function generateReal(world, seed, defense) {
   critters.push(...aircraft);
   critters.push(...placeScooters(world, new Rng(seed ^ 0x85ebca6b), busesClearOf([...vehicles, ...buses, ...aircraft], [], road)));
   return { world, critters, fruit, mines, defense: road };
+}
+
+// A Dragon Race Island: its land and its village (skyland.js), rabbits on
+// the tops, birds and whales about it, and the racing dragons on their deck.
+// (No mine: the rock under it is all sea cliffs and caves.)
+function generateSky(world, seed) {
+  const rng = new Rng(seed);
+  const { heights, spawn, perches } = laySky(world, seed);
+  const { W, D } = world;
+  const critters = perches.map((p, i) => ({ type: RACERS[i % RACERS.length], ...p }));
+  const meadow = (x, z) => {
+    const h = heights[x * D + z];
+    return h > world.sea + 3 && world.get(x, h, z) === B.GRASS && !B.SOLID[world.get(x, h + 1, z)] && world.top(x, z) === h && Math.hypot(x - spawn.x, z - spawn.z) > 5;
+  };
+  const graze = () => {
+    for (const [type, n] of Object.entries(scaleCounts({ bunny: 6, butterfly: 4 }, world))) {
+      for (let i = 0; i < n; i++) {
+        for (let tries = 0; tries < 400; tries++) {
+          const x = rng.int(4, W - 5);
+          const z = rng.int(4, D - 5);
+          if (!meadow(x, z)) continue;
+          critters.push({ type, x: x + 0.5, y: world.top(x, z) + 1, z: z + 0.5 });
+          break;
+        }
+      }
+    }
+  };
+  graze();
+  critters.push(...placeFlyers(world, rng), ...placeSea(world, rng), ...placeBig(world, rng));
+  hideGems(world, new Rng(seed ^ 0x2c1b3c6d));
+  return { world, critters, fruit: null, mines: [], defense: null };
 }
 
 // ---------------------------------------------------------------- jewels

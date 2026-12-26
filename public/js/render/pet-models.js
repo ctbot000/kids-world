@@ -8,6 +8,7 @@
 // here (dog-model.js).
 import * as THREE from '../../vendor/three.module.js';
 import { PET_COATS } from '../shared/words.js';
+import { lifelike } from '../shared/world.js';
 import { CritterModel, eyesOn, wingPair } from './critter-models.js';
 import { breedOf, isBreed } from './dog-breeds.js';
 import { DogRig } from './dog-model.js';
@@ -613,7 +614,7 @@ const BUILDERS = { kitten, bunny, hamster, piglet, dragon, reindeer, duckling, p
 
 // Where a pet rides along, behind its owner, on each kind of animal and in
 // each vehicle: how far behind its middle.
-const SEATS = { pony: -0.5, unicorn: -0.5, reindeer: -0.5, cow: -0.52, elephant: -0.62, giraffe: -0.45, polarbear: -0.52, dog: -0.45, dolphin: -0.45, whale: -0.62, car: -0.63, boat: -0.75, digger: -0.55, minecart: -0.43, scooter: -0.28, sled: -0.34, bus: 0.1, ferry: 0.1, helicopter: -0.42, balloon: -0.33, paintvan: -0.55, mower: -0.8, kart: -0.62 };
+const SEATS = { pony: -0.5, unicorn: -0.5, reindeer: -0.5, cow: -0.52, elephant: -0.62, giraffe: -0.45, polarbear: -0.52, dog: -0.45, dolphin: -0.45, whale: -0.62, car: -0.63, boat: -0.75, digger: -0.55, minecart: -0.43, scooter: -0.28, sled: -0.34, bus: 0.1, ferry: 0.1, helicopter: -0.42, balloon: -0.33, paintvan: -0.55, mower: -0.8, kart: -0.62, pufflewing: -0.52, lampwing: -0.5, kelpmane: -0.6, cragram: -0.54 };
 const seatTops = new Map();
 
 // How high the top of a mount is there, standing still, measured once on a
@@ -657,7 +658,7 @@ export function petSeat(mount) {
   const g = mount.group;
   const z = SEATS[mount.type] ?? -0.5;
   const yaw = g.rotation.y;
-  return { x: g.position.x + Math.sin(yaw) * z, y: g.position.y + seatTop(mount.type, mount.theme === 'real') + (mount.body?.position.y ?? 0), z: g.position.z + Math.cos(yaw) * z, yaw };
+  return { x: g.position.x + Math.sin(yaw) * z, y: g.position.y + seatTop(mount.type, lifelike(mount.theme)) + (mount.body?.position.y ?? 0), z: g.position.z + Math.cos(yaw) * z, yaw };
 }
 
 // How far its middle is out of each pose, for easing from one to the next.

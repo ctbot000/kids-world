@@ -39,7 +39,7 @@ import { Rng } from './rng.js';
 // New kinds go on the end: the wire sends the index. (The giant mosquitos
 // left the list when they turned hostile: they are a monster kind now,
 // monsters.js. An old save with one as an animal is loaded without it.)
-export const CRITTER_TYPES = ['bunny', 'chick', 'sheep', 'duck', 'butterfly', 'bird', 'owl', 'bee', 'seagull', 'fish', 'dolphin', 'whale', 'turtle', 'crab', 'octopus', 'penguin', 'seal', 'pony', 'cow', 'elephant', 'giraffe', 'reindeer', 'polarbear', 'unicorn', 'car', 'boat', 'digger', 'minecart', 'bus', 'ferry', 'helicopter', 'balloon', 'scooter', 'dragon', 'carousel', 'ferris', 'firefly', 'clam', 'dog', 'sled', 'paintvan', 'mower', 'kart', 'coaster', 'hoop', 'lion', 'tiger', 'zebra', 'hippo', 'rhino', 'panda', 'flamingo', 'monkey', 'kangaroo', 'rope', 'camel', 'magpie'];
+export const CRITTER_TYPES = ['bunny', 'chick', 'sheep', 'duck', 'butterfly', 'bird', 'owl', 'bee', 'seagull', 'fish', 'dolphin', 'whale', 'turtle', 'crab', 'octopus', 'penguin', 'seal', 'pony', 'cow', 'elephant', 'giraffe', 'reindeer', 'polarbear', 'unicorn', 'car', 'boat', 'digger', 'minecart', 'bus', 'ferry', 'helicopter', 'balloon', 'scooter', 'dragon', 'carousel', 'ferris', 'firefly', 'clam', 'dog', 'sled', 'paintvan', 'mower', 'kart', 'coaster', 'hoop', 'lion', 'tiger', 'zebra', 'hippo', 'rhino', 'panda', 'flamingo', 'monkey', 'kangaroo', 'rope', 'camel', 'magpie', 'pufflewing', 'lampwing', 'kelpmane', 'cragram'];
 // The sand of the beach and the sea floor, where crabs and turtles keep; and
 // the cold shore of a snowy island, where penguins and seals do.
 const SANDY = new Set([B.SAND, B.PEBBLES]);
@@ -190,6 +190,36 @@ export const CRITTER_INFO = {
     ride: { air: true, seat: 2.99, z: 0.11, radius: 1.3, height: 5.6, float: 2.1, spread: 0.45, reach: 1.25, walk: 5, run: 9, swim: 2.5, jump: 10, fly: 11, flyRun: 16, flyUp: 7.5, maxFall: 3 },
     names: ['Ember', 'Cinder', 'Blaze', 'Smoky', 'Pepper', 'Sooty', 'Toasty', 'Flame', 'Rusty', 'Magma'],
   },
+  // The racing dragons of a Dragon Race Island (skyrace.js), its own (story:
+  // brought to no other, never sent away; racer). Tame, saddled, and each
+  // good at something: the stout Pufflewing, with a puffin's bill, turns the
+  // quickest; the Lampwing, a moth of a dragon with glowing feelers, holds
+  // its speed the longest after a gust; the Kelpmane, long as a ribbon and
+  // maned with weed, is the fastest flat out; and the shaggy Cragram, with a
+  // ram's horns, gets up to speed and climbs the best. They fly on by
+  // themselves faster and faster (soar, riding.js): turn is how hard they
+  // turn and get going, dive the most speed a dive gives them, gust what a
+  // gate's gust does, and keep how long they hold on to it.
+  pufflewing: {
+    name: 'Pufflewing', icon: '🐉', speed: 1.2, swims: false, flies: false, big: true, story: true, racer: true,
+    ride: { air: true, seat: 1.62, z: -0.1, radius: 0.9, height: 3.2, float: 1.4, spread: 0.36, reach: 0.95, walk: 5, run: 8, swim: 2.5, jump: 10, fly: 12.5, flyRun: 17.5, flyUp: 9, maxFall: 3, soar: { turn: 36, dive: 5, gust: 6, keep: 1.2 } },
+    names: ['Biscuit', 'Bobbin', 'Truffle', 'Dumpling', 'Waddle', 'Pebble', 'Muffin', 'Tubby'],
+  },
+  lampwing: {
+    name: 'Lampwing', icon: '🐉', speed: 1.1, swims: false, flies: false, big: true, story: true, racer: true,
+    ride: { air: true, seat: 1.66, z: -0.1, radius: 0.9, height: 3.3, float: 1.4, spread: 0.32, reach: 0.95, walk: 4.6, run: 7.6, swim: 2.3, jump: 10, fly: 12.5, flyRun: 16.8, flyUp: 8.4, maxFall: 3, soar: { turn: 27, dive: 5, gust: 6, keep: 1.7 } },
+    names: ['Flicker', 'Wick', 'Moonbeam', 'Glimmer', 'Tinder', 'Dusky', 'Candle', 'Twilight'],
+  },
+  kelpmane: {
+    name: 'Kelpmane', icon: '🐉', speed: 1.3, swims: true, flies: false, big: true, story: true, racer: true,
+    ride: { air: true, seat: 1.5, z: -0.1, radius: 0.9, height: 3.1, float: 1.2, spread: 0.3, reach: 0.95, walk: 5, run: 8.4, swim: 5, jump: 10, fly: 12.5, flyRun: 18.3, flyUp: 8, maxFall: 3, soar: { turn: 23, dive: 6, gust: 5.5, keep: 1.1 } },
+    names: ['Ripple', 'Brine', 'Tangle', 'Eddy', 'Driftwood', 'Tidewater', 'Samphire', 'Swirl'],
+  },
+  cragram: {
+    name: 'Cragram', icon: '🐉', speed: 1.1, swims: false, flies: false, big: true, story: true, racer: true,
+    ride: { air: true, seat: 1.78, z: -0.1, radius: 0.95, height: 3.5, float: 1.5, spread: 0.4, reach: 0.95, walk: 5, run: 8.2, swim: 2.4, jump: 11, fly: 12.8, flyRun: 17.7, flyUp: 10.5, maxFall: 3, soar: { turn: 31, dive: 7, gust: 6, keep: 1.15 } },
+    names: ['Boulder', 'Bramble', 'Rumble', 'Thistle', 'Gruff', 'Heather', 'Flint', 'Tussock'],
+  },
   // A fun park island's rides (vehicle: 'ride', fixed: the island's own, not
   // in the toy box, never sent away). spin: how fast it turns, in radians a
   // second. The merry-go-round's seats are its horses, in a ring round its
@@ -221,6 +251,8 @@ export const CRITTER_INFO = {
 // over it. sled: it slides (see riding.js), slippery as roller skates, quick
 // on snow and slow elsewhere.
 export const BIG = CRITTER_TYPES.filter((type) => CRITTER_INFO[type].big);
+// The dragons of a Dragon Race Island.
+export const RACERS = CRITTER_TYPES.filter((type) => CRITTER_INFO[type].racer);
 // What the toy box has to drive (not a fun park's rides, built where they are).
 export const VEHICLES = CRITTER_TYPES.filter((type) => CRITTER_INFO[type].vehicle && !CRITTER_INFO[type].fixed);
 // A fun park's rides, which stay where they were built.
@@ -632,6 +664,7 @@ export function flyerCounts(theme) {
   if (theme === 'volcano') return { bird: 2, owl: 1 };
   // Over a Real Island's cliffs, the gulls.
   if (theme === 'real') return { bird: 4, owl: 1, bee: 3, seagull: 4 };
+  if (theme === 'skyrace') return { bird: 3, owl: 1, bee: 1, seagull: 7 };
   return { bird: 3, owl: 1, bee: 3, seagull: 2 };
 }
 
@@ -671,6 +704,8 @@ export function seaCounts(theme) {
   if (theme === 'volcano') return {};
   // Flat Land's sea is a narrow moat, with no beach.
   if (theme === 'flat') return { fish: 3, turtle: 1, octopus: 1, clam: 1 };
+  // Under the cliffs of a Dragon Race Island there is no beach at all.
+  if (theme === 'skyrace') return { fish: 4, dolphin: 3, whale: 1, octopus: 1 };
   return { fish: 4, dolphin: 2, whale: 1, turtle: 2, crab: 3, octopus: 1, clam: 3 };
 }
 
@@ -760,6 +795,7 @@ export function bigCounts(theme) {
   if (theme === 'flat') return { pony: 2, cow: 2, dog: 1 };
   if (theme === 'desert') return { camel: 2 };
   if (theme === 'real') return { pony: 3, cow: 2, dog: 1 };
+  if (theme === 'skyrace') return { pony: 2, dog: 1 };
   if (theme === 'volcano') return {};
   return { pony: 2, cow: 2, elephant: 1, giraffe: 1, dog: 1 };
 }
@@ -997,6 +1033,9 @@ export class CritterSim {
     this.still = new Map();
     this.stood = new Map();
     this.handFlyer = 0;
+    // Where each kind of racing dragon waits (type -> { x, y, z, yaw }), on a
+    // Dragon Race Island (skyland.js perchesOf): null anywhere else.
+    this.perches = null;
   }
 
   add(type, x, y, z, name = null, yaw = null) {
@@ -1555,7 +1594,7 @@ export class CritterSim {
   // and makes that its home.
   letGo(c) {
     const info = CRITTER_INFO[c.type];
-    Object.assign(c, { rider: 0, body: null, timer: 3, state: info.sea === 'water' && !info.vehicle ? 'swim' : 'idle', mode: 'rest', tx: c.x, ty: c.y, tz: c.z, home: { x: c.x, z: c.z } });
+    Object.assign(c, { rider: 0, body: null, timer: info.racer ? 20 : 3, state: info.sea === 'water' && !info.vehicle ? 'swim' : 'idle', mode: 'rest', tx: c.x, ty: c.y, tz: c.z, home: { x: c.x, z: c.z } });
   }
 
   // ------------------------------------------------ vehicles
@@ -1620,6 +1659,15 @@ export class CritterSim {
   stepBig(world, c, dt, now, leader, night) {
     const info = CRITTER_INFO[c.type];
     const r = info.ride;
+    // Racing, with a robot up (race.js RaceSim flies it).
+    if (c.racing) {
+      c.body = null;
+      return;
+    }
+    if (info.racer && !leader && this.perches?.has(c.type)) {
+      this.stepRacer(world, c, dt, now, night);
+      return;
+    }
     const b = this.bodyOf(world, c);
     if (isWild(c) && fightOf(c).mood !== 'tame') {
       this.stepWild(world, c, b, dt);
@@ -1692,6 +1740,61 @@ export class CritterSim {
     c.z = b.z;
     if (b.inWater && c.state !== 'happy') c.state = 'swim';
     else if (c.state === 'swim') c.state = 'walk';
+  }
+
+  // A racing dragon with nobody up: on its perch, looking out to sea, or
+  // flying itself home to it from wherever it was left (after a moment, for
+  // whoever left it to climb back on), over whatever is in between.
+  stepRacer(world, c, dt, now, night) {
+    const p = this.perches.get(c.type);
+    const [dx, dz] = [p.x - c.x, p.z - c.z];
+    const far = Math.hypot(dx, dz);
+    c.body = null;
+    if (far < 0.3 && Math.abs(c.y - p.y) < 0.3) {
+      Object.assign(c, { x: p.x, z: p.z, vy: 0, home: { x: p.x, z: p.z } });
+      // (On whatever is there now.)
+      c.y = standHeight(world, p.x, p.z, p.y + 1) ?? p.y;
+      if (Math.abs(c.y - p.y) > 0.29) c.y = p.y;
+      c.yaw = wrap(c.yaw + clamp(wrap(p.yaw - c.yaw), -2.5 * dt, 2.5 * dt));
+      c.timer -= dt;
+      if (c.happyUntil > now) c.state = 'happy';
+      else if (night) c.state = 'sleep';
+      else if (c.timer <= 0 || c.state === 'happy' || c.state === 'fly' || c.state === 'sleep') {
+        c.state = this.bigRng.chance(0.35) ? 'eat' : 'idle';
+        c.timer = this.bigRng.range(3, 8);
+      }
+      return;
+    }
+    if (c.state !== 'fly') {
+      // (Left in the air, it goes at once.)
+      const ground = standHeight(world, c.x, c.z, c.y + 0.5);
+      const down = ground !== null && c.y - ground < 0.6;
+      c.timer -= dt;
+      if (c.happyUntil > now) c.state = 'happy';
+      else if (c.state === 'happy') c.state = 'idle';
+      if (down && c.timer > 0) return;
+    }
+    c.state = 'fly';
+    // Up over the land ahead, along, and down onto it.
+    let over = p.y;
+    if (far > 1.5) {
+      over = p.y + Math.min(6, far * 0.6);
+      for (const k of [0, 4, 9]) {
+        const [x, z] = [c.x + (dx / far) * Math.min(k, far), c.z + (dz / far) * Math.min(k, far)].map(Math.floor);
+        over = Math.max(over, world.top(x, z) + 4);
+      }
+    }
+    const vy = clamp((over - c.y) * 2, -7, 9);
+    c.y += vy * dt;
+    // (Going up past a cliff before going on.)
+    const go = Math.min(far, 13, 1.5 + far * 1.4) * clamp(1.4 - Math.max(0, over - c.y - 1) * 0.5, 0, 1);
+    const step = Math.min(far, go * dt);
+    if (far > 1e-3) {
+      c.x += (dx / far) * step;
+      c.z += (dz / far) * step;
+    }
+    const face = far > 2 ? Math.atan2(dx, dz) : p.yaw;
+    c.yaw = wrap(c.yaw + clamp(wrap(face - c.yaw), -3.2 * dt, 3.2 * dt));
   }
 
   // A wild dragon (dragon.js): asleep, stomping after whoever it is after

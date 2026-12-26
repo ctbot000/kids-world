@@ -268,12 +268,41 @@ export function pathAt(s) {
   return { x: L - (k - Math.PI * R), z: R, dx: -1, dz: 0, nx: 0, nz: 1 };
 }
 
+// What RaceSim needs to know of the oval: how long a lap is, who drives for
+// the computer, what races on it (mounts), who is near enough to line up,
+// where the island's own karts line up (grid: kart by kart), how fast one goes
+// where it is (top) and where that puts it (pose), and a player's lap clock.
+// (A Dragon Race Island's course is another: skyrace.js skyCourse.)
+const ovalCourse = (t) => ({
+  kind: 'oval',
+  length: LAP,
+  bots: BOTS,
+  runoff: BOT_RUNOFF,
+  accel: BOT_ACCEL,
+  mounts: (type) => type === 'kart',
+  near: (w, more = 0) => Math.max(Math.abs(w.x - t.cx), Math.abs(w.z - t.cz)) <= PARK_HALF + 1 + more,
+  grid: (c, i) => {
+    // From the back of the grid forwards, the quickest at the front.
+    const slot = GRID[GRID.length - 1 - i];
+    return { at: { x: t.cx + slot[0], y: t.y, z: t.cz + slot[1], yaw: -Math.PI / 2, state: 'race' }, s: -slot[0], lane: slot[1] - OVAL.R };
+  },
+  // Round the centre line in its own lane, slowing a little in the bends.
+  top: (q) => q.speed * (Math.abs(pathAt(q.s).x) > OVAL.L ? 0.88 : 1),
+  pose: (q) => {
+    const at = pathAt(q.s);
+    return { x: t.cx + at.x + at.nx * q.lane, y: t.y, z: t.cz + at.z + at.nz * q.lane, yaw: Math.atan2(at.dx, at.dz) };
+  },
+  step: (clock, w, now) => lapStep(clock, t, w.x, w.y, w.z, now),
+});
+
 // 1st, 2nd, 3rd, 4th…
 export const ordinal = (n) => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;
 
 export class RaceSim {
+  // track: raceTrack's, or a course through the air (skyrace.js skyCourse).
   constructor(track) {
     this.track = track;
+    this.course = track.kind === 'sky' ? track : ovalCourse(track);
     // The race going, or null: { phase, by (who called it), at (when this
     // phase began), until (when it ends), racers }. A racer is a player
     // ({ key: 'p<pid>', pid, lap, clock (lapStep's), done, ms }) or one of
@@ -291,13 +320,14 @@ export class RaceSim {
   // race too, driven by the computer. { ok } or { why: 'busy' }.
   start(pid, karts, now) {
     if (this.playing) return { why: 'busy' };
-    const bots = karts.slice(0, BOTS.length).map((c, i) => {
-      // From the back of the grid forwards, the quickest at the front.
-      const slot = GRID[GRID.length - 1 - i];
-      const b = BOTS[BOTS.length - 1 - i];
-      const at = { x: this.track.cx + slot[0], z: this.track.cz + slot[1] };
-      Object.assign(c, { x: at.x, y: this.track.y, z: at.z, yaw: -Math.PI / 2, racing: true, state: 'race', body: null, home: { x: c.x, y: c.y, z: c.z, yaw: c.yaw } });
-      return { key: `b${c.id}`, bot: c.id, kart: c, name: b.name, speed: b.speed, lane: slot[1] - OVAL.R, aim: b.lane, s: -slot[0], v: 0, lap: 0, done: false, ms: 0 };
+    const { bots: drivers } = this.course;
+    // (A race called over the results of the last: its karts are done with.)
+    if (this.round) this.clear();
+    const bots = karts.slice(0, drivers.length).map((c, i) => {
+      const { at, ...grid } = this.course.grid(c, i);
+      const b = drivers[drivers.length - 1 - i];
+      Object.assign(c, at, { racing: true, body: null, home: { x: c.x, y: c.y, z: c.z, yaw: c.yaw } });
+      return { key: `b${c.id}`, bot: c.id, kart: c, name: b.name, speed: b.speed, aim: b.lane, ...grid, v: 0, lap: 0, done: false, ms: 0 };
     });
     this.round = { phase: 'grid', by: pid, at: now, until: now + GRID_MS, racers: bots, entrants: [pid] };
     return { ok: true };
@@ -318,10 +348,10 @@ export class RaceSim {
     const r = this.round;
     if (!r) return [];
     const fx = [];
-    const t = this.track;
+    const c = this.course;
     // A computer kart a player got into, or gone, is out of it.
     r.racers = r.racers.filter((q) => {
-      if (!q.bot || !q.kart.rider) return true;
+      if (!q.bot || q.home || !q.kart.rider) return true;
       Object.assign(q.kart, { racing: false, home: null });
       return false;
     });
@@ -329,7 +359,7 @@ export class RaceSim {
       // Lining up: everyone in a kart on the square is in it.
       r.entrants = [...drivers].filter((pid) => {
         const w = where.get(pid);
-        return w && Math.max(Math.abs(w.x - t.cx), Math.abs(w.z - t.cz)) <= PARK_HALF + 1;
+        return w && c.near(w);
       });
       if (now < r.until) return fx;
       if (!r.entrants.length) return [this.end(now, 'empty')];
@@ -341,20 +371,27 @@ export class RaceSim {
       return fx;
     }
     if (r.phase === 'race') {
-      const lap = LAP * RACE_LAPS;
+      const lap = c.length * RACE_LAPS;
+      // How far the first of the players has got, for robots that keep them
+      // company (skyrace.js).
+      const lead = Math.max(...r.racers.filter((q) => q.pid !== undefined && !q.done).map((q) => this.far(q) * c.length));
       for (const q of r.racers) {
         if (q.bot) {
-          // Round the centre line in its own lane, slowing a little in the
-          // bends, and rolling to a stop past the line once it is done.
-          const p = pathAt(q.s);
-          const bend = Math.abs(p.x) > OVAL.L;
-          const top = q.done ? Math.max(0, Math.min(q.speed, (lap + BOT_RUNOFF - q.s) * 0.8)) : q.speed * (bend ? 0.88 : 1);
-          q.v = q.v < top ? Math.min(top, q.v + BOT_ACCEL * dt) : top;
+          if (q.home) continue;
+          // Round the course in its own lane, rolling to a stop past the line
+          // once it is done (or, a dragon, turning for home).
+          const on = lap + c.runoff - q.s;
+          if (q.done && c.flies && on <= 0) {
+            this.park(q.kart);
+            q.home = true;
+            continue;
+          }
+          const top = q.done && !c.flies ? Math.max(0, Math.min(q.speed, on * 0.8)) : c.top(q, lead);
+          q.v = q.v < top ? Math.min(top, q.v + c.accel * dt) : top;
           q.s += q.v * dt;
           q.lane += (q.aim - q.lane) * Math.min(1, dt * 0.6);
-          const at = pathAt(q.s);
-          Object.assign(q.kart, { x: t.cx + at.x + at.nx * q.lane, y: t.y, z: t.cz + at.z + at.nz * q.lane, yaw: Math.atan2(at.dx, at.dz) });
-          const laps = q.s < 0 ? 0 : Math.min(RACE_LAPS + 1, Math.floor(q.s / LAP) + 1);
+          Object.assign(q.kart, c.pose(q));
+          const laps = q.s < 0 ? 0 : Math.min(RACE_LAPS + 1, Math.floor(q.s / c.length) + 1);
           if (!q.done && laps > q.lap) {
             q.lap = laps;
             if (q.lap > RACE_LAPS) fx.push(this.finish(q, now));
@@ -364,7 +401,7 @@ export class RaceSim {
         }
         const w = where.get(q.pid);
         if (!w || q.done) continue;
-        const ev = lapStep(q.clock, t, w.x, w.y, w.z, now);
+        const ev = c.step(q.clock, w, now);
         if (ev?.start && q.lap === 0) q.lap = 1;
         else if (ev?.lap !== undefined && q.lap > 0) {
           q.lap++;
@@ -381,17 +418,23 @@ export class RaceSim {
       return fx;
     }
     if (now >= r.until) {
-      // Done: the computer's karts back on the grid where they were.
-      for (const q of r.racers) if (q.bot) this.park(q.kart);
-      this.round = null;
+      this.clear();
       fx.push({ f: 'over' });
     }
     return fx;
   }
 
+  // Done: the computer's karts back on the grid where they were.
+  clear() {
+    for (const q of this.round.racers) if (q.bot && !q.home) this.park(q.kart);
+    this.round = null;
+  }
+
   park(c) {
     if (!c.home) return;
-    Object.assign(c, c.home, { racing: false, home: null, body: null, state: 'idle' });
+    // (A dragon flies itself home: critters.js stepRacer.)
+    if (this.course.flies) Object.assign(c, { racing: false, home: { x: c.x, z: c.z }, body: null, timer: 0 });
+    else Object.assign(c, c.home, { racing: false, home: null, body: null, state: 'idle' });
   }
 
   finish(q, now) {
@@ -403,17 +446,19 @@ export class RaceSim {
     return { f: 'finish', key: q.key, place: q.place, ms: q.ms };
   }
 
+  // How far round a racer has gone, in laps.
+  far(q) {
+    if (q.bot) return q.s / this.course.length;
+    const at = q.clock?.at ?? 0;
+    return q.lap === 0 ? at - 1 : q.lap - 1 + at;
+  }
+
   // Everyone in the order they are going: those over the line first, in the
   // order they finished, then the rest by how far round they have gone.
   standings() {
     const r = this.round;
     if (!r) return [];
-    const far = (q) => {
-      if (q.bot) return q.s / LAP;
-      const at = q.clock?.at ?? 0;
-      return q.lap === 0 ? at - 1 : q.lap - 1 + at;
-    };
-    return [...r.racers].sort((a, b) => (a.done || b.done ? (a.done ? (b.done ? a.place - b.place : -1) : 1) : far(b) - far(a)));
+    return [...r.racers].sort((a, b) => (a.done || b.done ? (a.done ? (b.done ? a.place - b.place : -1) : 1) : this.far(b) - this.far(a)));
   }
 
   // The race over (why: '' all the players finished, 'time', 'empty' with
@@ -450,7 +495,7 @@ export class RaceSim {
       by: r.by,
       left: Math.max(0, Math.round(r.until - now)),
       laps: RACE_LAPS,
-      racers: racers.map((q) => ({ key: q.key, ...(q.pid !== undefined ? { pid: q.pid } : { name: q.name }), lap: Math.min(RACE_LAPS, q.lap ?? 0), ...(q.done ? { done: true, place: q.place, ms: q.ms } : {}) })),
+      racers: racers.map((q) => ({ key: q.key, ...(q.pid !== undefined ? { pid: q.pid } : { name: q.name }), lap: Math.min(RACE_LAPS, q.lap ?? 0), ...(q.clock?.next !== undefined ? { next: q.clock.next } : {}), ...(q.done ? { done: true, place: q.place, ms: q.ms } : {}) })),
     };
   }
 }
@@ -462,6 +507,6 @@ export function cleanRace(raw) {
   const racers = (Array.isArray(raw.racers) ? raw.racers : [])
     .filter((q) => q && typeof q.key === 'string')
     .slice(0, 16)
-    .map((q) => ({ key: q.key.slice(0, 12), ...(Number.isInteger(q.pid) ? { pid: q.pid } : { name: String(q.name ?? '').slice(0, 24) }), lap: n(q.lap), done: q.done === true, place: n(q.place), ms: n(q.ms) }));
+    .map((q) => ({ key: q.key.slice(0, 12), ...(Number.isInteger(q.pid) ? { pid: q.pid } : { name: String(q.name ?? '').slice(0, 24) }), lap: n(q.lap), ...(Number.isInteger(q.next) ? { next: q.next } : {}), done: q.done === true, place: n(q.place), ms: n(q.ms) }));
   return { phase: raw.phase, by: Number.isInteger(raw.by) ? raw.by : 0, left: Math.max(0, n(raw.left)), laps: n(raw.laps, RACE_LAPS), racers };
 }
