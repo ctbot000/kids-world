@@ -348,18 +348,13 @@ async function landed(page, element) {
   }, element);
 }
 
-// A list redrawn between finding the button and clicking it (the open
-// islands, refreshed from the keeper; the backpack, once its pictures are
-// in) leaves the one found out of the page: then the new one is clicked.
-async function clickButton(page, text, scope = 'body') {
+// Clicks what `find` finds. A list redrawn between finding something in it and
+// clicking it (the open islands and the other players, refreshed from the
+// keeper; the backpack, once its pictures are in) leaves the one found out of
+// the page: then the new one is found, and clicked.
+async function clickFound(page, find) {
   for (let tries = 3; ; tries--) {
-    const handle = await page.waitForFunction(
-      // (A scope not there yet must not throw: Puppeteer would stop polling.)
-      (text, scope) => [...(document.querySelector(scope)?.querySelectorAll('button') ?? [])].find((b) => b.textContent.includes(text) && !b.disabled && b.offsetParent !== null),
-      { timeout: 15000 * SLOW },
-      text,
-      scope,
-    );
+    const handle = await find();
     try {
       await landed(page, handle);
       await handle.asElement().click();
@@ -370,12 +365,19 @@ async function clickButton(page, text, scope = 'body') {
   }
 }
 
+const clickButton = (page, text, scope = 'body') =>
+  clickFound(page, () =>
+    page.waitForFunction(
+      // (A scope not there yet must not throw: Puppeteer would stop polling.)
+      (text, scope) => [...(document.querySelector(scope)?.querySelectorAll('button') ?? [])].find((b) => b.textContent.includes(text) && !b.disabled && b.offsetParent !== null),
+      { timeout: 15000 * SLOW },
+      text,
+      scope,
+    ),
+  );
+
 // A switch in a dialog, once the dialog has landed.
-async function clickSwitch(page, selector) {
-  const handle = await page.waitForSelector(selector, { timeout: 15000 * SLOW });
-  await landed(page, handle);
-  await handle.click();
-}
+const clickSwitch = (page, selector) => clickFound(page, () => page.waitForSelector(selector, { timeout: 15000 * SLOW }));
 
 // A quiz in a dialog's quiz picker (ui.js quizPicker), by its key, once the
 // dialog has landed.
