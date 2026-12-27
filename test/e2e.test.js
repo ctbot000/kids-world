@@ -10184,9 +10184,11 @@ test('the isle’s fourth episode is played in challenges: shinies picked up by 
   await new Promise((done) => games.listen(0, '127.0.0.1', done));
   const isle = games.publicAdventure;
   const { code } = isle.newRun('Happy Panda', Date.now(), 4);
-  const room = isle.runs.find((r) => r.entry?.code === code).entry.room;
-  // (Someone who has seen the third episode's ending: they hold the Magpie Feather.)
-  const page = await openPlayer(`http://127.0.0.1:${games.address().port}/`, { name: 'Brave Fox', seenFilms: ['intro', 'ending', 'intro2', 'ending2', 'intro3', 'ending3', 'intro4'] });
+  const run = isle.runs.find((r) => r.entry?.code === code);
+  const { room } = run.entry;
+  // (Someone who has seen the third episode's ending: they hold the Magpie
+  // Feather; and this game's intro, which plays at its start.)
+  const page = await openPlayer(`http://127.0.0.1:${games.address().port}/`, { name: 'Brave Fox', seenFilms: ['intro', 'ending', 'intro2', 'ending2', 'intro3', 'ending3', 'intro4', `intro4@${run.id}.1`] });
   try {
     await clickButton(page, '⚔️ Adventure');
     await clickButton(page, 'Adventure Isle');
@@ -10247,9 +10249,11 @@ test('the isle’s fifth episode is a big cartoon island under the clouds, told 
   await new Promise((done) => games.listen(0, '127.0.0.1', done));
   const isle = games.publicAdventure;
   const { code } = isle.newRun('Happy Panda', Date.now(), 5);
-  const room = isle.runs.find((r) => r.entry?.code === code).entry.room;
-  // (Someone who has seen the fourth episode's ending: they hold the Toon Isle Map.)
-  const page = await openPlayer(`http://127.0.0.1:${games.address().port}/`, { name: 'Brave Fox', seenFilms: ['intro', 'ending', 'intro2', 'ending2', 'intro3', 'ending3', 'intro4', 'ending4', 'intro5'] });
+  const run = isle.runs.find((r) => r.entry?.code === code);
+  const { room } = run.entry;
+  // (Someone who has seen the fourth episode's ending: they hold the Toon Isle
+  // Map; and this game's intro, which plays at its start.)
+  const page = await openPlayer(`http://127.0.0.1:${games.address().port}/`, { name: 'Brave Fox', seenFilms: ['intro', 'ending', 'intro2', 'ending2', 'intro3', 'ending3', 'intro4', 'ending4', 'intro5', `intro5@${run.id}.1`] });
   try {
     await clickButton(page, '⚔️ Adventure');
     await clickButton(page, 'Adventure Isle');
