@@ -13,6 +13,7 @@
 import * as B from './blocks.js';
 import { CRITTER_INFO, leapFrom, standHeight, SURFACE, swimmable, waterColumn } from './critters.js';
 import { bodyOverlapsSolid, makeBody, stepBody, unstick } from './physics.js';
+import { surfaceAt } from './snow/walk.js';
 
 const FL = Math.floor;
 
@@ -46,7 +47,7 @@ export function startRide(world, type, m) {
 export function stepRide(world, ride, input, dt, { ramps = false } = {}) {
   const r = ride.r;
   if (r.rails && !ride.rail) ride.rail = ontoRails(world, ride);
-  const ev = r.sea ? swim(world, ride, input, dt) : ride.rail ? roll(world, ride, input, dt) : r.soar ? soar(world, ride, input, dt) : r.air ? fly(world, ride, input, dt) : r.sled ? slide(world, ride, input, dt) : walk(world, ride, input, dt, ramps);
+  const ev = r.sea ? swim(world, ride, input, dt) : ride.rail ? roll(world, ride, input, dt) : r.soar ? soar(world, ride, input, dt) : r.air ? fly(world, ride, input, dt) : r.sled ? (world.foot ? sledge : slide)(world, ride, input, dt) : walk(world, ride, input, dt, ramps);
   ride.held = Boolean(input.jump);
   const b = ride.body;
   if (!ride.rail && Math.hypot(b.vx, b.vz) > 0.3) ride.yaw = turn(ride.yaw, Math.atan2(b.vx, b.vz), Math.min(1, dt * 8));
@@ -124,6 +125,50 @@ function slide(world, ride, input, dt) {
       b.vx += fx * Math.min(1, drop) * here.slope * dt;
       b.vz += fz * Math.min(1, drop) * here.slope * dt;
     }
+  }
+  return ev;
+}
+
+// Sliding on real snow (a Real Snow Island's, world.foot): over it as it
+// lies, down a hill or down what is made of it, and off the end of a ramp
+// into the air. However it slopes under the runners pulls the sled along, or
+// holds it back; pushing gets it going, turns it, and brakes it when that is
+// back the way it came. Uphill it is slow, but it gets there.
+const RUNNERS = 0.5;
+function sledge(world, ride, input, dt) {
+  const { body: b, r } = ride;
+  const { foot } = world;
+  const v = Math.hypot(b.vx, b.vz);
+  const fx = Math.sin(ride.yaw);
+  const fz = Math.cos(ride.yaw);
+  const near = surfaceAt(foot, b.x, b.y, b.z);
+  const here = !b.onGround || foot.deep > 0.02 || b.onSnow || SNOWY.has(world.get(FL(b.x), FL(b.y + 0.05) - 1, FL(b.z))) ? r.sled.snow : r.sled.ground;
+  const slope = b.onGround ? clamp((surfaceAt(foot, b.x - fx * RUNNERS, near, b.z - fz * RUNNERS) - surfaceAt(foot, b.x + fx * RUNNERS, near, b.z + fz * RUNNERS)) / (2 * RUNNERS), -1.5, 1.5) : 0;
+  let len = Math.min(1, Math.hypot(input.mx || 0, input.mz || 0));
+  let dir = len > 0.3 ? { mx: input.mx / len, mz: input.mz / len } : { mx: 0, mz: 0 };
+  let coast = b.onGround || b.inWater ? here.coast : 0.3;
+  if (len > 0.3 && b.onGround && v < 0.05) {
+    // Standing still, it turns to the way you push.
+    ride.yaw = turn(ride.yaw, Math.atan2(input.mx, input.mz), Math.min(1, dt * 10));
+    dir = { mx: Math.sin(ride.yaw), mz: Math.cos(ride.yaw) };
+  } else if (len > 0.3 && b.vx * dir.mx + b.vz * dir.mz < -0.3 * v) {
+    // Heels in the snow.
+    dir = { mx: 0, mz: 0 };
+    coast = 9;
+  } else if (len <= 0.3) len = 1;
+  // (As fast as it goes already, or as fast as you can push it.)
+  const steep = slope / Math.sqrt(1 + slope * slope);
+  const keep = Math.max(0, v - coast * dt);
+  const push = len * (1 + 0.8 * Math.min(0, steep));
+  const move = { ...r, walk: Math.max(here.walk * push, keep), run: Math.max(here.run * push, keep), glide: { push: here.push, coast } };
+  b.skims = { x: fx, z: fz };
+  const ev = stepBody(world, b, { ...input, ...dir }, dt, { move, autoJump: true, ramps: true });
+  // (What stops it has stopped it.)
+  b.into = null;
+  if (b.onGround && !ev.jumped && (steep < 0 || v < here.top)) {
+    const pull = steep * here.slope * (steep < 0 ? 0.5 : 1.5) * dt;
+    b.vx += fx * pull;
+    b.vz += fz * pull;
   }
   return ev;
 }

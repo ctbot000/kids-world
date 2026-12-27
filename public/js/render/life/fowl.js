@@ -328,8 +328,9 @@ const OWL = {
   snowy: { palette: ['#eeece7', '#fbfaf7', '#59524c', '#faf8f4'], eye: '#dfb52c', wing: ['#e6e3dc', '#fbfaf6', '#eeece6'] },
 };
 const OWLS = Object.keys(OWL);
-function owl(id) {
-  const name = OWLS[id % OWLS.length];
+// (Where it never stops snowing, only one of them is at home.)
+function owl(id, theme) {
+  const name = theme === 'realsnow' ? 'snowy' : OWLS[id % OWLS.length];
   const k = OWL[name];
   const bars = [[0, k.wing[0]], [0.18, k.wing[1]], [0.3, k.wing[0]], [0.48, k.wing[1]], [0.6, k.wing[0]], [0.78, k.wing[1]], [0.9, k.wing[0]], [1, k.wing[1]]];
   const barsOf = [[0, k.wing[2]], [0.55, k.wing[2]], [0.75, k.wing[1]], [1, k.wing[0]]];

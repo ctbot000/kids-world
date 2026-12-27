@@ -16,7 +16,7 @@ import { OutputPass } from '../../vendor/three-addons/postprocessing/OutputPass.
 import { ShaderPass } from '../../vendor/three-addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from '../../vendor/three-addons/postprocessing/UnrealBloomPass.js';
 import { BLOCKS, DIRT, GRASS, OPAQUE, SOLID, TREE_PART } from '../shared/blocks.js';
-import { headTop } from '../shared/critters.js';
+import { CRITTER_INFO, headTop } from '../shared/critters.js';
 import { LightMap } from '../shared/light.js';
 import { STOMP } from '../shared/monsters.js';
 import { raycast } from '../shared/raycast.js';
@@ -201,6 +201,21 @@ function stampOnTurf(key) {
   }
   return [...out, ...cells.map(([x, y, z, id]) => [x, y, z, id])];
 }
+
+// What each animal and vehicle leaves in deep snow, but for those with small
+// paws or two rows of wheels (life/snow/ FEET).
+const STEPS = Object.fromEntries(
+  Object.entries({
+    hooves: ['sheep', 'pony', 'cow', 'giraffe', 'reindeer', 'unicorn', 'zebra', 'camel'],
+    bigpaws: ['dog', 'lion', 'tiger', 'panda', 'kangaroo', 'dragon'],
+    polarbear: ['polarbear', 'elephant', 'hippo', 'rhino'],
+    bird: ['chick', 'bird', 'owl', 'magpie', 'seagull', 'flamingo'],
+    penguin: ['penguin', 'duck'],
+    seal: ['seal', 'turtle'],
+    sled: ['sled'],
+    scooter: ['scooter'],
+  }).flatMap(([feet, types]) => types.map((type) => [type, feet])),
+);
 
 // Snow lying about: all the way from none to thick in 150 seconds of snow
 // (block tops all white by 100), and melted in 120 once it stops.
@@ -468,7 +483,12 @@ export class Renderer {
     this.real = this.terrain.real;
     // (A Real Island, life/: its own light, and a camera's eye for it.)
     const wasLife = Boolean(this.life);
+    const wasSnowy = Boolean(this.life?.snow);
     this.life = this.real?.life ? this.real : null;
+    // (Where it never stops snowing, all is white already, but nowhere else
+    // because you were there.)
+    if (this.life?.snow) this.snow = 1;
+    else if (wasSnowy) this.snow = 0;
     this.effects.setToned(Boolean(this.life));
     this.scene.environment = null;
     this.gl.toneMapping = this.life ? THREE.CustomToneMapping : this.real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
@@ -655,6 +675,8 @@ export class Renderer {
         const m = ao.gtaoMaterial;
         m.fragmentShader = m.fragmentShader.replace('vec3 viewNormal = getViewNormal(vUv);', 'if (-viewPos.z > 90.0) { gl_FragColor = vec4(1.0); return; }\n$&').replace('ao = pow(ao, scale);', 'ao = mix(pow(ao, scale), 1.0, smoothstep(45.0, 90.0, -viewPos.z));');
       }
+      // (Snow is so white that the light gets into every fold of it.)
+      if (this.life?.snow) ao.blendIntensity = 0.5;
       ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
       post.passes.push(ao);
     }
@@ -709,15 +731,17 @@ export class Renderer {
     if (lifted) for (const [o, dy] of lifted) o.position.y -= dy;
   }
 
+  // (As wide as its feet are apart; and whoever rides as high as what they
+  // ride: userData, addCritter and game.js.)
   liftEntities() {
     const out = [];
     for (const o of this.entities.children) {
       if (!o.visible) continue;
-      const dy = this.skin.lift(o.position.x, o.position.y, o.position.z, 0.3);
-      if (!dy) continue;
-      o.position.y += dy;
-      out.push([o, dy]);
+      const { position: p, userData } = o.userData.on ?? o;
+      const dy = this.skin.lift(p.x, p.y, p.z, userData.wide ?? 0.3);
+      if (dy) out.push([o, dy]);
     }
+    for (const [o, dy] of out) o.position.y += dy;
     return out;
   }
 
@@ -845,11 +869,13 @@ export class Renderer {
   // sweet of that kind (shared/sweets.js); piece: that block, a special brick
   // or a dreamcatcher (shared/special.js); block: that block, as a Real
   // Island draws it (null on any other, or for one it cannot draw on its
-  // own: ui.js has the toy's picture). undefined while something in it
-  // is still being made (render/sweets/oven.js): ask again next frame.
-  portrait(look, { body = false, turn = body ? 0.45 : 0, top = 0, near = 1.05, aim = null, size = 96, held = false, pet = false, critter = null, stamp = null, sweet = null, piece = 0, block = null } = {}) {
+  // own: ui.js has the toy's picture); snow: something of the ☃️ Snow tool's
+  // (render/life/snow/photo.js; null but on a Real Snow Island). undefined
+  // while something in it is still being made (render/sweets/oven.js): ask
+  // again next frame.
+  portrait(look, { body = false, turn = body ? 0.45 : 0, top = 0, near = 1.05, aim = null, size = 96, held = false, pet = false, critter = null, stamp = null, sweet = null, piece = 0, block = null, snow = null } = {}) {
     const aspect = body ? 0.6 : 1;
-    const what = held ? look?.weapon : pet ? [look?.pet?.kind, look?.pet?.coat, look?.shirt] : critter || stamp || block ? [critter, stamp, block, this.world?.theme] : sweet || piece ? { sweet, piece } : (look ?? {});
+    const what = held ? look?.weapon : pet ? [look?.pet?.kind, look?.pet?.coat, look?.shirt] : critter || stamp || block ? [critter, stamp, block, this.world?.theme] : sweet || piece ? { sweet, piece } : snow ? { snow } : (look ?? {});
     // (On a Real Island everyone, and all they have, is drawn as real.)
     const real = Boolean(this.life);
     const key = `${JSON.stringify([body, turn, top, near, aim, size, held, pet, real])}|${JSON.stringify(what)}`;
@@ -860,8 +886,8 @@ export class Renderer {
     const special = piece ? this.pieceModel(piece) : null;
     // (Stood up as they are and seen from the side: the grain of their
     // stuff goes by where they are.)
-    const built = real && (block || stamp) ? this.life.photo(block ? [[0, 0, 0, block]] : stampOnTurf(stamp)) ?? (block ? this.terrain.modelPhoto(block) : null) : null;
-    if (block && !built) return null;
+    const built = snow ? (this.life?.snow?.photo(snow) ?? null) : real && (block || stamp) ? this.life.photo(block ? [[0, 0, 0, block]] : stampOnTurf(stamp)) ?? (block ? this.terrain.modelPhoto(block) : null) : null;
+    if ((block || snow) && !built) return null;
     this.faces ??= new Map();
     // Every pick in Change me makes a new set; keep only so many.
     if (this.faces.size > 600) this.faces.clear();
@@ -1120,6 +1146,7 @@ export class Renderer {
   addCritter(id, type) {
     this.removeCritter(id);
     const m = new CritterModel(type, id, this.world?.theme);
+    if (this.life) m.group.userData.wide = CRITTER_INFO[type].ride?.radius;
     this.entities.add(m.group, m.shadow);
     if (this.unseen) this.sendAhead(m.group);
     this.critters.set(id, m);
@@ -1384,14 +1411,20 @@ export class Renderer {
   // do not count: the camera slips inside a tree crown and sees through it.
   updateCamera(dt, target, collide = true) {
     const v = this.view;
-    const lift = this.skin ? this.skin.lift(target.x, target.y, target.z, 0.3) : 0;
-    v.target.set(target.x, target.y + 1.25 + lift, target.z);
+    const on = target.on ?? target;
+    const lift = this.skin ? this.skin.lift(on.x, on.y, on.z, target.on?.radius ?? 0.3) : 0;
+    // (Your head lower, in under a low roof of snow.)
+    v.target.set(target.x, target.y + 1.25 + lift - 0.5 * (target.duck ?? 0), target.z);
     if (!v.ready) {
       v.smooth.copy(v.target);
       v.ready = true;
       this.camDist = v.dist;
     }
-    v.smooth.lerp(v.target, 1 - Math.exp(-dt * 12));
+    // Held still (v.still) while you are at some work the pointer is on, but
+    // never left behind; and after you again after that, gently at first.
+    const behind = v.smooth.distanceTo(v.target);
+    v.eager = v.still && behind < 2.6 ? 0 : Math.min(12, (v.eager ?? 12) + dt * 9);
+    v.smooth.lerp(v.target, 1 - Math.exp(-dt * v.eager));
     if (v.goal) {
       const k = 1 - Math.exp(-dt * 6);
       v.dist += (v.goal.dist - v.dist) * k;
@@ -1413,11 +1446,16 @@ export class Renderer {
     if (this.world && collide && !this.free) {
       const hit = raycast(this.world, v.smooth.x, v.smooth.y, v.smooth.z, dir.x, dir.y, dir.z, dist + 0.3, (id) => OPAQUE[id] === 1 && !TREE_PART[id]);
       if (hit) dist = Math.max(0.6, hit.dist - 0.3);
+      // (Nor what is made of snow, on a Real Snow Island.)
+      if (this.life?.snow) dist = this.life.snow.clear(v.smooth, dir, dist);
     }
     // Snap in at once (never show the inside of a wall), ease back out.
     this.camDist = dist < (this.camDist ?? dist) ? dist : this.camDist + (dist - this.camDist) * Math.min(1, dt * 3);
     this.camera.position.copy(v.smooth).addScaledVector(dir, this.camDist);
-    if (this.life && collide && !this.free) this.life.ground.keepOver(this.camera.position);
+    if (this.life && collide && !this.free) {
+      this.life.ground.keepOver(this.camera.position);
+      this.life.snow?.keepOver(this.camera.position);
+    }
     this.camera.lookAt(v.smooth);
     this.finishCamera(dt);
     if (Math.abs(v.shiftNow) > 1e-3) {
@@ -2021,6 +2059,11 @@ export class Renderer {
     const { life } = this;
     life.frame(dt, env, state.weather, this.camera, this.nearFade, { focus: state.focus, snow: this.snow, flash, reach: this.shadowExtent, shadows: this.finish.shadows > 0, feet: this.feetNear(this.camera.position) });
     for (const o of [this.sky.dome, this.sky.sun, this.sky.moon, this.sky.clouds, this.sky.rainbow]) o.visible = false;
+    if (life.snow) {
+      // (Its own snow falls there: life/snow/flakes.js.)
+      if (this.sky.weather) this.sky.weather.visible = false;
+      life.snow.walk(this.walkersNear(this.camera.position));
+    }
     if (this.scene.environment !== life.env) {
       this.scene.environment = life.env;
       setStudio(life.env);
@@ -2035,7 +2078,26 @@ export class Renderer {
     this.hemi.groundColor.setRGB(0.5, 0.5, 0.5);
     this.hemi.intensity = 18 * flash;
     this.gl.toneMappingExposure = life.exposure;
-    if (this.bloomPass) this.bloomPass.threshold = 1.7 / life.exposure;
+    // (Snow in the sun is bright, but does not shine of itself.)
+    if (this.bloomPass) this.bloomPass.threshold = (life.snow ? 2.6 : 1.7) / life.exposure;
+  }
+
+  // Everyone about near you, for their feet to leave prints in deep snow
+  // (life/snow/).
+  walkersNear(eye) {
+    const all = [];
+    const near = (o) => Math.abs(o.position.x - eye.x) < 30 && Math.abs(o.position.z - eye.z) < 30;
+    const add = (o, kind) => {
+      if (o?.visible && near(o)) all.push({ o, x: o.position.x, y: o.position.y, z: o.position.z, kind });
+    };
+    for (const a of this.avatars.values()) if (a.anim !== ANIM.ride) add(a.root ?? a.group, 'player');
+    for (const c of this.critters.values()) {
+      const { ride, vehicle } = CRITTER_INFO[c.type];
+      const kind = STEPS[c.type] ?? (!vehicle ? 'paws' : vehicle === 'land' && ride ? ride.radius * 0.72 : null);
+      if (kind) add(c.root ?? c.group, kind);
+    }
+    for (const p of this.pets.values()) add(p.root ?? p.group, 'paws');
+    return all;
   }
 
   // Those on foot nearest the camera, for the grass to bend round.

@@ -2,6 +2,9 @@
 // child needs: tap to use the tool, drag to look around; two fingers pinch
 // to zoom, and nothing else. On touch screens a thumbstick appears wherever
 // the left thumb lands, and there are big buttons for jumping and flying.
+// Where there is snow to work (js/snow/play.js), a press on it takes hold of
+// it (grab, drag, drop) for as long as it lasts, and looking around is for
+// the right button, two fingers, or a press on anything else.
 
 const DRAG_PX = 9;
 
@@ -172,7 +175,7 @@ export class Input {
         // A second finger makes it a pinch, which only zooms: what the first
         // one started is over, holding to keep building included.
         this.endPress();
-        this.pinch = { d: this.spread() };
+        this.pinch = { d: this.spread(), at: this.between(), turns: this.emit('grabs') === true };
         return;
       }
     }
@@ -183,8 +186,10 @@ export class Input {
       this.emit('pickBlock', this.ndc(x, y));
       return;
     }
-    this.press = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, button: e.button, type: e.pointerType, at: performance.now() };
-    if (e.button === 0) this.emit('hold', true, this.ndc(x, y));
+    // (Something there to take hold of: that is all this press is for then.)
+    const grabbed = e.button === 0 && this.emit('grab', this.ndc(x, y), e.pointerType) === true;
+    this.press = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, grabbed, button: e.button, type: e.pointerType, at: performance.now() };
+    if (e.button === 0 && !grabbed) this.emit('hold', true, this.ndc(x, y));
   }
 
   onMove(e) {
@@ -199,6 +204,9 @@ export class Input {
         const d = this.spread();
         if (d > 10 && this.pinch.d > 10) this.emit('zoom', this.pinch.d / d);
         this.pinch.d = d;
+        const at = this.between();
+        if (this.pinch.turns) this.emit('orbit', at.x - this.pinch.at.x, at.y - this.pinch.at.y, 'touch');
+        this.pinch.at = at;
         return;
       }
     }
@@ -210,6 +218,13 @@ export class Input {
     }
     const p = this.press;
     if (!p || p.id !== e.pointerId) return;
+    if (p.grabbed) {
+      const [x, y] = [e.clientX - rect.left, e.clientY - rect.top];
+      this.pointer = { x, y, inside: true };
+      p.moved ||= Math.hypot(e.clientX - p.x, e.clientY - p.y) > DRAG_PX / 2;
+      if (p.moved) this.emit('drag', this.ndc(x, y));
+      return;
+    }
     if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) > DRAG_PX) {
       p.moved = true;
       this.emit('hold', false);
@@ -229,7 +244,7 @@ export class Input {
       return;
     }
     if (e.pointerType === 'touch' && this.touches.delete(e.pointerId) && this.pinch) {
-      if (this.touches.size >= 2) this.pinch.d = this.spread();
+      if (this.touches.size >= 2) Object.assign(this.pinch, { d: this.spread(), at: this.between() });
       else {
         // The finger left down turns the camera from where it is now, and never taps.
         this.pinch = null;
@@ -241,6 +256,10 @@ export class Input {
     const p = this.press;
     if (!p || p.id !== e.pointerId) return;
     this.press = null;
+    if (p.grabbed) {
+      this.emit('drop', cancelled);
+      return;
+    }
     this.emit('hold', false);
     if (cancelled || p.moved) return;
     const rect = this.canvas.getBoundingClientRect();
@@ -252,14 +271,22 @@ export class Input {
   // Ends a press without a tap, and tells the game the button is up.
   endPress() {
     if (!this.press) return;
+    const { grabbed } = this.press;
     this.press = null;
-    this.emit('hold', false);
+    if (grabbed) this.emit('drop', true);
+    else this.emit('hold', false);
   }
 
   // How far apart the two fingers of a pinch are.
   spread() {
     const [a, b] = this.touches.values();
     return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+
+  // And the place halfway between them.
+  between() {
+    const [a, b] = this.touches.values();
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   }
 
   ndc(x, y) {

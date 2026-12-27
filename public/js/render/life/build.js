@@ -7,6 +7,7 @@ import * as B from '../../shared/blocks.js';
 import { NATURAL } from './ground.js';
 import { fills, isCrown, isTreeWood, isWood } from './kinds.js';
 import { bytes, HALF } from './matter.js';
+import { isSheet } from './snow/lie.js';
 import { made, Solids } from './solids.js';
 
 const { PI, cos, max, min, sin } = Math;
@@ -814,6 +815,8 @@ export function builtIn(world, x0, z0, x1, z1) {
     if (x < 0 || z < 0 || x >= world.W || z >= D) return y < world.sea;
     return y < 0 || (y < H && fills(world, x, y, z));
   };
+  // (Seen from across the sea, it is as any island: across.js.)
+  const snowy = Boolean(world.snow);
   const c = { w, world, x: 0, y: 0, z: 0, id: 0, open: new Array(6), fills: fill };
   for (let x = x0; x < x1; x++) {
     for (let z = z0; z < z1; z++) {
@@ -833,6 +836,12 @@ export function builtIn(world, x0, z0, x1, z1) {
         let any = false;
         for (let d = 0; d < 6; d++) any = (c.open[d] = !fill(x + DIR[d][0], y + DIR[d][1], z + DIR[d][2])) || any;
         if (!any) continue;
+        // (Of ice on water, its top is drawn with the snow lying about on it,
+        // and a floe all of it: snow/cover.js.)
+        if (id === B.ICE && snowy && isSheet(world, x, y, z)) {
+          c.open[2] = false;
+          if (y === world.sea || !c.open.includes(true)) continue;
+        }
         if ((isWood(id) || id === B.TOY_BRICKS[11]) && isTreeWood(world, x, y, z)) continue;
         c.x = x;
         c.y = y;

@@ -9,6 +9,7 @@ import * as THREE from '../../../vendor/three.module.js';
 import * as B from '../../shared/blocks.js';
 import { fills, isTreeWood, isWood } from './kinds.js';
 import { life, living } from './light.js';
+import { SNOW_DEFINES, SNOW_PARS } from './snow/matter.js';
 import { SURFACE_GLSL } from './textures.js';
 
 export const PATCH = 16;
@@ -762,6 +763,14 @@ const SPLAT_PARS = /* glsl */ `
     vec4 c = textureGrad(tGround, vec3(p * k, float(layer)), dx * k, dy * k);
     vec4 r = textureGrad(tGroundRelief, vec3(p * k, float(layer)), dx * k, dy * k);
     c.rgb = fromS(c.rgb);
+    #ifdef DEEP_SNOW
+      // (As that lying deep all round it is.)
+      if (layer == 5) {
+        acc += vec4(vec3(0.88, 0.91, 0.945) * w, w);
+        bend += vec4((r.xy * 2.0 - 1.0) * w * 0.4, 0.84 * w, w);
+        return;
+      }
+    #endif
     if (far > 0.0) {
       // Further off, the same again four times as wide, turned: no pattern
       // to it.
@@ -792,6 +801,14 @@ const SPLAT_PARS = /* glsl */ `
     w[0] *= 1.0 - steep;
     w[6] *= 1.0 - steep;
     w[1] += soil;
+    #ifdef DEEP_SNOW
+      // Nor much snow: the rock shows.
+      float bald = 1.0 - smoothstep(0.42, 0.66, N.y + (fine.g - 0.5) * 0.5);
+      w[3] += w[5] * bald;
+      w[5] *= 1.0 - bald;
+      sWorld = N;
+      sPixel = 0.02;
+    #endif
     // (Here and there a bare patch in the grass.)
     float bare = smoothstep(0.66, 0.74, fine.r * 0.4 + soft.b * 0.6) * w[0] * 0.8;
     w[0] -= bare;
@@ -884,6 +901,10 @@ const SPLAT_PARS = /* glsl */ `
     flat_ *= mix(1.0, 0.52, gWater * smoothstep(0.4, 0.8, rough));
     rough = mix(rough, 0.3 + 0.25 * fine.r, gWater * 0.8);
     n = normalize(mix(n, N, gWater * 0.45));
+    #ifdef DEEP_SNOW
+      sSnow = max(0.0, hs[5] - top + 0.16) / 0.16 * all / max(all + rock, 1e-3);
+      flat_ = mix(flat_, vec3(0.88, 0.91, 0.945), clamp(sSnow, 0.0, 1.0));
+    #endif
     // (The wear of the snow melting, and the rain's puddles: light.js.)
     gColour = flat_;
     gRough = rough;
@@ -892,9 +913,31 @@ const SPLAT_PARS = /* glsl */ `
   }
 `;
 
-export function groundMaterial(surfaces, noise, sea) {
-  const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+// Under deep snow (snow/cover.js, which draws the ground at the bottom of a
+// hole in it too) the land lies a little lower than it is, to keep out of
+// its way: at the corners where nothing built joins on. sunk: which those
+// are, and how the snow lies.
+const SUNK_PARS = 'uniform sampler2D tSunk;\nuniform sampler2D tLie;\nuniform vec2 uLand;';
+const SUNK = 'transformed.y -= 0.3 * smoothstep(0.03, 0.2, textureLod(tLie, transformed.xz / uLand, 0.0).b) * textureLod(tSunk, (transformed.xz + 0.5) / (uLand + 1.0), 0.0).r;';
+export function sunkDepth(sunk) {
+  const m = new THREE.MeshDepthMaterial();
   m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, sunk);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${SUNK_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${SUNK}`);
+  };
+  m.customProgramCacheKey = () => 'sunk depth';
+  return m;
+}
+
+export function groundMaterial(surfaces, noise, sea, sunk = null) {
+  const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+  if (sunk) m.defines = { ...m.defines, ...SNOW_DEFINES };
+  m.onBeforeCompile = (shader) => {
+    if (sunk) {
+      Object.assign(shader.uniforms, sunk);
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${SUNK_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${SUNK}`);
+      shader.fragmentShader = `#define DEEP_SNOW\n${shader.fragmentShader}`;
+    }
     Object.assign(shader.uniforms, {
       tGround: { value: surfaces.colour },
       tGroundRelief: { value: surfaces.relief },
@@ -904,7 +947,7 @@ export function groundMaterial(surfaces, noise, sea) {
     });
     shader.vertexShader = `attribute vec4 splatA;\nattribute vec4 splatB;\nattribute float damp;\nvarying vec4 vSplatA;\nvarying vec4 vSplatB;\nvarying float vDamp;\n${shader.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplatA = splatA;\nvSplatB = splatB;\nvDamp = damp;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${SPLAT_PARS}`)
+      .replace('#include <common>', `#include <common>\n${sunk ? SNOW_PARS : ''}${SPLAT_PARS}`)
       .replace('#include <map_fragment>', 'groundAt(vLife, normalize(inverseTransformDirection(normalize(vNormal), viewMatrix)));\ndiffuseColor.rgb = gColour;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gNormal, 0.0)).xyz);')
@@ -924,7 +967,7 @@ export function groundMaterial(surfaces, noise, sea) {
           }
         }`);
   };
-  m.customProgramCacheKey = () => 'life ground';
+  m.customProgramCacheKey = () => (sunk ? 'life ground sunk' : 'life ground');
   return living(m);
 }
 
@@ -1000,10 +1043,12 @@ export function seabed(ground) {
 // each made again as its blocks change, and the sea bed on out from the
 // edge of its map.
 export class Land {
-  // far: its far shadows (light.js); group: where its meshes go.
-  constructor(world, litter, material, far, group) {
+  // far: its far shadows (light.js); group: where its meshes go; depth: what
+  // its near shadows are drawn with, if not as ever.
+  constructor(world, litter, material, far, group, depth = null) {
     this.ground = new Ground(world, litter);
     this.stuff = material;
+    this.depth = depth;
     this.far = far;
     this.group = group;
     this.patches = new Map();
@@ -1030,6 +1075,7 @@ export class Land {
       mesh = new THREE.Mesh(geometry, this.stuff);
       mesh.name = 'land';
       mesh.receiveShadow = mesh.castShadow = true;
+      if (this.depth) mesh.customDepthMaterial = this.depth;
       mesh.matrixAutoUpdate = false;
       mesh.matrixWorldNeedsUpdate = true;
       this.group.add(mesh);

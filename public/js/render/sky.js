@@ -178,7 +178,8 @@ export function environment(time, weather, theme, out = {}) {
     top.lerp(TOON_STORM_TINT, 0.35);
   }
   const sunAngle = (time - 0.25) * Math.PI * 2;
-  out.sunDir = (out.sunDir ?? new THREE.Vector3()).set(Math.cos(sunAngle), Math.sin(sunAngle), 0.32).normalize();
+  // (Over a Real Snow Island, far up north, it never climbs high.)
+  out.sunDir = (out.sunDir ?? new THREE.Vector3()).set(Math.cos(sunAngle), Math.sin(sunAngle), theme === 'realsnow' ? 1.55 : 0.32).normalize();
   out.moonDir = (out.moonDir ?? new THREE.Vector3()).copy(out.sunDir).multiplyScalar(-1);
   out.day = day;
   // Night is blue moonlight, never pitch dark; mornings and evenings are golden.

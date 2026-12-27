@@ -3,6 +3,7 @@
 // Lava is swum in as water is, only thicker (half speed again), for the
 // volcano island: the burning itself is the host's to do (shared/room.js).
 import { LAVA, SOLID, TERRAIN, TRAMPOLINE, WATER } from './blocks.js';
+import { stepOnSnow } from './snow/walk.js';
 
 export const BODY = { radius: 0.3, height: 1.5, eye: 1.3 };
 
@@ -252,18 +253,29 @@ const approach = (v, target, rate) => (v < target ? Math.min(target, v + rate) :
 // for a big animal and for one with a rider on (riding.js); bounce, for a
 // player on foot, bounces on trampolines (events.bounced is how fast it went
 // up, and bouncedAt the height of its feet then); ramps, where the land is
-// drawn smooth, walks its steps as slopes (rampUp, rampDown).
+// drawn smooth, walks its steps as slopes (rampUp, rampDown). In a world
+// where things are made of snow (world.foot), it goes over them and round
+// them (snow/walk.js), and anyone at all walks the land's steps as slopes.
 export function stepBody(world, b, input, dt, options = {}) {
   const autoJump = options.autoJump !== false;
   const move = options.move ? { ...MOVE, ...options.move } : MOVE;
   const bounce = options.bounce === true;
-  const ramps = options.ramps === true;
+  const snow = world.foot ?? null;
+  const ramps = options.ramps === true || snow !== null;
   let remaining = Math.min(dt, 0.25);
   const events = { jumped: false, landed: 0, splashed: false, bumped: false, bounced: 0, bouncedAt: 0 };
   while (remaining > 1e-6) {
     const h = Math.min(remaining, 1 / 90);
     remaining -= h;
+    if (!snow) {
+      stepOnce(world, b, input, h, autoJump, events, move, bounce, ramps);
+      continue;
+    }
+    const { x, y, z, onGround } = b;
+    const up = b.vy;
+    if (b.into) [b.vx, b.vz] = b.into;
     stepOnce(world, b, input, h, autoJump, events, move, bounce, ramps);
+    stepOnSnow(snow, b, x, y, z, h, b.vy > 1 && up <= 0, onGround, events);
   }
   return events;
 }
@@ -288,7 +300,8 @@ function stepOnce(world, b, input, dt, autoJump, events, move, bounce, ramps) {
     mx /= len;
     mz /= len;
   }
-  const speed = b.flying ? move.fly : b.inLava ? move.swim * 0.5 : b.inWater ? move.swim : input.run ? move.run : move.walk;
+  // (Bent double, or on hands and knees, under a low roof of snow: slower.)
+  const speed = (b.flying ? move.fly : b.inLava ? move.swim * 0.5 : b.inWater ? move.swim : input.run ? move.run : move.walk) * (b.duck ? 1 - 0.55 * b.duck : 1);
   // On roller skates (move.glide, shop.js SKATE_GLIDE), the ground is
   // slippery: you build up speed and roll on when you let go.
   const glide = move.glide && b.onGround && !b.flying && !inLiquid ? move.glide : null;
@@ -359,7 +372,7 @@ function stepOnce(world, b, input, dt, autoJump, events, move, bounce, ramps) {
   // Walking on the land where it is drawn smooth (ramps), its steps are
   // slopes, up and down (rampUp, rampDown). Not from anything built: that
   // is drawn as blocks, and a body on it is too.
-  const onLand = ramps && !b.flying && !inLiquid && b.onGround && len > 0.1 && allLand(world, b.x - b.radius, b.y - 0.05, b.z - b.radius, b.x + b.radius, b.y, b.z + b.radius);
+  const onLand = ramps && !b.flying && !inLiquid && b.onGround && (len > 0.1 || b.skims) && allLand(world, b.x - b.radius, b.y - 0.05, b.z - b.radius, b.x + b.radius, b.y, b.z + b.radius);
   let hitX = sweep(world, b, 0, b.vx * dt);
   let hitZ = sweep(world, b, 2, b.vz * dt);
   if ((hitX || hitZ) && onLand && rampUp(world, b, hitX ? mx : 0, hitZ ? mz : 0)) {

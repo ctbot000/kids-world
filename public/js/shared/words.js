@@ -47,6 +47,7 @@ export function isValidName(name) {
 export const ISLAND_WORDS = {
   sunny: ['Sunny', 'Sparkle', 'Cozy', 'Rainbow', 'Honey', 'Coconut', 'Clover', 'Blossom', 'Seashell', 'Starfish', 'Lemon', 'Maple'],
   snowy: ['Snowflake', 'Frosty', 'Mitten', 'Twinkle', 'Winter', 'Icicle', 'Cocoa', 'Snowball', 'Pinecone', 'Starlight', 'Snuggle', 'Aurora'],
+  realsnow: ['Powder', 'Snowdrift', 'Frosty', 'Icicle', 'Blizzard', 'Snowball', 'Flurry', 'Whiteout', 'Igloo', 'Glacier', 'Hush', 'Silver'],
   candy: ['Candy', 'Sugar', 'Gumdrop', 'Lollipop', 'Marshmallow', 'Cupcake', 'Sprinkle', 'Bubblegum', 'Toffee', 'Jellybean', 'Cookie', 'Sherbet'],
   volcano: ['Ember', 'Cinder', 'Lava', 'Magma', 'Smoky', 'Ash', 'Pepper', 'Flame', 'Toasty', 'Crater', 'Ruby', 'Spark'],
   park: ['Funland', 'Jolly', 'Whirly', 'Carnival', 'Popcorn', 'Lollipop', 'Ticket', 'Giggle', 'Wonder', 'Rollercoaster', 'Confetti', 'Merry'],
@@ -64,7 +65,7 @@ export const ISLAND_PLACES = ['Island', 'Cove', 'Bay', 'Isle', 'Meadow', 'Hills'
 // name rolled is one of them, another of that kind's names left, if any is.
 export function randomIslandName(theme = 'sunny', random = Math.random, taken = []) {
   const words = ISLAND_WORDS[theme] ?? ISLAND_WORDS.sunny;
-  const places = theme === 'flat' ? ['Meadow', 'Park', 'Fields', 'Village', 'Plains'] : theme === 'park' ? ['Park', 'Island', 'Fair', 'Land', 'Pier', 'Isle'] : theme === 'race' ? ['Speedway', 'Raceway', 'Circuit', 'Island', 'Isle', 'Track'] : theme === 'skyrace' ? ['Cliffs', 'Fjord', 'Isle', 'Stacks', 'Point', 'Harbor'] : theme === 'zoo' ? ['Zoo', 'Safari', 'Island', 'Isle', 'Park', 'Gardens'] : theme === 'escape' ? ['Manor', 'House', 'Island', 'Isle', 'Mansion', 'Hall'] : theme === 'grow' ? ['Island', 'Isle', 'Acres', 'Plot', 'Land'] : ISLAND_PLACES;
+  const places = theme === 'flat' ? ['Meadow', 'Park', 'Fields', 'Village', 'Plains'] : theme === 'park' ? ['Park', 'Island', 'Fair', 'Land', 'Pier', 'Isle'] : theme === 'race' ? ['Speedway', 'Raceway', 'Circuit', 'Island', 'Isle', 'Track'] : theme === 'skyrace' ? ['Cliffs', 'Fjord', 'Isle', 'Stacks', 'Point', 'Harbor'] : theme === 'realsnow' ? ['Fields', 'Hollow', 'Slopes', 'Woods', 'Isle', 'Lake', 'Peak'] : theme === 'zoo' ? ['Zoo', 'Safari', 'Island', 'Isle', 'Park', 'Gardens'] : theme === 'escape' ? ['Manor', 'House', 'Island', 'Isle', 'Mansion', 'Hall'] : theme === 'grow' ? ['Island', 'Isle', 'Acres', 'Plot', 'Land'] : ISLAND_PLACES;
   const place = pick(places, random);
   const name = `${pick(words, random)} ${place}`;
   const mine = new Set(taken.map((other) => String(other).toLocaleLowerCase()));

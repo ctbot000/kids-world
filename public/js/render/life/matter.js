@@ -606,7 +606,7 @@ const NORMAL = /* glsl */ `
 
 // The material itself. sway: for what grows and leans in the wind (aSway);
 // edges: for blocks, their free edges worn round; thin: light shows through.
-export function matterMaterial(pictures, { sway = null, edges = false, thin = false, double = false, dissolve = false } = {}) {
+export function matterMaterial(pictures, { sway = null, edges = false, thin = false, double = false, dissolve = false, dry = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1, side: double ? THREE.DoubleSide : THREE.FrontSide });
   const uniforms = { tMatter: { value: pictures.colour }, tMatterRelief: { value: pictures.relief } };
   m.onBeforeCompile = (shader) => {
@@ -632,7 +632,7 @@ export function matterMaterial(pictures, { sway = null, edges = false, thin = fa
     shader.uniforms.uGlow = glow;
   };
   m.customProgramCacheKey = () => `matter ${sway ? 1 : 0}${edges ? 1 : 0}`;
-  return living(m, { defines: { ...(edges ? { EDGES: 1 } : {}), ...(thin ? { LIFE_THIN: 1 } : {}), ...(dissolve ? { LIFE_DISSOLVE: 1 } : {}) } });
+  return living(m, { defines: { ...(edges ? { EDGES: 1 } : {}), ...(thin ? { LIFE_THIN: 1 } : {}), ...(dissolve ? { LIFE_DISSOLVE: 1 } : {}), ...(dry ? { LIFE_DRY: 1 } : {}) } });
 }
 
 // How bright what glows is: this much, or less for an eye used to the dark

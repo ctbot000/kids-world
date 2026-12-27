@@ -14,6 +14,7 @@ import { soulWeapon } from '../shared/souls.js';
 import { buildOf, FUR_COLORS, GROWN_UP, HAIR_COLORS, headOf, isPerson, lookScale, lookTall, SKIN_TONES } from '../shared/words.js';
 import { fishingRod } from './fishing-rod.js';
 import { FIST_Q, holdOf } from './life/holds.js';
+import { snowPose } from './life/snow/pose.js';
 import { animalTail, fleshOut, FURS, HAIRS as REAL_HAIRS, putShoeExtras, putSkates, realAnimal, realArm, realExtra, realHat, realHead, realMug, realOutfit, realWings, redress, SKINS } from './life/people.js';
 import { STICK_LEN } from './mallow-model.js';
 import { heldRope, placeRope } from './jump-rope.js';
@@ -521,7 +522,13 @@ const CURL_ROOM = { long: 0.84, wide: 0.84 };
 // enough to fit in it, the root in the middle of the bed (shared/seats.js);
 // piano: on a piano bench (drawn under you) playing the piano in front of
 // you, the root at the top of the bench (shared/piano.js pianoSeat).
-export const ANIM = { idle: 0, walk: 1, run: 2, air: 3, swim: 4, fly: 5, ride: 6, dizzy: 7, sit: 8, lie: 9, curl: 10, piano: 11, type: 12, coffee: 13, hoop: 14, fish: 15, rope: 16, toast: 17 };
+// work, push, carry: at work on snow, a ball of it rolled along before you, or
+// something of it in your arms (life/snow/pose.js, by what `job` says);
+// angel: on your back in the snow, making an angel.
+export const ANIM = { idle: 0, walk: 1, run: 2, air: 3, swim: 4, fly: 5, ride: 6, dizzy: 7, sit: 8, lie: 9, curl: 10, piano: 11, type: 12, coffee: 13, hoop: 14, fish: 15, rope: 16, toast: 17, work: 18, push: 19, carry: 20, angel: 21 };
+// How long it takes to lie down for a snow angel, and how fast the arms and
+// legs go out and in from then on (js/snow/play.js flap).
+export const ANGEL = { down: 0.35, rate: 5.2 };
 // How long someone on a coffee break waits between sips, at least and at
 // most, each wait picked at random so no two people sip together; and how
 // long a sip takes (s).
@@ -3325,8 +3332,9 @@ export class Avatar {
     const t = this.time;
     this.anim = anim;
     const B = this.build;
-    const moving = anim === ANIM.walk || anim === ANIM.run;
-    const running = anim === ANIM.run;
+    const working = anim === ANIM.work || anim === ANIM.push || anim === ANIM.carry;
+    const moving = anim === ANIM.walk || anim === ANIM.run || (working && speed > 0.4);
+    const running = anim === ANIM.run || (working && speed > 5.8);
     const riding = anim === ANIM.ride;
     // On skates, long slow pushes: you glide most of the way. Hooping, the
     // hips push each way in turn, twice a turn of the hoop (ANIM.hoop below).
@@ -3540,6 +3548,16 @@ export class Avatar {
       armRaiseL = armRaiseR = 0.12;
       bendL = bendR = 0.1;
       legs = [[0, -0.04, 0.04, 0], [0, 0.04, 0.04, 0]];
+    } else if (anim === ANIM.angel) {
+      // Flat on your back in the snow (body tipped over below), arms and legs
+      // swept out and in again.
+      this.downFor = (this.downFor ?? 0) + dt;
+      const wave = 0.5 - 0.5 * Math.cos(Math.max(0, this.downFor - ANGEL.down) * ANGEL.rate);
+      armRaiseL = armRaiseR = 0.35 + 1.45 * wave;
+      bendL = bendR = 0.06;
+      const out = 0.1 + 0.42 * wave;
+      legs = [[0, -out, 0.03, 0], [0, out, 0.03, 0]];
+      headNod = -0.06;
     } else if (anim === ANIM.fish) {
       // Fishing from the shore: the rod held out in front in the right hand
       // (holdRod), the left hand on it below; standing still, watching the
@@ -3670,6 +3688,32 @@ export class Avatar {
     } else {
       bob = Math.sin(t * 2) * 0.006;
       armRaiseL = armRaiseR = REST_RAISE + Math.sin(t * 2) * 0.015;
+    }
+    // (And up again, not all at once.)
+    if (anim !== ANIM.angel) this.downFor = 0;
+    this.lain = Math.min(1, Math.max(0, (this.lain ?? 0) + (anim === ANIM.angel ? dt / ANGEL.down : -dt / 0.2)));
+    const down = smoothstep(this.lain);
+
+    // Working the snow, all of you bends to it and your hands go where it is
+    // (life/snow/pose.js), and back again once it is done.
+    const job = working ? (this.job ?? null) : null;
+    if (job || this.snowBody?.on) {
+      const had = {
+        bob,
+        lean,
+        twist,
+        nod: headNod,
+        tilt: headTilt,
+        legs: legs ?? [[legSwing, 0, kneeBendL, 0], [-legSwing, 0, kneeBendR, 0]],
+        arms: [[armSwing + armFwdL, armTwistL, armRaiseL, bendL], [-armSwing + armFwdR, armTwistR, armRaiseR, bendR]],
+      };
+      const bent = snowPose(this, job, dt, had, moving);
+      if (bent) {
+        ({ bob, lean, twist, legs, nod: headNod, tilt: headTilt } = bent);
+        [[armFwdL, armTwistL, armRaiseL, bendL], [armFwdR, armTwistR, armRaiseR, bendR]] = bent.arms;
+        armSwing = 0;
+        if (job) this.emote = null;
+      }
     }
 
     // Emotes play over the pose for a few seconds. With a toy weapon in the
@@ -3809,7 +3853,7 @@ export class Avatar {
       kneeL.rotation.set(kneeBendL + stepIn * 0.3, 0, 0);
       kneeR.rotation.set(kneeBendR, 0, 0);
     }
-    if (anim === ANIM.dizzy || sitting || lying || riding) {
+    if (anim === ANIM.dizzy || sitting || lying || riding || down) {
       // Emotes play with the arms and the head, but nobody spins or hops
       // out of a seat, a bed or the saddle, or sitting dizzy.
       spin = 0;
@@ -3826,15 +3870,19 @@ export class Avatar {
     this.holdRod(anim === ANIM.fish && !this.emote);
     if (this.stick) this.keepStick();
     this.holdRope(anim === ANIM.rope && !this.emote);
+    // (With something to work snow with out, a weapon is put away, but for
+    // while it is swung.)
+    this.tuckWeapon(Boolean(this.toolOut || job || down) && swung >= swing.secs + 0.5);
     if (anim === ANIM.type) this.typeHands(lean, twist, t + this.quirk);
     this.body.position.y = bob + hop + dip;
     // In bed, the whole of you tips back about your feet, face up, and sinks
     // to lie on your back.
-    this.body.rotation.set(lying || curled ? -Math.PI / 2 : 0, curled ? Math.PI / 2 : spin, 0);
+    this.body.rotation.set(lying || curled ? -Math.PI / 2 : (-Math.PI / 2) * down, curled ? Math.PI / 2 : spin, 0);
     this.body.position.x = 0;
     this.body.position.z = 0;
     this.body.scale.setScalar(this.size);
     if (lying) this.body.position.y += this.lieLift;
+    else if (down) this.body.position.y += this.lieLift * down;
     // Skates stand you up on their wheels, which roll as you go (not in a
     // seat, a bed or the water).
     else if (this.skateLift && !sitting && !curled && !riding && anim !== ANIM.swim) {
@@ -4063,6 +4111,18 @@ export class Avatar {
     for (let i = 0; i < 2; i++) {
       const arm = scratch.q.setFromEuler(this.arms[i].rotation).multiply(new THREE.Quaternion().setFromEuler(this.elbows[i].rotation));
       this.hands[i].userData.fist.group.quaternion.copy(body.clone().multiply(arm).invert().multiply(turn?.[i] ?? FIST.q));
+    }
+  }
+
+  // A weapon put away while there is something else in hand to work with, or
+  // back in the hand.
+  tuckWeapon(away) {
+    if (away) {
+      this.tucked = true;
+      if (this.weapon?.parent) this.weapon.removeFromParent();
+    } else if (this.tucked) {
+      this.tucked = false;
+      if (this.weapon && !this.handsPlaying && !this.barsHeld && !this.mug?.parent?.parent && !this.rod?.parent && !this.rope?.parent && !this.stick) this.hands[1].add(this.weapon);
     }
   }
 

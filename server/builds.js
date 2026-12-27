@@ -16,6 +16,7 @@ import { Rng } from '../public/js/shared/rng.js';
 import { MICRO_N } from '../public/js/shared/micro.js';
 import { FACING, placeTemplate } from '../public/js/shared/stamps.js';
 import { LAY_MAX } from '../public/js/shared/sea-bridges.js';
+import { madeOver } from '../public/js/shared/snow/walk.js';
 import { MAX_EDIT_CELLS, seaBridgeEdit } from '../public/js/shared/tools.js';
 import { buildOrder } from './design.js';
 
@@ -444,10 +445,12 @@ export function findSite(world, r, { avoid = [], random = Math.random, near = nu
   const { W, D } = world;
   const ground = new Int16Array(W * D);
   const grown = new Uint8Array(W * D);
+  // (Nor anything made of snow: shared/snow/.)
+  const made = (x, g, z) => world.foot && madeOver(world.foot.field, x, z, g + 1);
   for (let x = 0; x < W; x++) {
     for (let z = 0; z < D; z++) {
       const g = groundOf(world, x, z);
-      const on = open && g >= 0 ? standsOn(world, x, g, z) : 0;
+      const on = g >= 0 && made(x, g, z) ? -1 : open && g >= 0 ? standsOn(world, x, g, z) : 0;
       ground[x * D + z] = on < 0 ? -1 : g;
       grown[x * D + z] = on === 1 ? 1 : 0;
     }

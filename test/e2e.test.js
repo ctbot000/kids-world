@@ -13390,6 +13390,118 @@ test('a Dragon Race Island from the menu: up on a dragon on its deck, flown thro
   await page.browserContext().close();
 });
 
+test('a Real Snow Island from the menu: it snows, and with the pointer held on the snow it is packed by hand, squeezed into a ball, put down and rolled bigger, turned out of a mould and given a carrot; Undo takes back a go; and all of it is there again when you are back', { skip }, async () => {
+  const page = await openPlayer(base + '?p2p=1', { name: 'Snowy Owl' });
+  await makeIsland(page, { online: false, theme: 'Real Snow Island' });
+  // (Seconds of it are hundreds of pictures: only drawn where it is looked at.)
+  await page.evaluate(() => {
+    const kw = window.kidsWorld;
+    // Where you arrive, looking out over the field: straight ahead there is room.
+    const { x, z } = kw.game.me.body;
+    const { yaw } = kw.renderer.view;
+    window.home = { x, z, yaw, way: [-Math.sin(yaw), -Math.cos(yaw)] };
+    window.quick = (secs) => {
+      Object.defineProperty(kw.renderer, 'drawing', { get: () => false, set() {}, configurable: true });
+      for (let i = 0; i < secs * 60; i++) kw.step(1 / 60);
+      Object.defineProperty(kw.renderer, 'drawing', { value: true, writable: true, configurable: true, enumerable: true });
+      kw.step(1 / 60);
+    };
+    // What there is of snow that somebody made, how many balls lie about and how many things are stuck on.
+    window.snow = () => {
+      const { snow, held } = kw.game.snowPlay;
+      const cells = [...snow.field.bricks.values()].reduce((n, b) => n + b.d.reduce((m, v) => m + (v > 31), 0), 0);
+      return { cells, balls: [...snow.balls.values()].map((b) => b.r), bits: snow.bits.size, held: held ? held.r : 0 };
+    };
+  });
+  const there = await page.evaluate(() => {
+    const { game, renderer } = window.kidsWorld;
+    return { theme: game.world.theme, real: Boolean(renderer.life?.snow), weather: game.env.weather, tool: game.tool, slots: document.querySelectorAll('#hotbar .slot').length };
+  });
+  assert.deepEqual(there, { theme: 'realsnow', real: true, weather: 'snow', tool: 'snow', slots: 10 });
+  const snow = () => page.evaluate(() => window.snow());
+  // Where the snow is on screen so many blocks to your right and ahead of where
+  // you arrived, and up from it, the camera over your shoulder.
+  const place = (side, ahead, up = 0) =>
+    page.evaluate(
+      (side, ahead, up) => {
+        const kw = window.kidsWorld;
+        const { me, snowPlay } = kw.game;
+        const { home } = window;
+        const [ax, az] = home.way;
+        Object.assign(kw.renderer.view, { yaw: home.yaw + 0.5, pitch: 0.75, dist: 5, ready: false });
+        kw.step(1 / 60, 3);
+        const [x, z] = [home.x + ax * ahead - az * side, home.z + az * ahead + ax * side];
+        const top = Math.max(snowPlay.topAt(x, z), snowPlay.field.floor(x, z, me.body.y + 4, me.body.y - 1));
+        const p = kw.renderer.project(x, top + up, z);
+        const r = kw.renderer.canvas.getBoundingClientRect();
+        return { x: r.left + p.x, y: r.top + p.y };
+      },
+      side,
+      ahead,
+      up,
+    );
+  // The button held down there for so long, and what comes of it.
+  const hold = async (at, secs, after = 0.6) => {
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.evaluate((secs) => window.quick(secs), secs);
+    await page.mouse.up();
+    await page.evaluate((secs) => window.quick(secs), after);
+    return snow();
+  };
+  const bare = await snow();
+  const packed = await hold(await place(-0.5, 1.1), 2);
+  assert.ok(packed.cells > bare.cells + 60, `${bare.cells} cells of snow, then ${packed.cells}`);
+  // Undo: that go of it only.
+  await page.keyboard.press('z');
+  await until(page, (n) => window.snow().cells === n, bare.cells);
+  // A snowball, squeezed out of a scoop; put down before you, and pushed off
+  // over the field.
+  await page.keyboard.press('2');
+  const ball = await hold(await place(0.7, 0.9), 2.2);
+  assert.ok(ball.held > 0.1, JSON.stringify(ball));
+  const down = await hold(await place(0.2, 1.2), 0.05, 1.5);
+  assert.deepEqual({ balls: down.balls.length, held: down.held }, { balls: 1, held: 0 });
+  await page.evaluate(() => {
+    const kw = window.kidsWorld;
+    const { way, yaw } = window.home;
+    const [b] = kw.game.snowPlay.snow.balls.values();
+    Object.assign(kw.game.me.body, { x: b.x - way[0] * 0.7, z: b.z - way[1] * 0.7, vx: 0, vz: 0 });
+    Object.assign(kw.renderer.view, { yaw, ready: false });
+  });
+  await page.keyboard.down('w');
+  await page.evaluate(() => window.quick(2.4));
+  await page.keyboard.up('w');
+  const rolled = await snow();
+  assert.ok(rolled.balls[0] > down.balls[0] + 0.03, `rolled from ${down.balls[0]} to ${rolled.balls[0]}`);
+  // A bucketful turned out, picked from the moulds, and a carrot in its side.
+  await page.evaluate(() => {
+    const kw = window.kidsWorld;
+    Object.assign(kw.game.me.body, { x: window.home.x, z: window.home.z, vx: 0, vz: 0 });
+  });
+  await page.keyboard.press('8');
+  await clickButton(page, 'Bucket', '#modal');
+  await until(page, () => document.getElementById('modal').hidden);
+  const bucket = await hold(await place(-0.6, 1), 0.05, 4);
+  assert.ok(bucket.cells > bare.cells + 300, `${bare.cells} cells of snow, then ${bucket.cells}`);
+  await page.keyboard.press('9');
+  await clickButton(page, 'Carrot', '#modal');
+  await until(page, () => document.getElementById('modal').hidden);
+  const stuck = await hold(await place(-0.6, 1, -0.05), 0.05, 1.5);
+  assert.equal(stuck.bits, bare.bits + 1);
+  // Away, and back again.
+  await page.click('#btn-settings');
+  await clickButton(page, 'Leave island', '#modal');
+  await clickButton(page, 'My islands');
+  await clickButton(page, 'Play', '#modal');
+  await inGame(page);
+  await until(page, () => window.kidsWorld.game.snowPlay);
+  // (A ball is as big as that to the nearest 64th of a block.)
+  assert.deepEqual(await snow(), { ...stuck, balls: stuck.balls.map((r) => Math.round(r * 64) / 64) });
+  assert.deepEqual(pageErrors, []);
+  await page.browserContext().close();
+});
+
 test('🔬 Micro Bricks from the toy box build with micro bricks: a click puts one down in the colour picked, a Big click a plate, a right-click takes them away, Undo puts them back, and a block of them picked up comes back whole', { skip }, async () => {
   const page = await openPlayer(base + '?p2p=1', { name: 'Tiny Mouse' });
   await makeIsland(page, { online: false });

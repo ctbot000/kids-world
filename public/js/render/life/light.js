@@ -12,6 +12,7 @@
 import * as THREE from '../../../vendor/three.module.js';
 import * as B from '../../shared/blocks.js';
 import { SKY_GLSL } from './atmosphere.js';
+import { SNOW_LIGHT } from './snow/matter.js';
 
 const { ShaderChunk } = THREE;
 
@@ -45,6 +46,8 @@ export const life = {
   // not in it).
   uDive: { value: new THREE.Vector4() },
   uSnowy: { value: 0 },
+  // How much of that lies on whoever moves about (finish.js).
+  uDusting: { value: 1 },
   uWet: { value: 0 },
   // How much more of the light from all round is made out (at night).
   uFill: { value: 1 },
@@ -76,6 +79,7 @@ export const LIFE_PARS = /* glsl */ `
   uniform vec2 uHaze;
   uniform vec4 uDive;
   uniform float uSnowy;
+  uniform float uDusting;
   uniform float uWet;
   uniform float uFill;
   uniform float uDissolve;
@@ -172,9 +176,14 @@ const WEATHERED = /* glsl */ `
     diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.62), vec3(1.0), diffuseColor.rgb), wet * smoothstep(0.25, 0.8, roughnessFactor));
     roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.28), wet * 0.75);
   }
-  if (uSnowy > 0.001) {
+  #ifdef LIFE_MOVES
+    float coat = uSnowy * uDusting;
+  #else
+    float coat = uSnowy;
+  #endif
+  if (coat > 0.001) {
     float bumpy = lifeNoise(vLife.xz * 1.7) * 0.5 + lifeNoise(vLife.xz * 6.0 + 9.0) * 0.3 + lifeNoise(vLife.xz * 19.0) * 0.2;
-    float lie = smoothstep(0.92 - uSnowy * 0.75, 1.1 - uSnowy * 0.7, lifeN.y * 0.72 + bumpy * 0.42) * smoothstep(0.0, 0.3, uSnowy) * lifeOpen;
+    float lie = smoothstep(0.92 - coat * 0.75, 1.1 - coat * 0.7, lifeN.y * 0.72 + bumpy * 0.42) * smoothstep(0.0, 0.3, coat) * lifeOpen;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.95) * (0.93 + 0.07 * bumpy), lie);
     roughnessFactor = mix(roughnessFactor, 0.72, lie);
     metalnessFactor *= 1.0 - lie;
@@ -220,6 +229,9 @@ const SKYLIGHT = /* glsl */ `
       }
       #endif
     #endif
+    #ifdef LIFE_SNOW
+    ${SNOW_LIGHT}
+    #endif
     #ifdef LIFE_THIN
       // Sunlight coming through a leaf from behind it, yellower for it.
       #if NUM_DIR_LIGHTS > 0
@@ -235,7 +247,7 @@ const SKYLIGHT = /* glsl */ `
 // Without a shadow map (the plainest picture): the sun shines wherever the
 // far map lets it, but for deep inside.
 const LIGHTS = ShaderChunk.lights_fragment_begin
-  .replace(SHADOW_CALL, `sunShare( ${SHADOW_CALL}, vLife )`)
+  .replace(SHADOW_CALL, `sunShare( ${SHADOW_CALL.replace('getShadow', 'NEAR_SHADOW')}, vLife )`)
   .replace(
     'getDirectionalLightInfo( directionalLight, directLight );',
     `getDirectionalLightInfo( directionalLight, directLight );
@@ -261,7 +273,7 @@ export function lifePatch(shader, { extra = '' } = {}) {
     shader.fragmentShader = `varying vec3 vLife;\n${LIFE_PARS}\n${f}`.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = throughAir(gl_FragColor.rgb, vLife);').replace('#include <fog_fragment>', '');
     return;
   }
-  f = `varying vec3 vLife;\n#ifndef LIFE_OFF\n#define LIFE_OFF 0.55\n#endif\n${f}`
+  f = `varying vec3 vLife;\n#ifndef LIFE_OFF\n#define LIFE_OFF 0.55\n#endif\n#ifndef NEAR_SHADOW\n#define NEAR_SHADOW getShadow\n#endif\n${f}`
     .replace('#include <common>', `#include <common>\n${LIFE_PARS}`)
     .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n#ifdef LIFE_DISSOLVE\ndissolve(vLife);\n#endif')
     .replace('#include <lights_physical_fragment>', `${WEATHERED}\n${extra}\n#include <lights_physical_fragment>`)

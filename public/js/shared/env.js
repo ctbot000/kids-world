@@ -68,6 +68,8 @@ export const isRaining = (weather) => weather === 'rain' || weather === 'snow' |
 // Now and then a cloudy sky spins up a tornado, which blows itself out
 // back into clouds. About one rain in three comes as a thunderstorm.
 export function nextWeather(current, theme, random = Math.random) {
+  // On a Real Snow Island it never stops snowing (snowland.js).
+  if (theme === 'realsnow') return { weather: 'snow', seconds: 600 };
   if (isRaining(current)) return { weather: 'rainbow', seconds: 70 + random() * 40 };
   if (current === 'rainbow') return { weather: 'clear', seconds: 200 + random() * 160 };
   if (current === 'tornado') return { weather: 'cloudy', seconds: 60 + random() * 60 };

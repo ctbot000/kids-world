@@ -16,8 +16,9 @@ import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import { generate, SIZES, THEMES as ALL_THEMES } from '../public/js/shared/worldgen.js';
 
 // Every kind of island but a Grow Island, open sea with no land for a road
-// (grow.js): Make an island offers it no tower defense.
-const THEMES = ALL_THEMES.filter((t) => t.key !== 'grow' && t.key !== 'skyrace');
+// (grow.js), and two that are all cliffs or all snow (skyland.js,
+// snowland.js): Make an island offers them no tower defense.
+const THEMES = ALL_THEMES.filter((t) => !['grow', 'skyrace', 'realsnow'].includes(t.key));
 
 function clock(start = 1_000_000) {
   const c = { t: start };

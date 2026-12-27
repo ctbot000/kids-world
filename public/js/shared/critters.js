@@ -35,6 +35,7 @@ import { bodyOverlapsSolid, makeBody, pushOut, shove, stepBody, unstick } from '
 import { fightOf, isWild, MOODS, packFight } from './dragon.js';
 import { frameQuat, seatOnTrack, TRAIN, trainAt } from './coaster.js';
 import { Rng } from './rng.js';
+import { snowAbout, stepOnSnow, upOnto } from './snow/walk.js';
 
 // New kinds go on the end: the wire sends the index. (The giant mosquitos
 // left the list when they turned hostile: they are a monster kind now,
@@ -310,6 +311,11 @@ export function critterBox(type) {
   if (info.big || info.vehicle) return { radius: info.ride.radius, height: info.ride.height };
   return null;
 }
+
+// A small animal on what is made of snow (Critters.overSnow), and what is told
+// of its step, which nobody asks for.
+const SMALL = { ...makeBody(0, 0, 0), into: null, rise: 0 };
+const SMALL_NEWS = { landed: 0, bumped: false };
 
 const FOLLOW_MS = 60000;
 const HAPPY_MS = 2200;
@@ -659,7 +665,7 @@ function stillPlayer(world, players, c, still) {
 
 // How many of each newer flying friend an island starts with.
 export function flyerCounts(theme) {
-  if (theme === 'snowy') return { bird: 3, owl: 2, seagull: 2 };
+  if (theme === 'snowy' || theme === 'realsnow') return { bird: 3, owl: 2, seagull: 2 };
   // Nothing circles the smoke of a volcano but the odd bird.
   if (theme === 'volcano') return { bird: 2, owl: 1 };
   // Over a Real Island's cliffs, the gulls.
@@ -701,6 +707,7 @@ export function placeFlyers(world, rng, counts = scaleCounts(flyerCounts(world.t
 // none at all in a volcano island's sea of lava.
 export function seaCounts(theme) {
   if (theme === 'snowy') return { fish: 3, dolphin: 2, whale: 1, crab: 2, octopus: 1, clam: 2 };
+  if (theme === 'realsnow') return { fish: 3, dolphin: 2, whale: 1, octopus: 1 };
   if (theme === 'volcano') return {};
   // Flat Land's sea is a narrow moat, with no beach.
   if (theme === 'flat') return { fish: 3, turtle: 1, octopus: 1, clam: 1 };
@@ -752,7 +759,7 @@ export function placeSea(world, rng, counts = scaleCounts(seaCounts(world.theme)
 
 // How many penguins and seals an island starts with: only snowy ones have them.
 export function polarCounts(theme) {
-  return theme === 'snowy' ? { penguin: 5, seal: 3 } : {};
+  return theme === 'snowy' ? { penguin: 5, seal: 3 } : theme === 'realsnow' ? { penguin: 7, seal: 3 } : {};
 }
 
 // Somewhere on the cold shore: icy ground a step or so up from the sea, with
@@ -790,7 +797,7 @@ export function placePolar(world, rng, counts = scaleCounts(polarCounts(world.th
 // unicorns on candy islands. A volcano island has none — its one big animal
 // is the dragon (placeDragon).
 export function bigCounts(theme) {
-  if (theme === 'snowy') return { reindeer: 3, polarbear: 2 };
+  if (theme === 'snowy' || theme === 'realsnow') return { reindeer: 3, polarbear: 2 };
   if (theme === 'candy') return { unicorn: 3, pony: 1 };
   if (theme === 'flat') return { pony: 2, cow: 2, dog: 1 };
   if (theme === 'desert') return { camel: 2 };
@@ -1140,7 +1147,35 @@ export class CritterSim {
     // The firefly on (or on its way to) a hand gone, as at dawn: another may come.
     if (this.handFlyer && !this.list.some((c) => c.id === this.handFlyer && c.onHand)) this.handFlyer = 0;
     this.pickRacers(dt);
-    for (const c of this.list) this.stepOne(world, c, dt, now, players, night);
+    for (const c of this.list) {
+      const { x, y, z } = c;
+      this.stepOne(world, c, dt, now, players, night);
+      if (world.foot) this.overSnow(world.foot, c, x, y, z, dt);
+    }
+  }
+
+  // Where things are made of snow (snow/walk.js), the small ones walk over
+  // them and round them too, from (x, y, z) to where they are now. (The big
+  // ones, and what is parked, do so already: stepBody.)
+  overSnow(foot, c, x, y, z, dt) {
+    const info = CRITTER_INFO[c.type];
+    const was = c.onSnow;
+    c.onSnow = false;
+    if (info.flies && !info.big && !c.rider && !c.held && !c.onHand && !c.onHead) c.y = upOnto(foot, c.x, c.y, c.z);
+    if (info.vehicle || info.big || info.flies || info.sea === 'water' || c.held || c.rider || c.hooper || c.dive || c.state === 'swim' || !snowAbout(foot.field, c.x, c.y, c.z)) return;
+    const b = Object.assign(SMALL, critterBox(c.type) ?? { radius: 0.22, height: 0.5 }, { x, y, z, vx: (c.x - x) / dt, vz: (c.z - z) / dt, onSnow: was, duck: 0, into: null });
+    // (A little at a time: a rabbit comes a long way in a tick.)
+    const n = Math.min(12, Math.ceil(Math.hypot(c.x - x, c.z - z) / 0.1)) || 1;
+    const [dx, dy, dz] = [(c.x - x) / n, (c.y - y) / n, (c.z - z) / n];
+    for (let i = 0; i < n && !b.into; i++) {
+      const from = [b.x, b.y, b.z];
+      Object.assign(b, { x: b.x + dx, y: b.y + dy, z: b.z + dz, vy: Math.min(0, c.vy), onGround: !c.vy });
+      stepOnSnow(foot, b, ...from, dt / n, false, true, SMALL_NEWS);
+    }
+    Object.assign(c, { x: b.x, y: b.y, z: b.z, onSnow: b.onSnow });
+    if (b.onSnow) c.vy = 0;
+    // Something is in the way: it thinks again.
+    if (b.into && !c.follow && c.state !== 'happy' && c.state !== 'sleep') Object.assign(c, { timer: 0, state: 'idle' });
   }
 
   // ------------------------------------------------ dolphins racing a boat
@@ -1494,7 +1529,7 @@ export class CritterSim {
     const ny = paddle ? Math.floor(c.y) : standHeight(world, nx, nz, c.y);
     const inWater = ny !== null && world.get(Math.floor(nx), ny, Math.floor(nz)) === B.WATER;
     const deep = inWater && info.wades && !this.shallow(world, nx, nz);
-    if (!paddle && (ny === null || ny - c.y > (info.climb ?? 1.05) || c.y - ny > 3 || (inWater && !info.swims && !info.wades) || deep)) {
+    if (!paddle && ((ny === null || c.y - ny > 3) && !c.onSnow || ny - c.y > (info.climb ?? 1.05) || (inWater && !info.swims && !info.wades) || deep)) {
       // Blocked: think again.
       c.timer = 0;
       c.state = 'idle';
@@ -1830,7 +1865,8 @@ export class CritterSim {
   // one that does not like a swim.
   edgeAhead(world, c, b) {
     const info = CRITTER_INFO[c.type];
-    if (b.inWater) return false;
+    // (Down from a heap of snow it can go as it likes.)
+    if (b.inWater || b.onSnow) return false;
     const k = info.ride.radius + 0.3;
     const x = b.x + Math.sin(c.yaw) * k;
     const z = b.z + Math.cos(c.yaw) * k;

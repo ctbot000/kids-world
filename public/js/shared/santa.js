@@ -26,6 +26,7 @@ import * as B from './blocks.js';
 import { TOYS } from './gashapon.js';
 import { landOn } from './loot.js';
 import { Rng } from './rng.js';
+import { madeOver } from './snow/walk.js';
 
 // ---------------------------------------------------------------- when he comes
 
@@ -369,6 +370,9 @@ export class SkyMap {
       }
       soft = true;
     }
+    // (On nothing somebody made of snow, nor through it: shared/snow/.)
+    const made = out && w.foot ? madeOver(w.foot.field, cx, cz, out.y) : 0;
+    if (made) out = { ...out, y: made, wet: true };
     this.known.set(k, out);
     return out;
   }

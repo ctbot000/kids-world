@@ -11,6 +11,8 @@
 // blocks (render/terrain.js), and keeps up as they change.
 import * as THREE from '../../../vendor/three.module.js';
 import * as B from '../../shared/blocks.js';
+import { isSnowland, Snow } from '../../shared/snow/index.js';
+import { LIGHT_REACH } from '../../shared/light.js';
 import { CHUNK, lifelike } from '../../shared/world.js';
 import { flameMaterial } from '../campfire-model.js';
 import { flameReal } from '../fire.js';
@@ -21,7 +23,7 @@ import { Atmosphere, skyBrushes } from './atmosphere.js';
 import { dress, grainModel, toyPatch } from './finish.js';
 import { glassMaterial, printMaterial } from './glass.js';
 import { Grass } from './grass.js';
-import { groundMaterial, Land, NATURAL } from './ground.js';
+import { groundMaterial, Land, NATURAL, sunkDepth } from './ground.js';
 import { lavaMaterial } from './lava.js';
 import { leafMaterial, leafPictures, SWAY, swayDepth } from './leaves.js';
 import { FarShadow, life, LightVolume } from './light.js';
@@ -29,6 +31,8 @@ import { GLOW, glow, matterMaterial, matterPictures } from './matter.js';
 import { paintAll, putOff, rehearse } from './paint.js';
 import { standing } from './photo.js';
 import { Plots } from './plots.js';
+import { SnowView } from './snow/index.js';
+import { snowPictures } from './snow/matter.js';
 import { groundSurfaces, noisePictures } from './textures.js';
 import { Trees, treesOf } from './trees.js';
 import { mirrorBrush, Water, waveBrush } from './water.js';
@@ -79,6 +83,7 @@ export class LifeWorld {
     this.group = new THREE.Group();
     this.group.name = 'life';
     const level = LEVELS[quality] ?? LEVELS.low;
+    if (isSnowland(world)) world.snow ??= new Snow(world);
     // (The first time on a page, all it paints with is sent ahead: paint.js.)
     if (!practised.has(gl)) {
       practised.add(gl);
@@ -90,6 +95,7 @@ export class LifeWorld {
         leafPictures(gl, 4);
         waveBrush();
         mirrorBrush();
+        if (isSnowland(world)) snowPictures(gl, 4);
       });
     }
     putOff();
@@ -102,7 +108,9 @@ export class LifeWorld {
     this.surfaces = groundSurfaces(gl, level.ground);
     const trees = treesOf(world);
     this.feet = trees.feet;
-    this.land = new Land(world, trees.litter, this.makeGround(), this.far, this.group);
+    // (How deep snow lies on it, on a Real Snow Island: snow/.)
+    this.sunk = isSnowland(world) ? { tLie: { value: null }, tSunk: { value: null }, uLand: { value: new THREE.Vector2(world.W, world.D) } } : null;
+    this.land = new Land(world, trees.litter, this.makeGround(world.sea, this.sunk), this.far, this.group, this.sunk && sunkDepth(this.sunk));
     this.ground = this.land.ground;
     // (The land round where everyone starts at once; the rest a few patches
     // a frame.)
@@ -120,6 +128,12 @@ export class LifeWorld {
     this.group.add(this.plots.group);
     this.grass = new Grass(world, this.ground, this.noise, quality);
     this.group.add(this.grass.group);
+    // (The deep snow on a Real Snow Island, and what is made of it.)
+    this.snow = isSnowland(world) ? new SnowView(this) : null;
+    if (this.snow) {
+      this.group.add(this.snow.group);
+      this.sky.white = true;
+    }
     // (What lies across the sea from it: across.js.)
     this.others = new Set();
     this.time = 0;
@@ -148,9 +162,9 @@ export class LifeWorld {
     };
   }
 
-  // And what the land is.
-  makeGround(sea = this.world.sea) {
-    return groundMaterial(this.surfaces, this.noise, sea);
+  // And what the land is. sunk: how deep snow lies on it.
+  makeGround(sea, sunk = null) {
+    return groundMaterial(this.surfaces, this.noise, sea, sunk);
   }
 
   // One of each sort of plant there will be, for the shaders of those not
@@ -169,6 +183,7 @@ export class LifeWorld {
         this.sampled.push(m);
       }
     }
+    if (this.snow) this.sampled.push(...this.snow.samples());
     return this.sampled;
   }
 
@@ -188,14 +203,17 @@ export class LifeWorld {
     }
     this.mats.flame.uniforms.uTime.value = this.time;
     const { sky, world } = this;
-    sky.update(dt, this.time, env, weather, camera);
+    sky.update(dt, this.time, env, weather, camera, this.snow?.air());
     this.land.update(focus, this.quality === 'high' ? 7 : 5);
     const up = env.sunDir.y;
     const day = up > -0.05;
     this.sunWay = day ? env.sunDir : env.moonDir;
     const wet = weather === 'rain' || weather === 'storm' ? 1 : 0;
     life.uWet.value += (wet - life.uWet.value) * (1 - Math.exp(-dt / (wet ? 12 : 45)));
-    life.uSnowy.value = snow;
+    // (Where it always snows, as much as stays on a branch or a ledge; and on
+    // whoever moves about, a dusting.)
+    life.uSnowy.value = this.snow ? snow * 0.66 : snow;
+    life.uDusting.value = this.snow ? 0.4 : 1;
     // (Eyes used to the dark make out what the moon does not shine on.)
     life.uFill.value = 1 + 1.5 * ease(0.0, -0.18, up);
     life.uLife.value = 1;
@@ -227,13 +245,14 @@ export class LifeWorld {
     const grey = s.uGrey.value;
     const above = 1.15 * ease(-0.16, 0.4, up);
     this.water.uniforms.uSkyLight.value.set(0.42 * above, 0.62 * above, 0.95 * above).multiplyScalar(1 - grey.w).addScaledVector(tmpV.set(grey.x, grey.y, grey.z), grey.w).addScalar(0.006);
-    this.water.update(dt, { sun, windy: life.uWindy.value.z, rain: wet, camera });
+    this.water.update(dt, { sun, windy: this.snow ? -0.45 : life.uWindy.value.z, rain: wet, camera });
     this.expose(dt, up, camera, flash);
     this.far.update(dt, this.sunWay);
     this.land.detail(camera.position, this.fine);
     this.trees.update(camera, shadows ? reach : 0);
     this.plots.update(camera.position, this.quality === 'high' ? 5 : 4);
     this.grass.update(camera, feet);
+    this.snow?.update(dt, camera, focus);
   }
 
   // How far the eye opens: wide at night and indoors, narrow in full sun, as
@@ -242,15 +261,18 @@ export class LifeWorld {
     const { light, sky, sun } = this;
     const p = camera.position;
     const [x, y, z] = [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)];
-    const open = Math.pow(0.83, 15 - light.skyAt(x, y, z));
+    const open = Math.pow(0.83, 15 - light.skyAt(x, y, z)) * (this.snow?.within(p) ?? 1);
     let near = light.lampAt(x, y, z);
     for (const o of this.others) near = Math.max(near, o.lampAt(p));
     const lamp = Math.pow(0.76, 15 - near) * 2.4;
     const grey = sky.uniforms.uGrey.value;
     const above = 2.6 * ease(-0.2, 0.5, up) * (1 - grey.w * 0.5) + grey.w * grey.y * 2.4 + 0.03;
-    const here = (lum(sun) * Math.max(0.12, this.sunWay.y) * 0.42 + above * 0.5) * (0.15 + 0.85 * open) + lamp * 0.4 + 0.012;
+    const here = (lum(sun) * Math.max(0.12, this.sunWay.y) * 0.42 + above * 0.5) * (0.15 + 0.85 * open) + lamp * (this.snow ? 0.65 : 0.4) + 0.012;
     this.white = here * 0.32;
-    const want = 1.12 * Math.pow(here, -0.62) * (1 - 0.25 * flash);
+    // (And in the shade, out of doors.)
+    this.shade = (above * 0.5 + lamp * 0.4 + 0.012) * 0.32;
+    // (In bright sun on snow, less, for it not to be white all over.)
+    const want = 1.12 * Math.pow(here, -0.62) * (1 - 0.25 * flash) * (this.snow ? 0.66 + 0.52 * this.snow.thick : 1);
     // (Day turned to night all at once, or somewhere else: as if you had
     // been in this light all along.)
     const jump = want / (this.wanted ?? want);
@@ -304,6 +326,7 @@ export class LifeWorld {
     this.grass.changed();
     this.plots.cellsChanged(cells);
     if (trees) this.trees.plant(this.feet);
+    this.snow?.cellsChanged(cells, trees);
   }
 
   // The materials of a kind of ready-made model (Terrain.stuff), made of what
@@ -327,6 +350,33 @@ export class LifeWorld {
     this.volume.update(keys, CHUNK);
   }
 
+  // Lamps that are no blocks (a lantern stuck in the snow: snow/bits.js), all
+  // there are: where each one's flame is.
+  lamps(flames, level = 12) {
+    const { light, world } = this;
+    const { W, H, D } = world;
+    const glow = new Map();
+    for (const [x, y, z] of flames) {
+      const [i, k] = [Math.floor(x), Math.floor(z)];
+      if (i < 0 || k < 0 || i >= W || k >= D) continue;
+      // (The land is drawn a little lower than its blocks here and there.)
+      let j = Math.max(0, Math.floor(y));
+      while (j < H - 1 && B.OPAQUE[world.get(i, j, k)]) j++;
+      glow.set((i * D + k) * H + j, level);
+    }
+    const had = light.glow;
+    light.glow = glow;
+    let [x0, z0, x1, z1] = [W, D, -1, -1];
+    for (const i of new Set([...had.keys(), ...glow.keys()])) {
+      if (had.get(i) === glow.get(i)) continue;
+      const col = Math.floor(i / H);
+      const z = col % D;
+      const x = (col - z) / D;
+      [x0, x1, z0, z1] = [Math.min(x0, x), Math.max(x1, x), Math.min(z0, z), Math.max(z1, z)];
+    }
+    if (x1 >= 0) this.lightChanged(light.relight(x0 - LIGHT_REACH, z0 - LIGHT_REACH, x1 + LIGHT_REACH, z1 + LIGHT_REACH));
+  }
+
   setQuality(quality) {
     if (quality === this.quality) return;
     this.quality = quality;
@@ -337,14 +387,15 @@ export class LifeWorld {
     this.grass.setQuality(quality);
     this.trees.setQuality(quality);
     this.plots.setQuality(quality);
+    this.snow?.setQuality(quality);
     if (this.surfaces.size !== level.ground) {
       this.surfaces = groundSurfaces(this.gl, level.ground);
-      this.land.material = this.makeGround();
+      this.land.material = this.makeGround(this.world.sea, this.sunk);
     }
   }
 
   lift(x, y, z, radius) {
-    return this.ground.lift(x, y, z, radius);
+    return (this.snow ?? this.ground).lift(x, y, z, radius);
   }
 
   // A picture taken of something on its own (Renderer.portrait), in a
@@ -378,6 +429,7 @@ export class LifeWorld {
     flameReal.value = 0;
     setUnlit();
     setStudio(this.studio);
+    this.snow?.dispose();
     this.water.dispose();
     this.grass.dispose();
     this.trees.dispose();

@@ -25,6 +25,7 @@ import { ALONE_MS, asAsked, askedFor, Buddy, BYE_MS, callsOf, DEFAULT_NAME, isGo
 import { PUBLIC_ISLAND_NAME, PublicAdventure } from '../server/adventure.js';
 import { blockOf, compileDesign, microColorOf } from '../server/design.js';
 import { MICRO_N, microAt } from '../public/js/shared/micro.js';
+import { HEAP } from '../public/js/shared/snow/strokes.js';
 import { World } from '../public/js/shared/world.js';
 import { isSeaArch, laneOf } from '../public/js/shared/sea-bridges.js';
 import { FACING, stampByKey, STAMPS } from '../public/js/shared/stamps.js';
@@ -175,6 +176,54 @@ test('it walks after its friend facing the way it goes, and flies to one far awa
     return away(pip, me) < 4.5;
   }, 20000);
   assert.ok(flew, 'flew there');
+});
+
+test('on a Real Snow Island it knows what was made of snow before it came and what is made since, and walks over a heap to its friend', async () => {
+  const { room, rooms, island } = server({ theme: 'realsnow', seed: 5 });
+  const minji = child(room);
+  const me = room.players.get(minji.me);
+  const go = { x: Math.sin(me.s[3]), z: Math.cos(me.s[3]) };
+  const from = [...me.s];
+  // A wall of snow heaped up, three blocks off, across the way she looks.
+  let n = 0;
+  const wall = (off) => {
+    for (let side = -4; side <= 4; side++) {
+      const [x, z] = [from[0] + go.x * off + go.z * side, from[2] + go.z * off - go.x * side];
+      const y = room.world.top(Math.floor(x), Math.floor(z)) + 0.9;
+      minji.say({ t: 'snow', go: ++n, acts: [1, 2].map((seed) => [HEAP, Math.round(x * 64), Math.round(y * 64), Math.round(z * 64), 420, 0, 0, seed * 99]) });
+    }
+  };
+  wall(3);
+  assert.ok(room.snow.snow.field.bricks.size > 5, 'something is made');
+  const buddy = friend({ llm: model(), rooms });
+  await buddy.start();
+  buddy.invited(island, 'Minji');
+  const pip = await eventually(() => buddyIn(room));
+  const visit = buddy.visits.get(island.code);
+  await eventually(() => visit.body);
+  const same = () => {
+    const [a, b] = [room.snow.snow.field.bricks, visit.world.snow.field.bricks];
+    return a.size === b.size && [...a].every(([key, brick]) => b.has(key) && Buffer.compare(Buffer.from(brick.d), Buffer.from(b.get(key).d)) === 0);
+  };
+  await eventually(same);
+  const before = room.snow.snow.field.bricks.size;
+  wall(4);
+  assert.ok(room.snow.snow.field.bricks.size > before);
+  await eventually(same);
+  minji.say({ t: 'snow', undo: true });
+  await eventually(same);
+
+  // She is on the other side of it now, and it comes over it to her.
+  await eventually(() => away(pip, me) < 4.5);
+  const beyond = [from[0] + go.x * 9, from[2] + go.z * 9];
+  minji.say({ t: 'm', s: [beyond[0], room.world.top(Math.floor(beyond[0]), Math.floor(beyond[1])) + 1, beyond[1], 0, 0, 0] });
+  let high = 0;
+  await eventually(() => {
+    const b = visit.body;
+    if (b.onGround) high = Math.max(high, b.y - room.world.top(Math.floor(b.x), Math.floor(b.z)) - 1);
+    return away(pip, me) < 4.5;
+  });
+  assert.ok(high > 0.4, `over it, not through it: ${high}`);
 });
 
 test('at hide and seek it hides where it is instead of following its friend, and goes along again once the round is over', async () => {

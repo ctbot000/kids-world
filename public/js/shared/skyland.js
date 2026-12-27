@@ -668,7 +668,7 @@ export function laySky(world, seed) {
 }
 
 // Building on it, going by (u, v): y over the bottom of the world.
-class Plot {
+export class Plot {
   constructor(world, lay, heights, taken) {
     Object.assign(this, { world, lay, heights, taken });
   }

@@ -644,6 +644,8 @@ class Sheets {
       let y = H - 1;
       const base = c * H;
       while (y >= 0 && blocks[base + y] !== B.WATER) y--;
+      // (A floe lies in the sea, which goes on under it.)
+      if (y === sea - 1 && blocks[base + sea] === B.ICE) y = sea;
       level[c] = y;
     }
     // How far off the shore (blocks): out from every column with no water, or

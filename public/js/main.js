@@ -1485,6 +1485,11 @@ input
     }
     g.use(ndc, button === 2);
   })
+  // (Snow to work on a Real Snow Island: snow/play.js.)
+  .on('grabs', () => session?.game?.snowPlay?.can() === true)
+  .on('grab', (ndc, type) => Boolean(session?.game?.snowPlay) && !ui.modalOpen && !session.game.watching && session.game.snowPlay.press(ndc, type))
+  .on('drag', (ndc) => session?.game?.snowPlay?.drag(ndc))
+  .on('drop', (cancelled) => session?.game?.snowPlay?.release(cancelled))
   .on('hold', (down, ndc) => {
     const g = session?.game;
     if (!g || g.watching) return;

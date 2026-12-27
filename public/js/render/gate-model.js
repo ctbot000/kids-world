@@ -29,6 +29,7 @@ export const MIST = {
   sunny: ['#5fc4f0', '#9ff0e0'],
   real: ['#4f86a0', '#dbe6e6'],
   snowy: ['#cfe8ff', '#ffffff'],
+  realsnow: ['#a9c6de', '#f6fbff'],
   candy: ['#ff9fd2', '#c9a6ff'],
   desert: ['#ffcf5c', '#ffb48a'],
   volcano: ['#ff7a1f', '#ffd23f'],

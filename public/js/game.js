@@ -90,6 +90,8 @@ import { foodGroup } from './shared/food.js';
 import { candyNear, SWEET_KINDS, sweetNear, sweetOf, treatInfo, treatOf } from './shared/sweets.js';
 import { pieceInfo, pieceOf, putDown } from './shared/special.js';
 import { terminalNear } from './shared/stocks.js';
+import { isSnowland, Snow } from './shared/snow/index.js';
+import { SnowPlay } from './snow/play.js';
 import { World } from './shared/world.js';
 import { applyMicro, currentMicro, decodeMicro, encodeMicro, microBrush, microEdit, microRaycast, MICRO_SIZES, unpackMicro } from './shared/micro.js';
 import { editPrice, friendPrice, isGrow, isLand, landCount, landPrice, landProblem, MANY_AT_ONCE, PAID_KINDS, raiseColumn } from './shared/grow.js';
@@ -110,7 +112,10 @@ export const TOOLS = [
   { key: 'friends', name: 'Animals', icon: '🐰' },
 ];
 // (The 🔬 Micro tool, tool 'micro', is chosen in the Build tool's options:
-// the toolbar has no room for another on an upright phone.)
+// the toolbar has no room for another on an upright phone. On a Real Snow
+// Island (shared/snow/) working the snow, tool 'snow', has the place of Hills,
+// which is chosen there too.)
+export const SNOW_TOOL = { key: 'snow', name: 'Snow', icon: '☃️' };
 export const HILL_MODES = [
   { key: 'raise', name: 'Raise', icon: '⬆️' },
   { key: 'lower', name: 'Dig', icon: '⬇️' },
@@ -133,7 +138,7 @@ const INTERP_MS = 130;
 const CRITTER_INTERP_MS = 260;
 // What a friend does on the ground (see interpolate): standing, walking,
 // running, or riding something.
-const ON_FOOT = new Set([ANIM.idle, ANIM.walk, ANIM.run, ANIM.ride]);
+const ON_FOOT = new Set([ANIM.idle, ANIM.walk, ANIM.run, ANIM.ride, ANIM.work, ANIM.push, ANIM.carry]);
 // A monster is drawn where it is now (see monsterNow): carried on from its
 // last update no further than this, a guess put right fading out this fast,
 // and not carried on at all in these states, when it stands still.
@@ -614,6 +619,10 @@ export class Game extends EventTarget {
     // A stage of Melody Isle, the isle's ninth episode: a concert, its notes
     // played in time (gig/gig-game.js).
     this.gig = null;
+    // Your hands in the snow of a Real Snow Island (snow/play.js; null on any
+    // other), and what you had of its kit out last.
+    this.snowPlay = null;
+    this.snowKit = null;
     // A tower defense island's road, pads, towers and waves
     // (shared/defense.js), as the island tells of them (null on any other).
     this.defense = null;
@@ -881,6 +890,9 @@ export class Game extends EventTarget {
         break;
       case 'micro':
         this.microHeard(msg);
+        break;
+      case 'snow':
+        this.snowPlay?.heard(msg);
         break;
       case 'land':
         this.landNews(msg);
@@ -1332,6 +1344,8 @@ export class Game extends EventTarget {
       Object.assign(seen, { name: world.name, theme: world.theme, spawn: world.spawn, seed: world.seed });
       this.world = seen;
     } else this.world = world;
+    // The snow of a Real Snow Island, and all there is made of it.
+    if (isSnowland(this.world)) Snow.copy(this.world, msg.snow);
     // Where its bridge gates lead (and so where you come out, over one),
     // and its sea bridges out past its edge (sea-bridges.js).
     this.bridges = unpackBridges(msg.bridges, { world: this.world, here: msg.code });
@@ -1401,6 +1415,12 @@ export class Game extends EventTarget {
     // edge: shared/sea-bridges.js holdOn.)
     body.seaBridges = true;
     this.me = { body, yaw: carry ? over.place.yawFromHome(carry.yaw) : Math.PI, anim: carry?.anim ?? ANIM.idle, speed: carry?.speed ?? 0 };
+    // Snow to work with, the first thing in your hands where there is any.
+    this.snowPlay?.clear();
+    this.snowPlay = this.world.snow && !this.watching ? new SnowPlay(this) : null;
+    if (this.snowPlay ? !again : this.tool === 'snow') this.setTool(this.snowPlay ? 'snow' : 'build');
+    // (And seen from nearer by, as work done by hand is.)
+    if (this.snowPlay && !again) this.renderer.view.dist = Math.min(this.renderer.view.dist, 5.5);
     // Watching unseen: up in the air at once, to look about from, with a
     // camera nothing gets in the way of (ghostMove).
     this.renderer.free = this.watching;
@@ -1544,6 +1564,7 @@ export class Game extends EventTarget {
     const old = this.players.get(p.id);
     if (old?.avatar) this.renderer.removeAvatar(p.id);
     const player = { id: p.id, name: p.name, look: p.look, snaps: [], avatar: this.renderer.addAvatar(p.id, p.look, p.name), anim: 0, bubble: null, dizzy: p.dizzy === true, ai: p.ai === true };
+    if (Array.isArray(p.hold)) this.snowPlay?.holds(player, p.hold);
     this.players.set(p.id, player);
     if (p.s) {
       this.remoteMove(p.id, p.s, true);
@@ -1607,7 +1628,8 @@ export class Game extends EventTarget {
   }
 
   // Where a friend should be drawn: a little in the past, between two updates.
-  interpolate(snaps, delay) {
+  // (wide: how wide what they ride is, if they do.)
+  interpolate(snaps, delay, wide = 0.3) {
     const t = performance.now() - delay;
     if (snaps.length === 0) return null;
     let a = snaps[0];
@@ -1625,7 +1647,8 @@ export class Game extends EventTarget {
         const x = a.x + (b.x - a.x) * k;
         const z = a.z + (b.z - a.z) * k;
         let y = a.y + dy * k;
-        if (step) {
+        if (this.snowPlay) y = this.snowPlay.slides.between(a, b, k, x, z, wide);
+        else if (step) {
           const top = this.groundTop(x, Math.max(a.y, b.y), z);
           y = Math.abs(top - a.y) <= Math.abs(top - b.y) ? a.y : b.y;
         }
@@ -3740,7 +3763,7 @@ export class Game extends EventTarget {
         z += entry.err.z;
       }
     }
-    let y = past.y;
+    let y = this.snowPlay ? this.snowPlay.slides.hopping(past, x, z) : past.y;
     const w = this.world;
     for (let up = 0; up < 2 && w && B.SOLID[w.get(Math.floor(x), Math.floor(y + 0.05), Math.floor(z))] === 1; up++) y = Math.floor(y + 0.05) + 1;
     // Hopping back from a bop: up and down again (a big one hardly leaves the ground).
@@ -7979,6 +8002,18 @@ export class Game extends EventTarget {
     a.away = train.phase !== 'station';
   }
 
+  // Whoever rides is drawn as high as what they ride is, over ground drawn
+  // smooth (renderer.js liftEntities).
+  sayMounts() {
+    for (const p of this.players.values()) if (p.avatar) p.avatar.root.userData.on = null;
+    for (const c of this.critters.values()) {
+      for (const pid of [c.rider, ...c.passengers]) {
+        const a = pid ? this.players.get(pid)?.avatar : null;
+        if (a?.anim === ANIM.ride) a.root.userData.on = c.model.group;
+      }
+    }
+  }
+
   // Everyone riding along in a vehicle, in their seats in it as it is drawn
   // (you too, and the camera with you), whatever their page last said.
   seatPassengers(dt) {
@@ -8937,6 +8972,11 @@ export class Game extends EventTarget {
       if (this.microSend(last.v, false)) this.sound.play('pop');
       return;
     }
+    if (last.kind === 'snow') {
+      this.snowPlay?.undo();
+      this.sound.play('pop');
+      return;
+    }
     if (last.critter) {
       if (this.critters.has(last.critter)) {
         this.send({ t: 'critter', op: 'bye', id: last.critter });
@@ -9469,9 +9509,18 @@ export class Game extends EventTarget {
       if (hit && f.dist >= hit.dist + seeThrough) continue;
       if (f.at && Math.hypot(f.at.x - eye.x, f.at.y - eye.y, f.at.z - eye.z) <= REACH) return f.aim;
     }
+    // Something made of snow, in front of any block (shared/snow/).
+    const made = this.snowPlay ? w.snow.field.raycast(ray.origin.x, ray.origin.y, ray.origin.z, ray.dir.x, ray.dir.y, ray.dir.z, Math.min(maxDist, hit?.dist ?? maxDist)) : null;
+    if (made && !(hit && this.finds(hit) && hit.dist < made.dist + 0.5)) return { kind: 'snow', hit: made };
     if (!hit) return null;
     if (Math.hypot(hit.x + 0.5 - eye.x, hit.y + 0.5 - eye.y, hit.z + 0.5 - eye.z) > REACH) return { kind: 'far' };
     return { kind: 'block', hit };
+  }
+
+  // Whether a tap on a block does something of its own, whatever the tool: a
+  // treasure to pick up, a jewel in its rock, a ripe crop, a firework.
+  finds(hit) {
+    return B.KIND[hit.id] === B.K_ITEM || Boolean(B.GEM_ROCK[hit.id]) || B.isRipe(hit.id) || hit.id === B.FIREWORK;
   }
 
   // The change the current tool would make at a hit, and how to show it.
@@ -9533,7 +9582,8 @@ export class Game extends EventTarget {
     const aim = this.aim(ndc);
     this.target = aim;
     r.showMicroPreview(null);
-    if (!aim || aim.kind !== 'block') {
+    // (With snow in hand, snow/play.js shows what there is to see.)
+    if (!aim || aim.kind !== 'block' || (this.tool === 'snow' && !this.finds(aim.hit))) {
       r.showPreview(null);
       r.showOutline(null);
       this.previewKey = '';
@@ -9583,8 +9633,17 @@ export class Game extends EventTarget {
       return;
     }
     const aim = this.aim(ndc);
+    // A snowball in your hand is thrown wherever you point, at friends too.
+    if (this.tool === 'snow' && !secondary && this.snowPlay?.throwing(aim)) {
+      this.snowPlay.tap(ndc);
+      return;
+    }
     if (!aim) return;
     if (aim.kind === 'far') {
+      if (this.tool === 'snow' && this.snowPlay) {
+        if (!secondary) this.snowPlay.tap(ndc);
+        return;
+      }
       this.emit('notice', { text: 'That is too far away. Walk closer!', level: 'info' });
       this.sound.play('no');
       return;
@@ -9610,6 +9669,15 @@ export class Game extends EventTarget {
       return;
     }
     const tool = this.tool;
+    if (tool === 'snow' && !(aim.kind === 'block' && this.finds(aim.hit))) {
+      if (!secondary) this.snowPlay?.tap(ndc);
+      return;
+    }
+    if (aim.kind === 'snow') {
+      this.emit('notice', { text: 'That is made of snow: take ☃️ Snow in your hands to work on it!', level: 'info' });
+      this.sound.play('no');
+      return;
+    }
     // The 🔬 Micro tool's micro bricks, and a right-click takes them away.
     if (tool === 'micro' && aim.hit.micro && !B.isRipe(aim.hit.id) && B.KIND[aim.hit.id] !== B.K_ITEM && !B.GEM_ROCK[aim.hit.id]) {
       this.microCommit(this.microPlan(aim.hit, secondary ? 'remove' : this.microMode));
@@ -9974,6 +10042,7 @@ export class Game extends EventTarget {
       this.updateFishing(dt, input);
       this.updateToasting(dt, input);
     }
+    this.snowPlay?.update(dt, Math.hypot(input.move.x, input.move.y) > 0.05 || Boolean(this.me.body.flying));
     // The wind roars louder the closer it is.
     this.sound.wind(foot ? Math.max(0, 1 - Math.hypot(this.me.body.x - foot.x, this.me.body.z - foot.z) / 50) : 0);
     this.rideTarget = this.findRideable();
@@ -10039,7 +10108,9 @@ export class Game extends EventTarget {
     const lt = this.landTarget;
     this.renderer.showPlot(lt ? { x: lt.x, z: lt.z, size: 1, y: this.world.sea + 2, ok: this.profile.data.coins >= lt.price } : null);
     this.sendMove();
+    this.snowPlay?.friends(dt);
     this.updatePlayers(dt);
+    this.snowPlay?.dress();
     this.danceLoop();
     if (this.seat) this.checkTeaParty();
     this.updateHotTubs();
@@ -10048,6 +10119,8 @@ export class Game extends EventTarget {
     this.updateCritters(dt);
     this.flyView(dt);
     this.seatPassengers(dt);
+    if (this.renderer.life) this.sayMounts();
+    this.snowPlay?.slides.update(dt);
     this.updatePets(dt);
     this.updateMonsters(dt);
     this.stepShots(dt);
@@ -10064,13 +10137,15 @@ export class Game extends EventTarget {
     }
     // Holding the button down (after a moment) keeps building or picking as you sweep.
     const hold = this.holding;
-    if (hold && performance.now() >= hold.at && this.tool !== 'stamp' && this.tool !== 'friends') {
+    if (hold && performance.now() >= hold.at && this.tool !== 'stamp' && this.tool !== 'friends' && this.tool !== 'snow') {
       hold.at = performance.now() + REPEAT_MS;
       hold.acted = true;
       const ndc = input.hoverNdc() ?? hold.ndc;
       if (ndc) this.use(ndc);
     }
     this.updatePreview(input.hoverNdc());
+    this.snowPlay?.hover(this.uiBlocking ? null : input.hoverNdc());
+    this.renderer.view.still = this.snowPlay?.steady ?? false;
     const b = this.me.body;
     if (this.portrait) {
       const v = this.renderer.view;
@@ -10079,7 +10154,7 @@ export class Game extends EventTarget {
       v.dist += (this.pose.dist - v.dist) * Math.min(1, dt * 4);
     }
     // Sitting or lying down, your eyes are lower than your hips are high.
-    this.renderer.updateCamera(dt, this.seat ? { x: b.x, y: b.y - (this.me.anim === ANIM.sit ? 0.45 : 0.95), z: b.z } : this.pianoAt ? { x: b.x, y: b.y - BENCH_H, z: b.z } : b);
+    this.renderer.updateCamera(dt, this.seat ? { x: b.x, y: b.y - (this.me.anim === ANIM.sit ? 0.45 : 0.95), z: b.z } : this.pianoAt ? { x: b.x, y: b.y - BENCH_H, z: b.z } : this.riding && this.renderer.life ? { x: b.x, y: b.y, z: b.z, on: this.riding.body } : b);
     this.selfVisible(this.renderer.camDist > 1.3);
     this.updateAim();
     const sky = this.skyOver(b);
@@ -10217,22 +10292,29 @@ export class Game extends EventTarget {
     const b = me.body;
     const w = this.world;
     // Sitting dizzy, you go nowhere; nor do you, eyes shut, counting to hide and seek.
-    const still = this.dizzy || this.counting;
+    // (Nor on your back in the snow, making an angel: snow/play.js.)
+    const snow = this.snowPlay;
+    const still = this.dizzy || this.counting || Boolean(snow?.angel);
     const move = this.steer(still ? { x: 0, y: 0 } : input.readMove(), dt);
     const yaw = this.renderer.view.yaw;
     // Forward is away from the camera.
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
-    const mx = fx * move.y + -fz * move.x;
-    const mz = fz * move.y + fx * move.x;
+    let mx = fx * move.y + -fz * move.x;
+    let mz = fz * move.y + fx * move.x;
+    // (Over to the snow you are at work on, by yourself.)
+    const over = !still && !mx && !mz ? snow?.steer() : null;
+    if (over) [mx, mz] = [over.x, over.z];
     // Faster in the gear you wear from the shop.
-    const gear = gearMove(this.profile.data.gear, MOVE);
+    let gear = gearMove(this.profile.data.gear, MOVE);
+    // (And slower with a ball of snow to push along.)
+    if (snow && snow.loose.ease < 1) gear = { ...gear, walk: (gear?.walk ?? MOVE.walk) * snow.loose.ease, run: (gear?.run ?? MOVE.run) * snow.loose.ease };
     // Jump still held on getting off a lift does not also hop.
     if (!input.jump) this.liftLatch = false;
     // With a jump rope in your hands, only the little hops updateRope says
     // to, and pressing jump on a lift or a trampoline is only one more of them.
     const rope = this.hooping?.rope ? this.hooping : null;
-    const jump = rope ? Boolean(rope.hop) : !still && input.jump && !this.liftLatch;
+    const jump = rope ? Boolean(rope.hop) : (!still && input.jump && !this.liftLatch) || Boolean(over && snow.hop);
     const fromY = b.y;
     const events = this.lift
       ? this.rideLift(dt)
@@ -10270,6 +10352,8 @@ export class Game extends EventTarget {
     // Toasting a marshmallow, the stick held out over the campfire; walking
     // off drops the stick (updateToasting).
     else if (this.mallow && !still && b.onGround && speed <= 0.4 && !b.inWater) me.anim = ANIM.toast;
+    // At work on the snow, or with some of it in your arms.
+    else if (snow?.anim && b.onGround && !b.flying && !b.inWater) me.anim = snow.anim;
     else me.anim = b.flying ? ANIM.fly : b.inWater ? ANIM.swim : !b.onGround ? ANIM.air : still ? ANIM.dizzy : speed > ((gear ?? MOVE).walk + (gear ?? MOVE).run) / 2 ? ANIM.run : speed > 0.4 ? ANIM.walk : ANIM.idle;
     const fxs = this.renderer.effects;
     if (events.bounced) {
@@ -10302,7 +10386,8 @@ export class Game extends EventTarget {
       if (this.stepAcc > 1.1) {
         this.stepAcc = 0;
         const under = w.get(Math.floor(b.x), Math.floor(b.y - 0.1), Math.floor(b.z));
-        this.sound.play('step', { kind: B.block(under).sound });
+        if (snow?.crunches(b)) this.sound.play('snow-step', { at: 0.7 });
+        else this.sound.play('step', { kind: B.block(under).sound });
         this.profile.count('steps');
       }
     }
@@ -10326,6 +10411,7 @@ export class Game extends EventTarget {
         a.ropeTurn = rope.rope.turn;
         a.ropeAir = this.airOver(b);
       }
+      if (snow) Object.assign(a, { job: snow.job, toolOut: snow.inHand, duck: b.duck ?? 0 });
       // Your swing stops dead a moment as it lands on a monster (strike).
       a.update(performance.now() < (this.hitStopUntil ?? 0) ? 0 : dt, me.anim, speed);
       this.renderer.placeShadow(a.shadow, b.x, b.y, b.z);
@@ -10384,7 +10470,7 @@ export class Game extends EventTarget {
     // On a swing, how high you are swinging goes where a rope's turn would.
     const c = this.seat;
     const swing = c && B.block(this.world.get(c.x, c.y, c.z)).model === 'swing-set' ? packSwing(this.swing ?? GENTLE) : 0;
-    const s = [+b.x.toFixed(2), +b.y.toFixed(2), +b.z.toFixed(2), +this.me.yaw.toFixed(2), this.me.anim, (b.flying ? 1 : 0) | (rope ? packTurn(rope.turn) : swing)];
+    const s = [+b.x.toFixed(2), +b.y.toFixed(2), +b.z.toFixed(2), +this.me.yaw.toFixed(2), this.me.anim, (b.flying ? 1 : 0) | (rope ? packTurn(rope.turn) : swing || (this.snowPlay?.saying ?? 0))];
     const key = s.join(',');
     if (!force && key === this.lastState && now - this.lastMoveSent < 1000) return;
     this.lastState = key;
@@ -10396,7 +10482,7 @@ export class Game extends EventTarget {
     const now = performance.now();
     for (const p of this.players.values()) {
       if (p.me || !p.avatar) continue;
-      const s = this.interpolate(p.snaps, INTERP_MS);
+      const s = this.interpolate(p.snaps, INTERP_MS, p.avatar.root.userData.on?.userData.wide);
       if (!s) continue;
       const a = p.avatar;
       const prev = a.root.position;
@@ -10460,8 +10546,12 @@ export class Game extends EventTarget {
     const night = isNight(this.env.time);
     const cam = this.renderer.camera.position;
     for (const c of this.critters.values()) {
-      const s = this.mountPose(c) ?? this.interpolate(c.snaps, CRITTER_INTERP_MS);
+      const mount = this.mountPose(c);
+      const up = mount && this.snowPlay && c.rider !== this.pid ? this.players.get(c.rider)?.avatar : null;
+      if (up) this.snowPlay.slides.under(up, mount, CRITTER_INFO[c.type].ride?.radius);
+      let s = mount ?? this.interpolate(c.snaps, CRITTER_INTERP_MS, CRITTER_INFO[c.type].ride?.radius);
       if (!s) continue;
+      if (!mount && this.snowPlay && !CRITTER_INFO[c.type].flies && s.state !== 'swim') s = { ...s, y: this.snowPlay.slides.settle(s.x, s.y, s.z) };
       const m = c.model;
       const prev = m.group.position.clone();
       m.group.position.set(s.x, s.y, s.z);

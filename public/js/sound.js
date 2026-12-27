@@ -9,6 +9,7 @@ import { NOD_SOUNDS } from './nod/sounds.js';
 import { soulWeapon } from './shared/souls.js';
 import { duelBeat, duelTempo, SOUL_SOUNDS, SOUL_WHACKS } from './soul-sounds.js';
 import { PRIZE_SOUNDS } from './prize-sounds.js';
+import { SNOW_SOUNDS } from './snow/sounds.js';
 
 
 const NOTE = (n) => 440 * 2 ** ((n - 69) / 12);
@@ -268,9 +269,9 @@ export class Sound {
       this.woof(dogSized);
       return;
     }
-    // The Land of Nod's own (nod/sounds.js), the soul weapons' (soul-sounds.js) and
-    // the isle's prizes' (prize-sounds.js).
-    const nod = NOD_SOUNDS[name] ?? SOUL_SOUNDS[name] ?? PRIZE_SOUNDS[name];
+    // The Land of Nod's own (nod/sounds.js), the soul weapons' (soul-sounds.js),
+    // the isle's prizes' (prize-sounds.js) and snow's (snow/sounds.js).
+    const nod = NOD_SOUNDS[name] ?? SOUL_SOUNDS[name] ?? PRIZE_SOUNDS[name] ?? SNOW_SOUNDS[name];
     if (nod) {
       nod(this, opts);
       return;

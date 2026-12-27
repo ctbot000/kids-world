@@ -17,6 +17,7 @@ import { BUILD_REACH, DefenseSim } from './defense.js';
 import { HideSeekSim } from './hideseek.js';
 import { RaceSim, raceTrack } from './race.js';
 import { skyCourse } from './skyrace.js';
+import { SnowHost } from './snow/host.js';
 import { buildHouse, escapeHouse, houseCells, houseUsed, inHouse, puzzleAt, RESET_MS, useEscape } from './escape.js';
 import { GoSim, isGoBoard, REACH as GO_REACH } from './go.js';
 import { BLOCK_CM, cleanKit, IslandEnv, isKit, MAX_BOTS, MAX_KITS, problems, RobotSim, startFrom } from './robokit.js';
@@ -87,6 +88,8 @@ function nameOf(raw) {
 export const MAX_PLAYERS = 8;
 export const EDIT_KINDS = ['build', 'pick', 'paint', 'hills', 'stamp', 'undo', 'grow', 'nature', 'water', 'door', 'scoot'];
 
+// The last of the ways to stand, sit, work... (render/avatar.js ANIM).
+const LAST_POSE = 21;
 const RATE_BURST = 240;
 const RATE_PER_SEC = 90;
 const CELL_BURST = 16000;
@@ -330,6 +333,8 @@ export class Room {
     this.stomps = [];
     // And the things the bosses threw, still in the air (see stepBossMoves).
     this.thrown = [];
+    // The snow of a Real Snow Island, and whatever is made of it (snow/host.js).
+    this.snow = null;
     // The road, the towers and the waves, on a tower defense island (defense.js).
     this.defense = null;
     this.defSent = '';
@@ -379,6 +384,8 @@ export class Room {
       for (const c of made.critters) this.critters.add(c.type, c.x, c.y, c.z, null, c.yaw);
       this.settings = cleanSettings(settings);
       this.env = { time: 0.3, weather: 'clear', left: 240 };
+      this.snow = SnowHost.of(this.world, { wild: made.snow });
+      if (this.snow) this.env.weather = 'snow';
       this.rng = new Rng(s ^ 0x27d4eb2d);
       if (made.defense) this.defense = new DefenseSim(made.defense, s ^ 0x2b992ddf);
     }
@@ -453,6 +460,7 @@ export class Room {
     }
     w.onSet = (x, y, z, before, after) => {
       this.encoded = null;
+      this.snow?.snow.blockSet(x, y, z, after, before);
       const k = w.index(x, y, z);
       if (before === B.SHELL) this.counts.shells--;
       if (after === B.SHELL) this.counts.shells++;
@@ -555,6 +563,7 @@ export class Room {
     const trade = this.trades.left(pid);
     if (trade) this.tradeOver(trade, { gone: pid });
     p.online = false;
+    p.hold = null;
     this.broadcast({ t: 'left', pid });
     if (this.host === pid) this.passHost();
     this.changed();
@@ -786,6 +795,9 @@ export class Room {
       }
       case 'micro':
         this.microOp(conn, c, p, msg);
+        break;
+      case 'snow':
+        this.snowActs(conn, p, msg);
         break;
       case 'draw':
         this.draw(conn, p, msg);
@@ -1170,7 +1182,7 @@ export class Room {
   }
 
   describePlayer(p) {
-    return { id: p.id, name: p.name, look: p.look, s: p.s, ...((p.dizzyUntil ?? 0) > this.now() ? { dizzy: true } : {}), ...(p.ai ? { ai: true } : {}) };
+    return { id: p.id, name: p.name, look: p.look, s: p.s, ...((p.dizzyUntil ?? 0) > this.now() ? { dizzy: true } : {}), ...(p.ai ? { ai: true } : {}), ...(p.hold ? { hold: p.hold } : {}) };
   }
 
   // shift: how far the world moved under everyone ([dx, dz]), welcoming
@@ -1218,6 +1230,7 @@ export class Room {
       go: this.go.pack(),
       drawings: this.packDrawings(),
       micro: packMicro(this.world),
+      ...(this.snow ? { snow: this.snow.welcome() } : {}),
       dishes: this.packDishes(),
       bridges: this.packBridges(),
       kits: this.packKits(),
@@ -1242,7 +1255,7 @@ export class Room {
     // (A story of the Storybook is as flat as its page: book/level.js.)
     // (On a stage of Melody Isle everyone stands on the stage: gig/.)
     if (this.adventure?.gig) {
-      const state = [+Math.min(w.W, Math.max(0, s[0])).toFixed(2), +Math.min(w.H, Math.max(0, s[1])).toFixed(2), +Math.min(w.D, Math.max(0, s[2])).toFixed(2), +(s[3] % (Math.PI * 2)).toFixed(2), Math.max(0, Math.min(17, s[4] | 0)), s[5] & 0xff];
+      const state = [+Math.min(w.W, Math.max(0, s[0])).toFixed(2), +Math.min(w.H, Math.max(0, s[1])).toFixed(2), +Math.min(w.D, Math.max(0, s[2])).toFixed(2), +(s[3] % (Math.PI * 2)).toFixed(2), Math.max(0, Math.min(LAST_POSE, s[4] | 0)), s[5] & 0xff];
       p.s = state;
       this.broadcast({ t: 'm', p: p.id, s: state }, conn);
       return;
@@ -1250,7 +1263,7 @@ export class Room {
     const tale = this.adventure?.tale;
     if (tale) {
       const L = tale.level;
-      const state = [+Math.min(L.w, Math.max(0, s[0])).toFixed(2), +Math.min(L.h + 8, Math.max(-6, s[1])).toFixed(2), 0, +(s[3] % (Math.PI * 2)).toFixed(2), Math.max(0, Math.min(17, s[4] | 0)), s[5] & 0xff];
+      const state = [+Math.min(L.w, Math.max(0, s[0])).toFixed(2), +Math.min(L.h + 8, Math.max(-6, s[1])).toFixed(2), 0, +(s[3] % (Math.PI * 2)).toFixed(2), Math.max(0, Math.min(LAST_POSE, s[4] | 0)), s[5] & 0xff];
       p.s = state;
       this.broadcast({ t: 'm', p: p.id, s: state }, conn);
       return;
@@ -1266,7 +1279,7 @@ export class Room {
       const out = { x: s[0], z: s[2], seaBridges: true };
       if (w.hold(out)) ({ x, z } = out);
     }
-    const state = [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2), +(s[3] % (Math.PI * 2)).toFixed(2), Math.max(0, Math.min(17, s[4] | 0)), s[5] & 0xff];
+    const state = [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2), +(s[3] % (Math.PI * 2)).toFixed(2), Math.max(0, Math.min(LAST_POSE, s[4] | 0)), s[5] & 0xff];
     p.s = state;
     // Up in the air (or flying, or swimming), for a boss's stomp to miss.
     if (this.adventure && !sky) {
@@ -1944,6 +1957,8 @@ export class Room {
     for (const p of this.players.values()) {
       if (p.online) where.set(p.id, { x: p.s[0], y: p.s[1], z: p.s[2], yaw: p.s[3], anim: p.s[4], flying: (p.s[5] & 1) === 1, hat: p.look?.hat, hair: lookHair(p.look), tall: lookTall(p.look) });
     }
+    const healed = this.snow?.step(dt, now);
+    if (healed) this.broadcast({ t: 'snow', by: 0, bricks: healed });
     this.stepFireflies(isNight(env.time));
     this.critters.step(this.world, dt, now, where, isNight(env.time));
     // A wave with nobody left to see it goes home, to come again on Start.
@@ -4447,6 +4462,33 @@ export class Room {
     }
   }
 
+  // ------------------------------------------------ snow
+
+  // What someone did to the snow of a Real Snow Island (snow/index.js acts):
+  // done here too, and passed on. An owner who builds alone makes things of
+  // snow alone as well.
+  snowActs(conn, p, msg) {
+    if (!this.snow) return;
+    const may = this.settings.build !== 'host' || p.id === this.host;
+    if (msg.undo === true) {
+      const undone = may ? this.snow.undo(p) : null;
+      if (!undone) return;
+      this.broadcast({ t: 'snow', by: 0, bricks: undone.bricks, acts: undone.acts });
+      if (undone.hold) this.broadcast({ t: 'snow', by: p.id, acts: [undone.hold] });
+      this.changed();
+      return;
+    }
+    const { done, back, refused } = this.snow.take(p, msg.acts, this.now(), may, Number.isSafeInteger(msg.go) ? msg.go : 0);
+    if (done.length) {
+      this.broadcast({ t: 'snow', by: p.id, acts: done }, conn);
+      this.changed();
+    }
+    if (back.length) this.sendTo(conn, { t: 'snow', by: 0, acts: back });
+    if (!refused) return;
+    this.sendTo(conn, { t: 'snow', by: 0, bricks: this.snow.around(p.s[0], p.s[2]) });
+    if (!may) this.notice(conn, 'The island owner is the only builder right now.');
+  }
+
   // ------------------------------------------------ micro bricks
 
   // Micro bricks added, taken away or painted with the 🔬 Micro tool
@@ -4833,6 +4875,7 @@ export class Room {
       ...(this.defense ? { defense: this.defense.save() } : {}),
       ...(this.drawings.size ? { drawings: this.packDrawings() } : {}),
       ...(this.world.micro.size ? { micro: packMicro(this.world) } : {}),
+      ...(this.snow ? { snow: this.snow.snow.save() } : {}),
       ...(this.kits.size ? { kits: this.packKits() } : {}),
       ...(this.dishes.size ? { dishes: this.packDishes() } : {}),
       ...this.pieces.save(),
@@ -4849,6 +4892,7 @@ export class Room {
     // The micro bricks, in their blocks (a block of them saved without any
     // goes).
     unpackMicro(this.world, save.micro);
+    this.snow = SnowHost.of(this.world, { save: save.snow ?? {} });
     this.spent = Number.isSafeInteger(save.spent) && save.spent > 0 ? save.spent : 0;
     const seed = this.world.seed;
     this.rng = new Rng(seed ^ 0x27d4eb2d ^ (Number(save.savedAt) | 0));
@@ -4925,7 +4969,7 @@ export class Room {
     const time = finite(save.env?.time) ? ((save.env.time % 1) + 1) % 1 : 0.3;
     // A tornado blew itself out while the island was put away.
     const weather = save.env?.weather === 'tornado' ? 'cloudy' : save.env?.weather;
-    this.env = { time, weather: WEATHERS.includes(weather) ? weather : 'clear', left: 180 };
+    this.env = { time, weather: this.snow ? 'snow' : WEATHERS.includes(weather) ? weather : 'clear', left: 180 };
     if (Array.isArray(save.players)) {
       for (const raw of save.players.slice(-2 * KEEP_PLAYERS)) {
         if (!Number.isInteger(raw?.id) || raw.id < 1) continue;

@@ -54,6 +54,7 @@ import { stockDialog } from './ui-stocks.js';
 import { backpackDialog } from './ui-backpack.js';
 import { reindeerNews } from './ui-santa.js';
 import { countPieces, pieceCards, pieceDialog, pieceLook, pieceTag, SHELF_ABOUT } from './ui-special.js';
+import { pickKit, redraw as snowNews, snowHint, snowOptions, snowSlots } from './ui-snow.js';
 import { BY_HEART, workbookByKey, workbookProgress, WORKBOOKS } from './shared/study.js';
 import { BRUSHES, COLORS as DRAW_COLORS, decodePicture, GALLERY_MAX, isBoard, isFrame, MAX_POINTS, PICTURE_H, PICTURE_W } from './shared/drawing.js';
 import { paint } from './render/drawings.js';
@@ -76,7 +77,7 @@ import { fullscreenMode, isFullscreen, onFullscreenChange, setFullscreen } from 
 import { hairIcon } from './hair-icons.js';
 import { hurried } from './hurry.js';
 import { NEWS } from './news.js';
-import { HILL_MODES, TOOLS } from './game.js';
+import { HILL_MODES, SNOW_TOOL, TOOLS } from './game.js';
 import { MICRO_COLORS, MICRO_MODES } from './shared/micro.js';
 import { MiniMap } from './minimap.js';
 import { load, save } from './storage.js';
@@ -919,8 +920,9 @@ export class UI {
       const draw = () => {
         sizeHead.hidden = theme === 'grow';
         sizes.hidden = theme === 'grow';
-        // (Nor has a Dragon Race Island, all cliffs and stairs.)
-        defenseRow.hidden = theme === 'grow' || theme === 'skyrace';
+        // (Nor has a Dragon Race Island, all cliffs and stairs, or a Real
+        // Snow Island, where a road would be snowed under.)
+        defenseRow.hidden = theme === 'grow' || theme === 'skyrace' || theme === 'realsnow';
         grid.replaceChildren(
           ...THEMES.map((t) =>
             h(
@@ -3104,6 +3106,7 @@ export class UI {
           card('🎡', 'Fun park', ['A 🎡 Fun Park Island has a roller coaster, a Ferris wheel and a merry-go-round. Walk up to one and tap Hop on (or press ', h('kbd', {}, 'Q'), ') to ride with your friends. Hop in the roller coaster’s train while it waits at the station: up the lift hill, down the drop and round the loop it goes, and you get off back at the station.']),
           card('🏁', 'Racing', ['A 🏁 Racing Island has a race track with 🏎️ go-karts waiting on the grid. Hop in one and drive over the checkered finish line to start your lap clock, go all the way round, and cross it again to see your lap time. To race, tap 🏁 Race! in your kart: everyone in a go-kart lines up behind the line, the computer drives the karts left over, and after 3, 2, 1, GO! it is three laps — first over the line wins!']),
           card('🐉', 'Dragon racing', ['A 🐉 Dragon Race Island has four racing dragons waiting on its landing deck: a Pufflewing turns the quickest, a Lampwing keeps its speed the longest, a Kelpmane is the fastest flat out, and a Cragram dives and climbs the best. Climb on one, hold jump to take off, push ahead to gather speed and dive to go faster still. Fly through the ring that glows: each gate blows you on, and the arrow points to the next. All the way round is a lap. Tap 🏁 Race! while you ride to race your friends and the robots, three laps, first home wins!']),
+          card('⛄', 'Real snow', ['On a ⛄ Real Snow Island it never stops snowing, and you can make anything out of the snow. Take ☃️ Snow (it comes first in the toolbar) and pick what to work with along the bottom. Hold on the snow to press it on by the handful, or squeeze a snowball: throw it far off, or put it down close by and walk into it to roll it bigger, then lift it onto another one. Dig a den into a heap, turn out a mould, build an igloo, carve, smooth and pat; tap 🪣, 🥕 or 🎨 once more to choose another mould, thing or colour. ↩️ Undo takes back what you did last. A snowball too heavy to lift takes two: ask a friend to stand by it. And 🛷 sleds wait on top of the hill: they go down it by themselves, and fly off a ramp of snow you heap up on the way.']),
           card('🔐', 'Escape house', ['A 🔐 Escape Island has an escape house of three locked rooms. Walk up to a puzzle and press ', h('kbd', {}, 'Q'), ' (or tap 👆 Press, 📦 Open or 🔢 Turn): in room 1, press the buttons in the order the stars over 1, 2, 3, 4 show; in room 2, open the crate the treasure map marks with an X to find the key; in room 3, count the stars of each colour and turn each dial to its number. Solve them together with friends! When everyone has left, it locks up again with new puzzles.']),
           card('🦒', 'Zoo', ['A 🦒 Zoo Island has a big zoo: come in under the ZOO gate, past the café and the gift shop, and walk the loop of path round the exhibits — giraffes, zebras and a rhino on the savanna, lions on their rock, elephants, tigers, pandas, a polar bear, penguins and hippos (take the steps down to look in under the water), kangaroos, monkey island and the flamingo lagoon. Open the petting farm’s gate to go in and pet the animals. Lions, tigers, zebras, hippos, rhinos and pandas can be ridden, and they are all in the toy box too!']),
           card('🌱', 'Grow Island', ['A 🌱 Grow Island starts as open sea, without one block of land. Swim to where you want land and tap 🌱 Buy land (or press ', h('kbd', {}, 'K'), '): one block of ground rises where the green box shows, beside the land you have. Everything from the toy box costs coins there, each thing its own price (shown on it), and goes down one block at a time: no stamps, no Hills. Undo gives the coins back. The 🪙 by the island’s name is everything everyone has spent on it. Keep buying and the sea grows round your land, as far as you like!']),
@@ -4239,6 +4242,7 @@ export class UI {
       this.renderBasket();
     });
     on('undo', () => this.buildToolbar());
+    on('snowkit', () => snowNews(this));
     on('toast', (e) => this.toast(e.detail.icon, e.detail.text));
     on('reward', (e) => this.reward(e.detail));
     // What a popped monster dropped, come to you (game.js lootShown), and the
@@ -4326,17 +4330,21 @@ export class UI {
     // A Grow Island has no tools that put down many blocks at once (shared/grow.js).
     const grow = isGrow(g.world);
     if (grow && (MANY_AT_ONCE.includes(g.tool) || g.tool === 'micro')) g.setTool('build');
+    // On a Real Snow Island there is ☃️ Snow, first of all, and ⛰️ Hills is in
+    // the toy box: the toolbar has no room for one more on a phone.
+    const tools = g.snowPlay ? [SNOW_TOOL, ...TOOLS.filter((t) => t.key !== 'hills')] : TOOLS;
+    // (The 🔬 Micro tool is one of Build's, and there Hills is.)
+    const on = (t) => g.tool === t.key || (t.key === 'build' && !tools.some((o) => o.key === g.tool));
     bar.replaceChildren(
-      ...TOOLS.filter((t) => !grow || !MANY_AT_ONCE.includes(t.key)).map((t) =>
+      ...tools.filter((t) => !grow || !MANY_AT_ONCE.includes(t.key)).map((t) =>
         h(
           'button',
           {
-            // (The 🔬 Micro tool is one of Build's.)
-            class: `tool${g.tool === t.key || (t.key === 'build' && g.tool === 'micro') ? ' on' : ''}`,
+            class: `tool${on(t) ? ' on' : ''}`,
             type: 'button',
             title: t.name,
             'aria-label': t.name,
-            'aria-pressed': String(g.tool === t.key || (t.key === 'build' && g.tool === 'micro')),
+            'aria-pressed': String(on(t)),
             onclick: () => {
               this.sound.play('ui');
               g.setTool(t.key);
@@ -4370,6 +4378,7 @@ export class UI {
     const g = this.game;
     const opts = $('toolopts');
     const groups = [];
+    if (g.tool === 'snow' && g.snowPlay) groups.push(...snowOptions(this, g.snowPlay));
     if (['build', 'pick', 'paint', 'micro', 'hills'].includes(g.tool) && !(g.tool === 'build' && g.basketPick) && !isGrow(g.world)) {
       groups.push(
         h(
@@ -4511,6 +4520,12 @@ export class UI {
     const g = this.game;
     const bar = $('hotbar');
     const hot = this.profile.data.hotbar;
+    const snow = g.tool === 'snow' && g.snowPlay;
+    bar.classList.toggle('snowy', Boolean(snow));
+    if (snow) {
+      bar.replaceChildren(...snowSlots(this, snow));
+      return;
+    }
     bar.replaceChildren(
       ...hot.map((id, i) =>
         h(
@@ -4533,6 +4548,10 @@ export class UI {
 
   selectSlot(i) {
     const g = this.game;
+    if (g.tool === 'snow' && g.snowPlay) {
+      pickKit(this, i);
+      return;
+    }
     g.slot = i;
     g.basketPick = null;
     if (g.tool === 'stamp' || g.tool === 'friends' || g.tool === 'pick' || g.tool === 'hills' || g.tool === 'micro') g.setTool('build');
@@ -4755,7 +4774,25 @@ export class UI {
                     h('span', { class: 'emoji' }, '🔬'),
                     'Micro Bricks',
                   ),
-                ]
+                  // (Where ☃️ Snow has its place in the toolbar.)
+                  g.snowPlay
+                    ? h(
+                        'button',
+                        {
+                          class: `choice${g.tool === 'hills' ? ' on' : ''}`,
+                          type: 'button',
+                          onclick: () => {
+                            g.basketPick = null;
+                            g.setTool('hills');
+                            this.closeModal();
+                            this.toast('⛰️', 'Tap the ground to raise a hill: ⬇️ digs, ➖ makes it flat. 🧱 Build goes back to bricks, ☃️ Snow to the snow.');
+                          },
+                        },
+                        h('span', { class: 'emoji' }, '⛰️'),
+                        'Hills',
+                      )
+                    : null,
+                ].filter(Boolean)
               : []),
           );
         }
@@ -5903,6 +5940,13 @@ export class UI {
   aimHint(aim) {
     const el = $('aim-hint');
     const g = this.game;
+    // (With ☃️ Snow in hand there is more to say of it: ui-snow.js.)
+    const snow = g.snowPlay ? snowHint(g, aim) : '';
+    if (snow || (g.tool === 'snow' && aim?.kind === 'far')) {
+      el.textContent = snow;
+      el.hidden = !snow;
+      return;
+    }
     if (aim?.kind === 'critter') {
       const c = g.critters.get(aim.id);
       const info = CRITTER_INFO[c?.type];

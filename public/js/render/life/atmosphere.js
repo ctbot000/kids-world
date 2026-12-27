@@ -510,6 +510,9 @@ const WEATHER = {
   tornado: { cover: 0.95, dense: 1.8, grey: 0.78, mist: 4 },
   storm: { cover: 1, dense: 2, grey: 0.86, mist: 5 },
 };
+// Where it never stops snowing (a Real Snow Island), it does so now lightly,
+// the sun coming through, now thickly. thick: from 0 to 1.
+export const snowAir = (thick) => ({ cover: 0.44 + 0.42 * thick, dense: 0.9 + 0.3 * thick, grey: 0.08 + 0.5 * thick, mist: 1.5 + 2 * thick });
 
 const CLOUD_FOR = { high: { size: 1536, steps: 72, tiles: 144 }, medium: { size: 1032, steps: 54, tiles: 144 }, low: { size: 512, steps: 40, tiles: 64 } };
 
@@ -649,6 +652,8 @@ export class Atmosphere {
     this.drawn = { up: 9, mist: 0, grey: -1 };
     this.wind = new THREE.Vector2();
     this.first = true;
+    // Whether what it shines on is white with snow.
+    this.white = false;
     this.setQuality(quality);
   }
 
@@ -671,9 +676,9 @@ export class Atmosphere {
   }
 
   // The sky now: env as sky.js environment gives it (the sun's place, how
-  // much day it is), and the weather. dt: seconds since the last.
-  update(dt, time, env, weather, camera) {
-    const to = WEATHER[weather] ?? WEATHER.clear;
+  // much day it is), and the weather. dt: seconds since the last; to: how
+  // the air is to be, if not as in that weather.
+  update(dt, time, env, weather, camera, to = WEATHER[weather] ?? WEATHER.clear) {
     const k = this.first ? 1 : 1 - Math.exp(-dt / 7);
     for (const key of Object.keys(this.air)) this.air[key] += (to[key] - this.air[key]) * k;
     const { air, gl, brushes: b, tables } = this;
@@ -783,7 +788,10 @@ export class Atmosphere {
     const lit = this.sun;
     const s = Math.max(0, up);
     const sky = 1.3 * ease(-0.12, 0.35, up) + 0.02;
-    b.round.uniforms.uBelow.value.set((lit.r * s + sky * 0.7) * 0.075, (lit.g * s + sky * 0.9) * 0.082, (lit.b * s + sky) * 0.07).multiplyScalar(0.62).addScalar(0.004 * (1 + night));
+    const back = b.round.uniforms.uBelow.value.set((lit.r * s + sky * 0.7) * 0.075, (lit.g * s + sky * 0.9) * 0.082, (lit.b * s + sky) * 0.07).multiplyScalar(0.62);
+    // (Snow lying all over it sends nearly all of it back up.)
+    if (this.white) back.multiply(tmpV.set(3.4, 3.25, 3.9));
+    back.addScalar(0.004 * (1 + night));
     paint(gl, b.round, tables.round);
     tables.round.texture.mapping = THREE.EquirectangularReflectionMapping;
     this.envTarget = this.pmrem.fromEquirectangular(tables.round.texture, this.envTarget);

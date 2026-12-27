@@ -17,6 +17,7 @@ import { fbm } from './noise.js';
 import { makeGrowWorld } from './grow.js';
 import { layLand } from './realland.js';
 import { laySky, SKY_H } from './skyland.js';
+import { laySnow } from './snowland.js';
 import { Rng, hash2 } from './rng.js';
 import { fruitTree, oakTree, pineTree, candyTree, cactus, palmTree, katsuraTree, placeTemplate } from './stamps.js';
 import { World } from './world.js';
@@ -24,6 +25,7 @@ import { World } from './world.js';
 export const THEMES = [
   { key: 'sunny', name: 'Sunny Island', icon: '🏝️', blurb: 'Beaches, fruit trees and flowers' },
   { key: 'real', name: 'Real Island', icon: '🌊', blurb: 'Everything looks real: the sea, the woods, even what you build' },
+  { key: 'realsnow', name: 'Real Snow Island', icon: '⛄', blurb: 'It never stops snowing: roll, pack, pile and carve real snow into anything' },
   { key: 'snowy', name: 'Snowy Island', icon: '❄️', blurb: 'Snow, pine trees and frozen ponds' },
   { key: 'candy', name: 'Candy Island', icon: '🍭', blurb: 'Frosting hills and lollipop trees' },
   { key: 'desert', name: 'Desert Island', icon: '🏜️', blurb: 'Golden dunes, cacti and a palm oasis' },
@@ -131,6 +133,9 @@ export function palette(theme) {
     // rock under it all (realland.js).
     case 'real':
       return { top: B.GRASS, under: B.DIRT, deep: B.BASALT, beach: B.SAND, flowers: [B.DAISY, B.COSMOS, B.BLUEBELL], grass: B.TALL_GRASS };
+    // A Real Snow Island (snowland.js), drawn as the real thing too.
+    case 'realsnow':
+      return { top: B.SNOW, under: B.DIRT, deep: B.BASALT, beach: B.PEBBLES, flowers: [], grass: 0 };
     // A Dragon Race Island (skyland.js), drawn as the real thing too.
     case 'skyrace':
       return { top: B.GRASS, under: B.DIRT, deep: B.BASALT, beach: B.PEBBLES, flowers: [B.BLUEBELL, B.COSMOS, B.DAISY], grass: B.TALL_GRASS };
@@ -149,6 +154,7 @@ export function generate({ seed = 1, theme = 'sunny', name = 'My Island', size =
   const world = new World({ W, H, D, sea, theme, seed, name });
   if (theme === 'real') return generateReal(world, seed, defense);
   if (theme === 'skyrace') return generateSky(world, seed);
+  if (theme === 'realsnow') return generateSnow(world, seed);
   // How much more there is of everything than on a cozy island: by area, and side to side.
   const area = (W * D) / (128 * 128);
   const more = (n) => Math.round(n * area);
@@ -749,6 +755,17 @@ function generateSky(world, seed) {
   critters.push(...placeFlyers(world, rng), ...placeSea(world, rng), ...placeBig(world, rng));
   hideGems(world, new Rng(seed ^ 0x2c1b3c6d));
   return { world, critters, fruit: null, mines: [], defense: null };
+}
+
+// A Real Snow Island: its land, its cabin and the snow that comes with it
+// (snowland.js), sleds to go down the hill on, and the animals of the cold.
+// (`snow`: what nature has made of it, shared/snow/index.js.)
+function generateSnow(world, seed) {
+  const rng = new Rng(seed);
+  const { sleds, snow } = laySnow(world, seed);
+  const critters = [...sleds, ...placePolar(world, rng), ...placeFlyers(world, rng), ...placeSea(world, rng), ...placeBig(world, rng)];
+  hideGems(world, new Rng(seed ^ 0x2c1b3c6d));
+  return { world, critters, fruit: null, mines: [], defense: null, snow };
 }
 
 // ---------------------------------------------------------------- jewels

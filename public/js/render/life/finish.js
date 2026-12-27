@@ -194,6 +194,7 @@ export function toyPatch(pictures) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (uToy.x > -0.5) roughnessFactor = clamp(roughnessFactor * toyRelief.b * 2.0, 0.04, 1.0);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + toyLean);');
     lifePatch(shader);
+    shader.fragmentShader = `#define LIFE_MOVES\n${shader.fragmentShader}`;
   };
 }
 

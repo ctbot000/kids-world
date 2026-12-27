@@ -13,6 +13,8 @@ export class LightMap {
     this.sky = new Uint8Array(n);
     this.lamp = new Uint8Array(n);
     this.queue = new Int32Array(n * 2 + 16);
+    // Lamps that are no blocks: how brightly each shines, by its cell.
+    this.glow = new Map();
   }
 
   // Light for a cell, as the renderer sees it: outside the world is full sky.
@@ -84,6 +86,14 @@ export class LightMap {
           if (level > 1 || EMIT[id] > 1) q[tail++] = i;
         }
       }
+    }
+    for (const [i, level] of this.glow) {
+      const col = Math.floor(i / H);
+      const z = col % D;
+      const x = (col - z) / D;
+      if (x < x0 || x > x1 || z < z0 || z > z1 || OPAQUE[blocks[i]] || lamp[i] >= level) continue;
+      lamp[i] = level;
+      q[tail++] = i;
     }
     // Neighbours just outside the region shine in.
     const ring = (x, z) => {

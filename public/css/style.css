@@ -949,6 +949,49 @@ img.dream,
   filter: drop-shadow(0 0 0.7px rgba(52, 40, 92, 0.8)) drop-shadow(0 1px 1px rgba(52, 40, 92, 0.25));
 }
 
+/* ☃️ Snow's things and moulds (ui-snow.js): white ones too, on winter air. */
+#hotbar.snowy .slot:not(.on),
+.choice.snowy:not(.on),
+.opt-group.snowy .pill {
+  background: linear-gradient(#a9c8e6, #dceaf7);
+}
+
+.pill img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+
+.opt-group.snowy .pill {
+  padding: 0 4px;
+}
+
+.dot.orb {
+  border-radius: 50%;
+}
+
+.slot > .emoji {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-size: 1.5rem;
+}
+
+.cloths {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.cloths .micro-swatch {
+  width: 34px;
+  border-radius: 10px;
+}
+
 /* How many you have left of a special brick (ui-special.js). */
 .slot .many {
   position: absolute;

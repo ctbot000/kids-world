@@ -104,6 +104,19 @@ test('sunlight falls, spreads under a roof and fades; lamps light the dark', () 
   assert.equal(light.lampAt(16, 3, 16), 14);
   assert.equal(light.lampAt(16, 2, 13), 10);
   assert.ok(changed.has('1,1'), 'the chunk with the lamp changed');
+  // A lamp that is no block (a lantern in the snow) lights it just as well,
+  // and once it is taken away its light is gone.
+  w.set(16, 4, 16, B.AIR);
+  light.glow = new Map([[w.index(12, 2, 14), 12]]);
+  light.relight(0, 0, 31, 31);
+  assert.equal(light.lampAt(12, 2, 14), 12);
+  assert.equal(light.lampAt(16, 2, 13), 7);
+  assert.equal(light.lampAt(3, 2, 3), 0, 'the walls keep it in');
+  light.relight(20, 20, 31, 31);
+  assert.equal(light.lampAt(16, 2, 13), 7, 'lit from outside what is lit again');
+  light.glow = new Map();
+  light.relight(0, 0, 31, 31);
+  assert.equal(light.lampAt(12, 2, 14), 0);
 });
 
 test('relighting a region gives the same light as lighting everything', () => {
