@@ -1384,7 +1384,14 @@ test('an elephant petted sprays water from its trunk for you and a friend, and j
     window.kidsWorld.renderer.view.yaw = Math.atan2(b.x - at.x, b.z - at.z);
   }, id);
   await hold(host, 'KeyW');
-  await host.evaluate(() => window.kidsWorld.step(1 / 60, 200));
+  // (Until beside it, not for as many steps as away from it: on a busy computer
+  // the key stays down a while longer than those, more one time than another.)
+  await host.evaluate((id) => {
+    const kw = window.kidsWorld;
+    const at = kw.game.critters.get(id).model.group.position;
+    const b = kw.game.me.body;
+    for (let i = 0; i < 100 && Math.hypot(at.x - b.x, at.z - b.z) > 2; i++) kw.step(1 / 60, 5);
+  }, id);
   await host.keyboard.up('KeyW');
   // The camera settled, so that the button stays where it is to be pressed.
   await host.evaluate(() => window.kidsWorld.step(1 / 60, 60));
