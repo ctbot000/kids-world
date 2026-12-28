@@ -13403,6 +13403,32 @@ test('a Dragon Race Island from the menu: up on a dragon on its deck, flown thro
   await page.browserContext().close();
 });
 
+test('hopping off a dragon at the Fish Café, it eats, and at the Dragon Hotel, it goes to bed: a toast and a count for whoever brought it', { skip }, async () => {
+  const page = await openPlayer(base + '?p2p=1');
+  await makeIsland(page, { online: false, theme: 'Dragon Race Island' });
+  for (const [house, stat, state, said] of [['cafe', 'dragonfish', 'eat', 'tub of fish'], ['hotel', 'dragonnaps', 'sleep', 'off to bed']]) {
+    // (Up on it over the house; and nobody else sets off meanwhile.)
+    await page.evaluate((house) => {
+      const kw = window.kidsWorld;
+      const { game } = kw;
+      const { room } = kw.session.link;
+      room.critters.hungry = 1e9;
+      if (!window.heard) game.addEventListener('toast', (e) => window.heard.push(e.detail.text));
+      window.heard ??= [];
+      const at = game.skyCourse.inn[house];
+      const c = room.critters.list.find((o) => o.type === 'cragram');
+      Object.assign(c, { rider: game.pid, visit: null });
+      room.players.get(game.pid).s = [at.x, at.y + 6, at.z, 0, 0, 1];
+      room.unride(game.pid);
+    }, house);
+    await until(page, (stat) => window.kidsWorld.game.profile.data.stats[stat] === 1, stat);
+    await until(page, (state) => [...window.kidsWorld.game.critters.values()].find((c) => c.type === 'cragram').snaps.at(-1).state === state, state);
+    assert.ok(await page.evaluate((said) => window.heard.some((t) => t.includes(said)), said));
+  }
+  assert.deepEqual(pageErrors, []);
+  await page.browserContext().close();
+});
+
 test('a Real Snow Island from the menu: it snows, and with the pointer held on the snow it is packed by hand, squeezed into a ball, put down and rolled bigger, turned out of a mould and given a carrot; Undo takes back a go; and all of it is there again when you are back', { skip }, async () => {
   const page = await openPlayer(base + '?p2p=1', { name: 'Snowy Owl' });
   await makeIsland(page, { online: false, theme: 'Real Snow Island' });

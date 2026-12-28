@@ -99,7 +99,7 @@ test('six crops, each four blocks — planted, sprouting, growing and ripe — a
 
 test('the toy box has a Farm tab: farmland, the watering can, a scarecrow and a fence', () => {
   assert.ok(B.CATEGORIES.some((c) => c.key === 'farm'));
-  assert.deepEqual(B.blocksIn('farm'), [B.FARMLAND, B.WATERING_CAN, B.SCARECROW, B.FENCE]);
+  assert.deepEqual(B.blocksIn('farm'), [B.FARMLAND, B.WATERING_CAN, B.SCARECROW, B.FENCE, B.FISH_TUB]);
   assert.equal(B.block(B.WET_FARMLAND).category, null, 'watered farmland is what watering makes');
   for (const id of [B.FARMLAND, B.WET_FARMLAND]) {
     assert.ok(B.SOLID[id] && B.TERRAIN[id], 'farmland is ground: stood on, and shaped by the hills tool');

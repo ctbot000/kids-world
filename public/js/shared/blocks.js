@@ -694,6 +694,9 @@ export const ROOFS = [
   ['turf', 'Turf Roof', '#6aa84a'],
 ].map(([key, name, color], i) => furniture(824 + i * 4, `roof-${key}`, { name, color, after: i ? 820 + i * 4 : BRICK_WALL, category: 'building', sound: key === 'turf' ? 'grass' : 'stone', roof: key }));
 export const [ROOF_SLATE, ROOF_TILE, ROOF_TURF] = ROOFS;
+// A wooden tub heaped with fish, as the dragons eat from at the Fish Café of a
+// Dragon Race Island (shared/skyinn.js).
+export const FISH_TUB = furniture(836, 'fish-tub', { name: 'Tub of Fish', color: '#6f9fc4', category: 'farm', turns: false, sound: 'wood' });
 // A campfire (render/campfire-model.js): a ring of stones round logs
 // leaning together, flames licking up out of them, sparks and smoke rising
 // and a soft crackle beside it. It lights up the camp at night and burns

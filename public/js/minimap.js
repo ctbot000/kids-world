@@ -314,6 +314,15 @@ export class MiniMap {
       });
     }
 
+    // Its dragons' hotel and café (shared/skyinn.js).
+    if (g.skyCourse?.inn && w.inn) {
+      ctx.font = `${10 * u}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      for (const [icon, at] of [['🏨', g.skyCourse.inn.hotel], ['🐟', g.skyCourse.inn.cafe]]) ctx.fillText(icon, X(at.x), Y(at.z));
+    }
+
     // The way you are looking, as a soft wedge as wide as the screen's view.
     // Yellow like you, because white disappears on snow. (Unlike the other
     // calls here, the gradient throws on a number that is not finite, and a

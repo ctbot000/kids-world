@@ -16,6 +16,8 @@ import { ArcadeSim, gameOfBlock, keyOf, REACH } from './arcade.js';
 import { BUILD_REACH, DefenseSim } from './defense.js';
 import { HideSeekSim } from './hideseek.js';
 import { RaceSim, raceTrack } from './race.js';
+import { INN_GROUND } from './skyinn.js';
+import { Lay } from './skyland.js';
 import { skyCourse } from './skyrace.js';
 import { SnowHost } from './snow/host.js';
 import { buildHouse, escapeHouse, houseCells, houseUsed, inHouse, puzzleAt, RESET_MS, useEscape } from './escape.js';
@@ -33,7 +35,7 @@ import { cellHitsBody, BODY } from './physics.js';
 import { applyMicro, currentMicro, decodeMicro, isEmptyMicro, MAX_MICRO, packMicro, unpackMicro, validMicro } from './micro.js';
 import { lifelike, World } from './world.js';
 import { editPrice, friendPrice, grownWorld, isGrow, isLand, landCount, landPrice, landProblem, MANY_AT_ONCE, PAID_KINDS, raiseColumn, seaWanted, settleSea } from './grow.js';
-import { generate, hideGems, palette, SIZES } from './worldgen.js';
+import { addInn, generate, hideGems, palette, SIZES } from './worldgen.js';
 import { buildIsle } from './isle-maps.js';
 import { ticketFits, ticketNeeded } from './isle-story.js';
 import { cleanLevel } from './levels.js';
@@ -372,7 +374,7 @@ export class Room {
       if (isle || duel) made.world.name = duel ? `The soul of ${duel.name}` : islandName;
       this.world = made.world;
       this.critters = new CritterSim(s ^ 0x5bd1e995);
-      this.critters.perches = skyCourse(this.world)?.perches ?? null;
+      this.keepRacers();
       this.critters.max = maxCritters(this.world);
       // (On a chapter of the isle told in challenges, its own animals first —
       // its monkeys, its lost chicks, Jinx — so there is always room for them.)
@@ -407,6 +409,12 @@ export class Room {
   }
 
   // ------------------------------------------------ the world
+
+  // Where a Dragon Race Island's dragons wait, sleep and eat.
+  keepRacers() {
+    const course = skyCourse(this.world);
+    Object.assign(this.critters, { perches: course?.perches ?? null, inn: course?.inn ?? null });
+  }
 
   hookWorld() {
     const w = this.world;
@@ -1961,6 +1969,7 @@ export class Room {
     if (healed) this.broadcast({ t: 'snow', by: 0, bricks: healed });
     this.stepFireflies(isNight(env.time));
     this.critters.step(this.world, dt, now, where, isNight(env.time));
+    for (const news of this.critters.innNews.splice(0)) this.broadcast({ t: 'cfx', ...news });
     // A wave with nobody left to see it goes home, to come again on Start.
     if (this.defense?.marching && this.online === 0) this.popAll(this.defense.stop(this.monsters));
     const dream = this.adventure?.dream;
@@ -4884,6 +4893,19 @@ export class Room {
     };
   }
 
+  // The hotel and the café just built where some animals were: they are out in
+  // front of the lighthouse now.
+  outOfInn() {
+    const { inn } = this.critters;
+    const lay = new Lay(this.world.W, this.world.D, this.world.seed);
+    for (const c of this.critters.list) {
+      const [u, v] = lay.from(c.x, c.z);
+      if (CRITTER_INFO[c.type].racer || !INN_GROUND.some(([u0, v0, u1, v1]) => u >= u0 && u < u1 && v >= inn.T + v0 && v < inn.T + v1)) continue;
+      const [x, z] = lay.at(6.5, inn.T - 7.5);
+      Object.assign(c, { x, y: inn.y + 1, z, tx: x, tz: z, home: { x, z } });
+    }
+  }
+
   loadSave(save) {
     if (!save || save.app !== 'kids-world' || save.kind !== 'island') throw new Error('That is not a Kids World island file.');
     this.world = World.decode(save.meta, save.blocks);
@@ -4892,12 +4914,14 @@ export class Room {
     // The micro bricks, in their blocks (a block of them saved without any
     // goes).
     unpackMicro(this.world, save.micro);
+    // A Dragon Race Island from before its hotel and café gets them.
+    const inn = addInn(this.world);
     this.snow = SnowHost.of(this.world, { save: save.snow ?? {} });
     this.spent = Number.isSafeInteger(save.spent) && save.spent > 0 ? save.spent : 0;
     const seed = this.world.seed;
     this.rng = new Rng(seed ^ 0x27d4eb2d ^ (Number(save.savedAt) | 0));
     this.critters = new CritterSim(seed ^ 0x5bd1e995 ^ (Number(save.savedAt) | 0));
-    this.critters.perches = skyCourse(this.world)?.perches ?? null;
+    this.keepRacers();
     this.critters.max = maxCritters(this.world);
     for (const c of Array.isArray(save.critters) ? save.critters.slice(0, this.critters.max) : []) {
       if (!CRITTER_INFO[c?.type] || ![c.x, c.y, c.z].every(finite)) continue;
@@ -4905,6 +4929,7 @@ export class Room {
       const added = this.critters.add(c.type, Math.min(w.W - 0.5, Math.max(0.5, c.x)), Math.min(w.H, Math.max(1, c.y)), Math.min(w.D - 0.5, Math.max(0.5, c.z)), c.name, finite(c.yaw) ? c.yaw : null);
       if (added && c.tame === true && CRITTER_INFO[c.type].wild) added.tame = true;
     }
+    if (inn) this.outOfInn();
     // Animals that came to the islands since this one was saved move in, once.
     const v = Number(save.v) || 1;
     if (v < 2) for (const f of placeFlyers(this.world, new Rng(seed ^ 0x2545f491))) this.critters.add(f.type, f.x, f.y, f.z);

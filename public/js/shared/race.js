@@ -326,7 +326,9 @@ export class RaceSim {
     const bots = karts.slice(0, drivers.length).map((c, i) => {
       const { at, ...grid } = this.course.grid(c, i);
       const b = drivers[drivers.length - 1 - i];
-      Object.assign(c, at, { racing: true, body: null, home: { x: c.x, y: c.y, z: c.z, yaw: c.yaw } });
+      // (A dragon flies itself to its perch meanwhile: critters.js stepRacer.)
+      const from = this.course.flies ? { summoned: true, visit: null } : at;
+      Object.assign(c, from, { racing: true, body: null, home: { x: c.x, y: c.y, z: c.z, yaw: c.yaw } });
       return { key: `b${c.id}`, bot: c.id, kart: c, name: b.name, speed: b.speed, aim: b.lane, ...grid, v: 0, lap: 0, done: false, ms: 0 };
     });
     this.round = { phase: 'grid', by: pid, at: now, until: now + GRID_MS, racers: bots, entrants: [pid] };
@@ -352,7 +354,7 @@ export class RaceSim {
     // A computer kart a player got into, or gone, is out of it.
     r.racers = r.racers.filter((q) => {
       if (!q.bot || q.home || !q.kart.rider) return true;
-      Object.assign(q.kart, { racing: false, home: null });
+      Object.assign(q.kart, { racing: false, home: null, summoned: false });
       return false;
     });
     if (r.phase === 'grid') {
@@ -390,7 +392,7 @@ export class RaceSim {
           q.v = q.v < top ? Math.min(top, q.v + c.accel * dt) : top;
           q.s += q.v * dt;
           q.lane += (q.aim - q.lane) * Math.min(1, dt * 0.6);
-          Object.assign(q.kart, c.pose(q));
+          Object.assign(q.kart, c.pose(q), c.flies ? { summoned: false } : null);
           const laps = q.s < 0 ? 0 : Math.min(RACE_LAPS + 1, Math.floor(q.s / c.length) + 1);
           if (!q.done && laps > q.lap) {
             q.lap = laps;
@@ -433,7 +435,7 @@ export class RaceSim {
   park(c) {
     if (!c.home) return;
     // (A dragon flies itself home: critters.js stepRacer.)
-    if (this.course.flies) Object.assign(c, { racing: false, home: { x: c.x, z: c.z }, body: null, timer: 0 });
+    if (this.course.flies) Object.assign(c, { racing: false, summoned: false, home: { x: c.x, z: c.z }, body: null, timer: 0 });
     else Object.assign(c, c.home, { racing: false, home: null, body: null, state: 'idle' });
   }
 

@@ -10,6 +10,7 @@
 // All of it comes from the island's size and seed, never from its blocks, so
 // it is the same for everyone and whatever anyone builds.
 import { CRITTER_INFO, RACERS } from './critters.js';
+import { innOf } from './skyinn.js';
 import { Lay, layCourse, perchesOf } from './skyland.js';
 
 const { atan2, hypot, max, min, round, sin, PI } = Math;
@@ -65,6 +66,8 @@ export function skyCourse(world) {
     line,
     gates,
     deck,
+    // Where they sleep, and where they go for fish (skyinn.js).
+    inn: innOf(lay, world.sea, RACERS),
     perches: new Map(RACERS.map((type, i) => [type, perches[i]])),
     length: line.length,
     bots: FLYERS,
@@ -79,7 +82,8 @@ export function skyCourse(world) {
       const run = hypot(p.x - gates[0].x, p.y - gates[0].y, p.z - gates[0].z);
       return { at: { ...p, state: 'idle' }, s: -run, lane: 0, from: p, run };
     },
-    // Over the line, they fly themselves home (critters.js stepRacer).
+    // Over the line, they fly themselves home (critters.js stepRacer), and so
+    // they do to line up, from wherever they are.
     flies: true,
     top: (q, lead) => q.speed * (1 + 0.05 * sin(q.s * 0.05 + q.speed)) * (Number.isFinite(lead) ? clamp(1 + (lead - q.s) / KEEP.over, KEEP.least, KEEP.most) : 1),
     accel: 7,

@@ -1772,6 +1772,18 @@ export class Game extends EventTarget {
       if (this.near(p.x, p.y, p.z, 30)) this.sound.play('honk', { type: entry.type });
       return;
     }
+    // A racing dragon at its café's fish, or in its bed at the hotel
+    // (skyinn.js), brought there by someone or by itself (by: 0).
+    if (msg.fx === 'fish' || msg.fx === 'bed') {
+      const fish = msg.fx === 'fish';
+      if (msg.by) this.renderer.effects.hearts(p.x, p.y + entry.model.height, p.z, 5);
+      if (fish && this.near(p.x, p.y, p.z, 24)) this.sound.play('yum');
+      if (msg.by !== this.pid) return;
+      this.profile.count(fish ? 'dragonfish' : 'dragonnaps');
+      this.sound.play('collect');
+      this.emit('toast', fish ? { icon: '🐟', text: `${entry.name} is tucking into a tub of fish. Yum!` } : { icon: '🏨', text: `${entry.name} is off to bed. Sleep tight! 💤` });
+      return;
+    }
     this.renderer.effects.hearts(p.x, p.y + entry.model.height, p.z, msg.fx === 'yum' ? 5 : 3);
     if (this.near(p.x, p.y, p.z, 20)) {
       // An elephant petted has just trumpeted with its spray; its voice —

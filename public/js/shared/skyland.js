@@ -17,6 +17,7 @@ import * as B from './blocks.js';
 import { fbm } from './noise.js';
 import { hash2, Rng } from './rng.js';
 import { distances, LAND, rain } from './realland.js';
+import { layInn, villageOf } from './skyinn.js';
 import { CourseLine } from './skyline.js';
 
 const { abs, atan2, ceil, cos, floor, hypot, max, min, PI, round, sin } = Math;
@@ -231,9 +232,7 @@ export function shapeSky({ W, D, sea, seed }) {
   // ---------------------------------------------------------------- the village
   // Steps of level ground up from the harbour, a stair up the middle of them,
   // and a green at the top.
-  const village = { v0: head + 3, steps: k < 1.3 ? 2 : k < 1.8 ? 3 : 4, deep: 8, rise: 5, half: 17 + 7 * (k - 1), low: 2 };
-  village.top = village.low + village.steps * village.rise;
-  village.vTop = village.v0 - 4 - village.steps * village.deep;
+  const village = villageOf(k);
   // How high the ground is at (u, v) in the village (or, for the stair up the
   // middle of it, `stair`).
   const levelAt = (v, stair = false) => {
@@ -467,8 +466,9 @@ const [RED, , YELLOW, , , , , BLUE, , , , WHITE, , , , TAN] = B.TOY_BRICKS;
 
 // The land laid in blocks on an empty `world`, with the village, the deck,
 // and all that grows there. Gives the heights it laid, its trees, where the
-// dragons wait (`perches`).
-export function laySky(world, seed) {
+// dragons wait (`perches`). `inn`: with the dragons' hotel and café on the
+// green (skyinn.js), built last, over whatever is there.
+export function laySky(world, seed, { inn = true } = {}) {
   const { W, D, H, sea } = world;
   const land = shapeSky({ W, D, sea, seed });
   const { lay, line, kind, water, shore, village, deck } = land;
@@ -663,6 +663,10 @@ export function laySky(world, seed) {
     const y = hi(x, z);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (hi(x + a, z + b) >= y - 1 && (a === 0 || b === 0)) world.set(x + a, y + 1, z + b, B.STONE);
     world.set(x, y + 2, z, B.CAMPFIRE);
+  }
+  if (inn) {
+    layInn(plot);
+    world.inn = 1;
   }
   return { heights, land, trees, spawn: { x: floor(spawn.x), z: floor(spawn.z) }, perches };
 }

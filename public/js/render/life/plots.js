@@ -6,7 +6,7 @@ import * as THREE from '../../../vendor/three.module.js';
 import * as B from '../../shared/blocks.js';
 import { flameQuads } from '../campfire-model.js';
 import { builtIn, DIR, Works } from './build.js';
-import { furnitureIn } from './furniture.js';
+import { furnitureIn, microIn } from './furniture.js';
 import { glassGeometry } from './glass.js';
 import { PATCH } from './ground.js';
 import { itemsIn } from './items.js';
@@ -157,6 +157,7 @@ class Plot {
     const had = this.made.built;
     const made = { meshes: [] };
     const { panes, prints, w } = builtIn(world, ...this.area);
+    microIn(w, world, ...this.area);
     w.wood.sway = null;
     this.put(made, toWood(w.wood), mats.block, { name: 'built', far: true });
     this.put(made, glassGeometry(panes), mats.glass, { name: 'glass', shadow: false, order: 1 });

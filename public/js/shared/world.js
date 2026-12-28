@@ -16,7 +16,7 @@ export const GROW_MAX_SIDE = 4096;
 export const GROW_MAX_AREA = 1024 * 1024;
 
 export class World {
-  constructor({ W = 128, H = 64, D = 128, sea = 20, theme = 'sunny', seed = 1, name = 'My Island', spawn = null, blocks = null } = {}) {
+  constructor({ W = 128, H = 64, D = 128, sea = 20, theme = 'sunny', seed = 1, name = 'My Island', spawn = null, blocks = null, inn = 0 } = {}) {
     this.W = W;
     this.H = H;
     this.D = D;
@@ -24,6 +24,9 @@ export class World {
     this.theme = theme;
     this.seed = seed;
     this.name = name;
+    // A Dragon Race Island with its hotel and café built (skyinn.js), or seen to
+    // have no room for them any more: 1.
+    this.inn = inn;
     this.spawn = spawn ?? { x: W / 2 + 0.5, y: sea + 4, z: D / 2 + 0.5 };
     this.blocks = blocks ?? new Uint16Array(W * H * D);
     // The micro bricks in its MICRO blocks, by cell index (shared/micro.js).
@@ -88,7 +91,7 @@ export class World {
   }
 
   meta() {
-    return { W: this.W, H: this.H, D: this.D, sea: this.sea, theme: this.theme, seed: this.seed, name: this.name, spawn: { ...this.spawn } };
+    return { W: this.W, H: this.H, D: this.D, sea: this.sea, theme: this.theme, seed: this.seed, name: this.name, spawn: { ...this.spawn }, ...(this.inn ? { inn: 1 } : {}) };
   }
 
   encode() {
@@ -133,6 +136,7 @@ export function normalizeMeta(meta) {
     theme,
     seed: Number.isInteger(meta?.seed) ? meta.seed >>> 0 : 1,
     name: cleanIslandName(meta?.name) || 'My Island',
+    ...(meta?.inn && theme === 'skyrace' ? { inn: 1 } : {}),
     spawn: {
       x: finite(spawn?.x, 0.5, W - 0.5, W / 2),
       y: finite(spawn?.y, 1, H, sea + 4),

@@ -16,7 +16,8 @@ import { busesClearOf, CRITTER_INFO, maxCritters, placeAircraft, placeBig, place
 import { fbm } from './noise.js';
 import { makeGrowWorld } from './grow.js';
 import { layLand } from './realland.js';
-import { laySky, SKY_H } from './skyland.js';
+import { INN_GROUND, INN_TALL, innOf, layInn } from './skyinn.js';
+import { Lay, laySky, Plot, SKY_H } from './skyland.js';
 import { laySnow } from './snowland.js';
 import { Rng, hash2 } from './rng.js';
 import { fruitTree, oakTree, pineTree, candyTree, cactus, palmTree, katsuraTree, placeTemplate } from './stamps.js';
@@ -148,12 +149,12 @@ export function palette(theme) {
 
 // defense: with a road for monsters to march along, and towers to build
 // beside it (see defense.js).
-export function generate({ seed = 1, theme = 'sunny', name = 'My Island', size = 'small', W = sizeSide(size), H = theme === 'skyrace' ? SKY_H : 64, D = W, sea = 20, defense = false } = {}) {
+export function generate({ seed = 1, theme = 'sunny', name = 'My Island', size = 'small', W = sizeSide(size), H = theme === 'skyrace' ? SKY_H : 64, D = W, sea = 20, defense = false, inn = true } = {}) {
   // A Grow Island is open sea and nothing else, whatever its size (grow.js).
   if (theme === 'grow') return { world: makeGrowWorld({ seed, name, sea, H }), critters: [], fruit: null, mines: [], defense: null };
   const world = new World({ W, H, D, sea, theme, seed, name });
   if (theme === 'real') return generateReal(world, seed, defense);
-  if (theme === 'skyrace') return generateSky(world, seed);
+  if (theme === 'skyrace') return generateSky(world, seed, inn);
   if (theme === 'realsnow') return generateSnow(world, seed);
   // How much more there is of everything than on a cozy island: by area, and side to side.
   const area = (W * D) / (128 * 128);
@@ -729,9 +730,9 @@ function generateReal(world, seed, defense) {
 // A Dragon Race Island: its land and its village (skyland.js), rabbits on
 // the tops, birds and whales about it, and the racing dragons on their deck.
 // (No mine: the rock under it is all sea cliffs and caves.)
-function generateSky(world, seed) {
+function generateSky(world, seed, inn) {
   const rng = new Rng(seed);
-  const { heights, spawn, perches } = laySky(world, seed);
+  const { heights, spawn, perches } = laySky(world, seed, { inn });
   const { W, D } = world;
   const critters = perches.map((p, i) => ({ type: RACERS[i % RACERS.length], ...p }));
   const meadow = (x, z) => {
@@ -755,6 +756,34 @@ function generateSky(world, seed) {
   critters.push(...placeFlyers(world, rng), ...placeSea(world, rng), ...placeBig(world, rng));
   hideGems(world, new Rng(seed ^ 0x2c1b3c6d));
   return { world, critters, fruit: null, mines: [], defense: null };
+}
+
+// A Dragon Race Island from before its dragons had a hotel and a café
+// (skyinn.js) gets them now, once, in the same place as a new one's: but only
+// if nobody has built or dug anything there. Whether it did.
+export function addInn(world) {
+  if (world.theme !== 'skyrace' || world.inn) return false;
+  world.inn = 1;
+  const { W, H, D, sea, seed } = world;
+  const lay = new Lay(W, D, seed);
+  const { T, y } = innOf(lay, sea, []);
+  const was = generate({ seed, theme: 'skyrace', W, H, D, sea, inn: false }).world;
+  for (const [u0, v0, u1, v1] of INN_GROUND) {
+    for (let u = u0; u < u1; u++) {
+      for (let v = T + v0; v < T + v1; v++) {
+        const [x, z] = lay.cell(u, v);
+        for (let q = y - 1; q < Math.min(H, y + INN_TALL); q++) {
+          const [a, b] = [world.get(x, q, z), was.get(x, q, z)];
+          // (Flowers picked or planted, or grass mown, are no matter.)
+          if (a !== b && (B.SOLID[a] || B.SOLID[b]) && a !== B.MOWED) return false;
+        }
+      }
+    }
+  }
+  const heights = new Int16Array(W * D);
+  for (let x = 0; x < W; x++) for (let z = 0; z < D; z++) heights[x * D + z] = world.top(x, z);
+  layInn(new Plot(world, lay, heights, new Uint8Array(W * D)));
+  return true;
 }
 
 // A Real Snow Island: its land, its cabin and the snow that comes with it

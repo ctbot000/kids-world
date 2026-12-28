@@ -75,6 +75,8 @@ export const XP_FOR = {
   volcanohouses: { xp: 5 },
   laps: { xp: 10 },
   skylaps: { xp: 10 },
+  dragonfish: { xp: 5 },
+  dragonnaps: { xp: 5 },
   // Snow (shared/snow/): each go at shaping it, balls of it thrown, snowmen
   // given a nose, angels and igloos.
   snowwork: { xp: 1 },

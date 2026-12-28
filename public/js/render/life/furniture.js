@@ -609,6 +609,53 @@ const PIECES = {
     w.pillow(0.32, 0.17, 0.6, 0.68, 0.29, 0.8, made('wool', [240, 228, 220]), { r: 0.055, puff: 0.02 });
   },
 
+  // A tub of fish for a dragon: oak staves with two iron hoops, and fish
+  // heaped in it, silver, blue and orange, some with their tails in the air.
+  'fish-tub'(w) {
+    w.place(0.5, 0, 0.5);
+    const n = 22;
+    for (let i = 0; i < n; i++) {
+      const h = hash3(i, 5, 11);
+      w.place(0, 0, 0, (i / n) * PI * 2);
+      w.box(-0.066, 0, 0.4, 0.066, 0.5 + 0.012 * h, 0.448, made('wood', [142 + 30 * h, 100 + 24 * h, 62 + 16 * h], { rough: 0.9 }), { r: 0.007, shift: h * 5 });
+      w.back();
+    }
+    for (const y of [0.11, 0.4]) w.lathe([[0.445, y - 0.02], [0.4555, y - 0.02], [0.4555, y + 0.02], [0.445, y + 0.02]], IRON, { sides: 48 });
+    w.lathe([[0.41, 0.36], [0, 0.36]], smooth([50, 74, 84], 0.15), { sides: 32 });
+    // Each one: [x, y, z, turned, its nose down by, size, back, belly].
+    const kinds = [[[70, 104, 132], [222, 228, 230]], [[196, 98, 58], [246, 214, 190]], [[96, 112, 120], [230, 232, 228]], [[56, 86, 108], [214, 222, 226]]];
+    const fish = (x, y, z, yaw, lean, size, [back, belly]) => {
+      // (Made standing on its tail, its back to -z, and laid down.)
+      w.place(x, y, z, yaw, { lean: lean + PI / 2, size });
+      w.skin((t, a) => {
+        const v = 1 - t;
+        const fat = 0.078 * sin(PI * min(1, v * 1.04) ** 0.72) + 0.01;
+        return [fat * Math.hypot(0.62 * cos(a), sin(a)), t * 0.42 - 0.21];
+      }, (t, a) => {
+        const c = mix(belly, back, 0.35 - sin(a) * 0.9);
+        return c.map((q) => q * (0.9 + 0.12 * sin(t * 58) * sin(a * 7)));
+      }, { rough: 0.16, metal: 0.25, sides: 16, rows: 14 });
+      const fin = made('plain', back.map((q) => q * 0.8), { rough: 0.35 });
+      w.sheet((u, v) => [0, -0.19 - v * (0.11 - 0.05 * sin(u * PI)), (u - 0.5) * (0.05 + 0.15 * v)], 6, 4, fin, { both: true });
+      w.sheet((u, v) => [0, 0.06 - u * 0.17 - v * 0.03, -0.06 - v * 0.045 * sin(u * PI)], 6, 2, fin, { both: true });
+      for (const s of [-1, 1]) {
+        w.ball(s * 0.031, 0.152, -0.018, 0.016, smooth([236, 226, 180], 0.1), { sides: 10, rows: 6 });
+        w.ball(s * 0.0395, 0.154, -0.018, 0.0105, LACQUER, { sides: 10, rows: 6 });
+      }
+      w.back();
+    };
+    for (let i = 0; i < 15; i++) {
+      const [a, b, c, d] = [0, 1, 2, 3].map((k) => hash3(i, k, 29));
+      const ring = i < 8 ? 0.24 : i < 13 ? 0.13 : 0.03;
+      const at = (i / (i < 8 ? 8 : 5)) * PI * 2 + a;
+      fish(cos(at) * ring, 0.41 + (i < 8 ? 0 : i < 13 ? 0.08 : 0.15) + 0.03 * b, sin(at) * ring, c * PI * 2, (d - 0.5) * 0.7, 0.85 + 0.3 * b, kinds[i % 4]);
+    }
+    // Two gone in head first.
+    fish(0.2, 0.55, -0.16, 0.6, 1.25, 1, kinds[0]);
+    fish(-0.2, 0.56, 0.12, 2.6, 1.05, 1.05, kinds[1]);
+    w.back();
+  },
+
   'hot-tub'(w) {
     w.place(0.5, 0, 0.5);
     const n = 26;
@@ -872,6 +919,19 @@ function micro(w, world, x, y, z) {
   }
 }
 
+// Micro bricks are drawn with what is built, not the furniture, on a Dragon
+// Race Island: the signs of its hotel and café (shared/skyinn.js) are read
+// from far off.
+const microFar = (world) => world.theme === 'skyrace';
+export function microIn(w, world, x0, z0, x1, z1) {
+  if (!microFar(world)) return;
+  const { D, H } = world;
+  for (const k of world.micro?.keys() ?? []) {
+    const [x, z, y] = [Math.floor(k / (D * H)), Math.floor(k / H) % D, k % H];
+    if (x >= x0 && x < x1 && z >= z0 && z < z1 && world.blocks[k] === B.MICRO) micro(w, world, x, y, z);
+  }
+}
+
 // The furniture in the columns [x0, x1) by [z0, z1), made in w (a Growth,
 // trees.js). fires: where flames stand is put there, [x, y, z, how tall].
 export function furnitureIn(w, world, x0, z0, x1, z1, fires) {
@@ -885,7 +945,7 @@ export function furnitureIn(w, world, x0, z0, x1, z1, fires) {
         const def = B.BLOCKS[id];
         if (def.real) continue;
         if (id === B.MICRO) {
-          micro(w, world, x, y, z);
+          if (!microFar(world)) micro(w, world, x, y, z);
           continue;
         }
         const front = def.front ?? 3;

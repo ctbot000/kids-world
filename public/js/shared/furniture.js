@@ -968,6 +968,30 @@ const MODELS = {
     return out;
   },
 
+  // A tub of fish for a dragon: staves in a ring with two iron hoops, and
+  // fish heaped in it, some with their tails in the air.
+  'fish-tub'() {
+    const out = [];
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      const x = 0.5 + Math.cos(a) * 0.42;
+      const z = 0.5 + Math.sin(a) * 0.42;
+      out.push(box(x - 0.05, 0, z - 0.05, x + 0.05, 0.5, z + 0.05, i % 3 ? WOOD : DARK_WOOD, 'planks'));
+      for (const y of [0.1, 0.38]) out.push(box(x - 0.06, y, z - 0.06, x + 0.06, y + 0.05, z + 0.06, BLACK, 'plain'));
+    }
+    out.push(box(0.16, 0.06, 0.16, 0.84, 0.42, 0.84, '#4f7f9f', 'plain'));
+    // Lying this way and that: [x, y, z, along x or z, colour].
+    for (const [x, y, z, along, c] of [[0.34, 0.42, 0.36, 0, '#6f9fc4'], [0.64, 0.42, 0.42, 1, '#f08a4a'], [0.4, 0.42, 0.66, 0, '#c9d6e0'], [0.62, 0.42, 0.7, 0, '#6f9fc4'], [0.5, 0.53, 0.5, 1, '#c9d6e0'], [0.42, 0.55, 0.42, 0, '#f08a4a']]) {
+      const at = (a0, b0, a1, b1, y0, y1, color) => out.push(along ? box(x + b0, y + y0, z + a0, x + b1, y + y1, z + a1, color, 'plain') : box(x + a0, y + y0, z + b0, x + a1, y + y1, z + b1, color, 'plain'));
+      at(-0.15, -0.07, 0.11, 0.07, 0, 0.12, c);
+      at(0.11, -0.05, 0.17, 0.05, 0.02, 0.1, c);
+      at(-0.21, -0.025, -0.15, 0.025, 0.03, 0.09, c);
+      at(-0.27, -0.02, -0.21, 0.02, 0, 0.13, c);
+      at(0.09, -0.075, 0.12, 0.075, 0.06, 0.09, '#1c1d22');
+    }
+    return out;
+  },
+
   // A hot tub (shared/seats.js): a round wooden barrel of steaming water in
   // a rim that glows, lighting the room at night. Soakers sit in the middle
   // of it, up to their shoulders in the water (the steam is drawn over them

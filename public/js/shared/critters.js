@@ -35,6 +35,7 @@ import { bodyOverlapsSolid, makeBody, pushOut, shove, stepBody, unstick } from '
 import { fightOf, isWild, MOODS, packFight } from './dragon.js';
 import { frameQuat, seatOnTrack, TRAIN, trainAt } from './coaster.js';
 import { Rng } from './rng.js';
+import { bayOf, bedReady, nearHouse, tableReady } from './skyinn.js';
 import { snowAbout, stepOnSnow, upOnto } from './snow/walk.js';
 
 // New kinds go on the end: the wire sends the index. (The giant mosquitos
@@ -1043,6 +1044,16 @@ export class CritterSim {
     // Where each kind of racing dragon waits (type -> { x, y, z, yaw }), on a
     // Dragon Race Island (skyland.js perchesOf): null anywhere else.
     this.perches = null;
+    // And where they sleep and eat (skyinn.js innOf), how long someone has
+    // been on the deck with them, how long till one is hungry, and what the
+    // room is to tell everyone ({ id, fx, by }).
+    this.inn = null;
+    // (There is someone, to begin with: everyone arrives on it.)
+    this.deckFor = 3;
+    this.deckKept = true;
+    this.hungry = 25;
+    this.innRng = new Rng((seed ^ 0x466973 ^ 0x5a5a5a5a) >>> 0 || 1);
+    this.innNews = [];
   }
 
   add(type, x, y, z, name = null, yaw = null) {
@@ -1147,6 +1158,7 @@ export class CritterSim {
     // The firefly on (or on its way to) a hand gone, as at dawn: another may come.
     if (this.handFlyer && !this.list.some((c) => c.id === this.handFlyer && c.onHand)) this.handFlyer = 0;
     this.pickRacers(dt);
+    if (this.inn) this.stepInn(world, dt, players, night);
     for (const c of this.list) {
       const { x, y, z } = c;
       this.stepOne(world, c, dt, now, players, night);
@@ -1629,6 +1641,8 @@ export class CritterSim {
   // and makes that its home.
   letGo(c) {
     const info = CRITTER_INFO[c.type];
+    // (A racing dragon let go at its hotel or its café goes in: stepRacer.)
+    if (info.racer) c.leftBy = c.rider;
     Object.assign(c, { rider: 0, body: null, timer: info.racer ? 20 : 3, state: info.sea === 'water' && !info.vehicle ? 'swim' : 'idle', mode: 'rest', tx: c.x, ty: c.y, tz: c.z, home: { x: c.x, z: c.z } });
   }
 
@@ -1697,6 +1711,8 @@ export class CritterSim {
     // Racing, with a robot up (race.js RaceSim flies it).
     if (c.racing) {
       c.body = null;
+      // (Lining up on its perch, from wherever it was.)
+      if (c.summoned) this.stepRacer(world, c, dt, now, false);
       return;
     }
     if (info.racer && !leader && this.perches?.has(c.type)) {
@@ -1777,13 +1793,69 @@ export class CritterSim {
     else if (c.state === 'swim') c.state = 'walk';
   }
 
-  // A racing dragon with nobody up: on its perch, looking out to sea, or
-  // flying itself home to it from wherever it was left (after a moment, for
-  // whoever left it to climb back on), over whatever is in between.
+  // The racing dragons' day. By night they sleep at their hotel, but come back
+  // to the deck for anyone who stands about there; by day, now and then, one
+  // that has nothing to do goes for fish.
+  stepInn(world, dt, players, night) {
+    const racers = this.list.filter((c) => CRITTER_INFO[c.type].racer && this.perches?.has(c.type));
+    if (!racers.length) return;
+    const perch = this.perches.values().next().value;
+    const about = [...players.values()].some((p) => !p.flying && Math.hypot(p.x - perch.x, p.z - perch.z) < 16 && Math.abs(p.y - perch.y) < 5);
+    this.deckFor = clamp(this.deckFor + (about ? dt : -dt), 0, 3);
+    if (this.deckFor >= 3) this.deckKept = true;
+    else if (this.deckFor <= 0) this.deckKept = false;
+    // (Only while all of them are at rest, or out at the café already.)
+    const away = (c) => {
+      const p = this.perches.get(c.type);
+      return Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) > 0.4;
+    };
+    const busy = racers.some((c) => c.racing || c.rider || c.follow || (!c.visit && away(c)));
+    if (night || busy) return;
+    this.hungry -= dt;
+    if (this.hungry > 0) return;
+    this.hungry = this.innRng.range(25, 50);
+    // One at a time while there is someone to fly them, else two.
+    if (racers.filter((c) => c.visit).length >= (this.deckKept ? 1 : 2)) return;
+    const home = racers.filter((c) => !c.visit);
+    const table = this.freeTable(world);
+    if (table >= 0) this.innRng.pick(home).visit = { to: 'cafe', table, left: this.innRng.range(16, 24), by: 0 };
+  }
+
+  // The first of the café's places nobody has, with fish at it, or -1.
+  freeTable(world) {
+    return this.inn.tables.findIndex((t, i) => tableReady(world, t) && !this.list.some((c) => c.visit?.to === 'cafe' && c.visit.table === i));
+  }
+
+  // Where a racing dragon with nobody up would be: { at, bed (at it), table }.
+  racerGoal(world, c, night) {
+    const perch = { at: this.perches.get(c.type) };
+    if (c.summoned || !this.inn) return perch;
+    const bed = this.inn.beds.get(c.type);
+    // Just let go by someone who brought it to one of the houses.
+    if (c.leftBy) {
+      if (nearHouse(this.inn.hotel, c) && bedReady(world, bed)) c.visit = { to: 'bed', left: 45, by: c.leftBy };
+      else if (nearHouse(this.inn.cafe, c)) {
+        const table = this.freeTable(world);
+        if (table >= 0) c.visit = { to: 'cafe', table, left: 24, by: c.leftBy };
+      }
+      if (c.visit) c.timer = 1.2;
+      c.leftBy = 0;
+    }
+    const v = c.visit;
+    if (v?.to === 'cafe' && tableReady(world, this.inn.tables[v.table])) return { at: this.inn.tables[v.table], table: true };
+    if (bedReady(world, bed) && (v?.to === 'bed' || (night && !this.deckKept))) return { at: bed, bed: true };
+    c.visit = null;
+    return perch;
+  }
+
+  // A racing dragon with nobody up: on its perch, looking out to sea, asleep
+  // in its bay at the hotel, eating at the café, or flying itself there from
+  // wherever it is (after a moment, for whoever left it to climb back on),
+  // over whatever is in between.
   stepRacer(world, c, dt, now, night) {
-    const p = this.perches.get(c.type);
-    const [dx, dz] = [p.x - c.x, p.z - c.z];
-    const far = Math.hypot(dx, dz);
+    const goal = this.racerGoal(world, c, night);
+    const p = goal.at;
+    const far = Math.hypot(p.x - c.x, p.z - c.z);
     c.body = null;
     if (far < 0.3 && Math.abs(c.y - p.y) < 0.3) {
       Object.assign(c, { x: p.x, z: p.z, vy: 0, home: { x: p.x, z: p.z } });
@@ -1792,15 +1864,26 @@ export class CritterSim {
       if (Math.abs(c.y - p.y) > 0.29) c.y = p.y;
       c.yaw = wrap(c.yaw + clamp(wrap(p.yaw - c.yaw), -2.5 * dt, 2.5 * dt));
       c.timer -= dt;
+      const v = c.visit;
+      if (v) {
+        // (Everyone hears of it as it sets to, whoever brought it.)
+        if (!v.there) this.innNews.push({ id: c.id, fx: goal.table ? 'fish' : 'bed', by: v.by });
+        v.there = true;
+        v.left -= dt;
+        if (v.left <= 0) c.visit = null;
+      }
       if (c.happyUntil > now) c.state = 'happy';
-      else if (night) c.state = 'sleep';
-      else if (c.timer <= 0 || c.state === 'happy' || c.state === 'fly' || c.state === 'sleep') {
-        c.state = this.bigRng.chance(0.35) ? 'eat' : 'idle';
-        c.timer = this.bigRng.range(3, 8);
+      else if (goal.bed || (night && !goal.table && !c.summoned)) c.state = 'sleep';
+      else if (c.timer <= 0 || ['happy', 'fly', 'walk', 'sleep'].includes(c.state)) {
+        // (It has come to eat: it looks up only now and then.)
+        c.state = goal.table ? (c.state === 'eat' ? 'idle' : 'eat') : this.bigRng.chance(0.35) ? 'eat' : 'idle';
+        c.timer = goal.table ? (c.state === 'eat' ? 5 : 1.5) : this.bigRng.range(3, 8);
       }
       return;
     }
-    if (c.state !== 'fly') {
+    const bed = this.inn?.beds.get(c.type);
+    const bay = bed && bayOf(bed, c);
+    if (c.state !== 'fly' && !bay?.inside && !c.summoned) {
       // (Left in the air, it goes at once.)
       const ground = standHeight(world, c.x, c.z, c.y + 0.5);
       const down = ground !== null && c.y - ground < 0.6;
@@ -1809,8 +1892,27 @@ export class CritterSim {
       else if (c.state === 'happy') c.state = 'idle';
       if (down && c.timer > 0) return;
     }
+    // In and out of its bay at the hotel by the front, never through the roof.
+    if (bay?.inside && (goal.bed || bay.out < bay.long - 0.1)) {
+      const to = goal.bed ? bed : bed.door;
+      const [x, z] = [to.x - c.x, to.z - c.z];
+      const d = Math.hypot(x, z) || 1;
+      const step = Math.min(d, 3.4 * dt);
+      Object.assign(c, { x: c.x + (x / d) * step, z: c.z + (z / d) * step });
+      c.y += clamp(bed.y - c.y, -3 * dt, 3 * dt);
+      // (Backwards, in: it lies with its head out of the door.)
+      c.yaw = wrap(c.yaw + clamp(wrap(bed.yaw - c.yaw), -3.2 * dt, 3.2 * dt));
+      c.state = bay.out < 5 ? 'walk' : 'fly';
+      return;
+    }
+    this.wingTo(world, c, goal.bed ? bed.door : p, dt, c.summoned ? 20 : 13);
+  }
+
+  // Up over the land ahead, along, and down onto p.
+  wingTo(world, c, p, dt, speed) {
     c.state = 'fly';
-    // Up over the land ahead, along, and down onto it.
+    const [dx, dz] = [p.x - c.x, p.z - c.z];
+    const far = Math.hypot(dx, dz);
     let over = p.y;
     if (far > 1.5) {
       over = p.y + Math.min(6, far * 0.6);
@@ -1822,7 +1924,7 @@ export class CritterSim {
     const vy = clamp((over - c.y) * 2, -7, 9);
     c.y += vy * dt;
     // (Going up past a cliff before going on.)
-    const go = Math.min(far, 13, 1.5 + far * 1.4) * clamp(1.4 - Math.max(0, over - c.y - 1) * 0.5, 0, 1);
+    const go = Math.min(far, speed, 1.5 + far * 1.4) * clamp(1.4 - Math.max(0, over - c.y - 1) * 0.5, 0, 1);
     const step = Math.min(far, go * dt);
     if (far > 1e-3) {
       c.x += (dx / far) * step;
