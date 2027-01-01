@@ -6,12 +6,11 @@ import * as THREE from '../../../vendor/three.module.js';
 import { ARC, BASKET_AT, PLACES, POST, RING, ROOM, STICK } from './plan.js';
 import { thingMaterial } from './stuff.js';
 
-export const G = 9.81;
+const G = 9.81;
 // Where the middle of a hanging stick is, and where it is as its lower end
-// meets the ring; and so how long it falls, in seconds.
+// meets the ring.
 export const HUNG_Y = ARC.low - 0.004 - STICK.long / 2;
 const DOWN_Y = RING.high + STICK.long / 2;
-export const FALL = Math.sqrt((2 * (HUNG_Y - DOWN_Y)) / G);
 
 const rand = (seed) => {
   let s = Math.floor(seed * 7919 + 13) % 2147483647;
@@ -187,18 +186,23 @@ export class Rod {
     this.blur(0);
   }
 
-  // Let go of at `now`, after the light over it has blinked for `tell` secs.
-  drop(now, tell) {
+  // Let go of at `now`, to be down in `secs`: faster and faster as anything
+  // falls, if with less to pull it down the longer it may take.
+  drop(now, secs) {
     this.hang();
     this.mode = 'fall';
-    this.offAt = now + tell;
+    this.offAt = now;
     this.fallP = this.p.clone();
+    this.g = (2 * (this.p.y - DOWN_Y)) / secs ** 2;
   }
 
-  // How high its middle is at `now`, falling freely.
+  // How high its middle is at `now`, and when it is as low as y.
   heightAt(now) {
-    const t = Math.max(0, now - this.offAt);
-    return this.fallP.y - 0.5 * G * t * t;
+    return this.fallP.y - 0.5 * this.g * (now - this.offAt) ** 2;
+  }
+
+  whenAt(y) {
+    return this.offAt + Math.sqrt((2 * Math.max(0, this.fallP.y - y)) / this.g);
   }
 
   // In a hand, which moves it (player.js).
@@ -254,23 +258,15 @@ export class Rod {
       return;
     }
     if (this.mode === 'fall') {
-      const t = now - this.offAt;
-      if (t < 0) {
-        // (The magnet about to let go: it shivers.)
-        const k = Math.min(1, (now - this.toldAt) * 6) * 0.0011;
-        this.p.copy(this.fallP);
-        this.p.x += Math.sin(now * 95) * k;
-        this.p.z += Math.cos(now * 83) * k;
-        return;
-      }
+      const speed = this.g * (now - this.offAt);
       this.p.set(this.fallP.x, this.heightAt(now), this.fallP.z);
-      this.blur(Math.min(0.14, G * t * 0.016));
+      this.blur(Math.min(0.14, speed * 0.016));
       if (this.p.y <= DOWN_Y) {
         this.p.y = DOWN_Y;
         const next = rand(this.i + now * 31);
         // (Onto one end, a little aslant, so it tips one way or another.)
         const away = Math.atan2(this.p.x, this.p.z) + (next() - 0.5) * 2.4;
-        this.loose(v1.set(Math.sin(away) * 0.25, -G * t, Math.cos(away) * 0.25), v2.set(Math.cos(away) * (1.5 + next() * 2.5), (next() - 0.5) * 6, -Math.sin(away) * (1.5 + next() * 2.5)));
+        this.loose(v1.set(Math.sin(away) * 0.25, -speed, Math.cos(away) * 0.25), v2.set(Math.cos(away) * (1.5 + next() * 2.5), (next() - 0.5) * 6, -Math.sin(away) * (1.5 + next() * 2.5)));
         this.landed?.(this);
       }
       return;

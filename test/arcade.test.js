@@ -369,6 +369,9 @@ test('Catching Sticks is got ready in order: the bottom button, ten sticks, the 
   assert.ok(!hangStick(s, -1), 'the basket is empty');
   assert.ok(s.sticks.every((k) => k.at === HUNG));
   assert.ok(startSticks(s, time.now(), sim.rng));
+  const told = sim.pack(time.now());
+  s.order.reverse();
+  assert.deepEqual(sim.pack(time.now()), told, 'no page is told which will be next');
   assert.equal(catchStick(s, 0, 1, time.now()), null, 'nothing falls in the count');
   time.t += STICKS_COUNT_MS;
   sim.step(time.now());

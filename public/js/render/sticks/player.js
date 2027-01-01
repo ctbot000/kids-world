@@ -4,7 +4,7 @@
 // rest of them goes along: shoulders turn, hips shift and sink, feet step.
 import * as THREE from '../../../vendor/three.module.js';
 import { ANIM, Avatar } from '../avatar.js';
-import { G, HUNG_Y } from './rods.js';
+import { HUNG_Y } from './rods.js';
 import { PLACES } from './plan.js';
 
 const { clamp, lerp } = THREE.MathUtils;
@@ -160,7 +160,7 @@ export class Player {
     return v.sub(this.root.position).applyAxisAngle(UP, -this.root.rotation.y);
   }
 
-  // Catch this stick, falling or just about to. Returns when it is in hand.
+  // Catch this stick, falling. Returns when it is in hand.
   grab(rod, now) {
     const { x, z } = PLACES[rod.i];
     const h = this.handFor(x, z);
@@ -172,11 +172,9 @@ export class Player {
     // arm can reach.
     const high = Math.min(HUNG_Y - 0.06, this.tall + this.arm * 0.62);
     const low = 0.34;
-    const y0 = rod.fallP.y;
-    const when = (y) => rod.offAt + Math.sqrt((2 * Math.max(0, y0 - y)) / G);
     let at = now + REACH;
     let y = rod.heightAt(at);
-    if (y > high) [y, at] = [high, Math.max(at, when(high))];
+    if (y > high) [y, at] = [high, Math.max(at, rod.whenAt(high))];
     else if (y < low) y = low;
     h.meet = { x, y: y + 0.02, z, at };
     h.secs = Math.max(REACH, Math.min(0.24, at - now));
@@ -239,7 +237,7 @@ export class Player {
     }
     if (mode === 'ready') {
       // As in front of a ball: hands out at the chest, palms up and in, the
-      // one nearer to what is about to fall a little ahead of the other.
+      // one nearer to what is falling a little ahead of the other.
       const on_ = this.hint?.side === side ? this.hint.k : 0;
       on(0.245 + 0.05 * on_, 0.212 + breath + 0.13 * on_, 0.335 + 0.02 * on_, t4.set(-side * 0.1, 0.3 + 0.25 * on_, 1), V(-side * 0.66, 0.85, 0.1));
       return 0.2;
@@ -281,7 +279,7 @@ export class Player {
     const { avatar, B, size, hands } = this;
     this.now = now;
     avatar.update(dt, ANIM.idle, 0);
-    // What is falling, or about to: the lowest first.
+    // What is falling (the first of them), once they have seen it.
     let next = null;
     for (const r of rods) if (r.mode === 'fall' && !r.taken && (!next || r.offAt < next.offAt)) next = r;
     this.hint = null;
@@ -289,7 +287,7 @@ export class Player {
     for (const h of hands) if ((h.mode === 'reach' || h.mode === 'air') && (!busy || h.at > busy.at)) busy = h;
     if (next) {
       const l = this.toRoot(t1.set(PLACES[next.i].x, 0, PLACES[next.i].z));
-      this.hint = { side: l.x > 0 ? 1 : -1, k: clamp((now - next.toldAt - 0.12) * 4, 0, 1) };
+      this.hint = { side: l.x > 0 ? 1 : -1, k: clamp((now - next.offAt - 0.12) * 4, 0, 1) };
     }
 
     // ------------------------------------------------- where the body goes

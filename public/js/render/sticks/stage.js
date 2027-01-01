@@ -16,7 +16,7 @@ import { setUnlit } from '../unlit.js';
 import { BUTTONS, makeMachine } from './machine.js';
 import { ARC, BASKET_AT, FRIENDS, LAMPS, PLACES, POST, RING, ROOM, STICK } from './plan.js';
 import { Player } from './player.js';
-import { FALL, makeRods } from './rods.js';
+import { makeRods } from './rods.js';
 import { makeRoom } from './room.js';
 import { freePictures, MOST_BODIES, pictures, room as air } from './stuff.js';
 
@@ -130,7 +130,6 @@ export class SticksStage {
     this.near = 0;
     this.views = null;
     this.pressed = { start: -9, power: -9 };
-    this.flash = new Float32Array(PLACES.length);
     this.nextButton = null;
   }
 
@@ -258,13 +257,12 @@ export class SticksStage {
     this.player.eyeOn.set(PLACES[i].x, 2.0, PLACES[i].z);
   }
 
-  // Let go: it lands `secs` from now. Until it is time to fall, as fast as
-  // anything does, its light blinks.
+  // Let go: it lands `secs` from now. Nothing on the machine gives it away,
+  // before or as it goes.
   drop(i, secs) {
     const r = this.rods[i];
     r.taken = false;
-    r.toldAt = this.time;
-    r.drop(this.time, Math.max(0, secs - FALL));
+    r.drop(this.time, secs);
   }
 
   // Caught, by you or by a friend at the machine.
@@ -273,8 +271,6 @@ export class SticksStage {
     if (r.taken || !['fall', 'loose'].includes(r.mode)) return;
     const who = pid === null ? this.player : this.friends.get(pid);
     r.taken = true;
-    // (Before it has quite let go: now it has.)
-    if (r.mode === 'fall') r.offAt = Math.min(r.offAt, this.time);
     // (You get to all of them, however short your arms; a friend by the
     // machine only to those on their side.)
     if (who && (who === this.player || who.near(PLACES[i]))) who.grab(r, this.time);
@@ -444,19 +440,12 @@ export class SticksStage {
     const { machine, phase } = this;
     const lit = phase === 'off' ? 0.4 : 1;
     const hue = hueAt((now / ROUND) * HUES.length + 0.5, tmpD);
-    for (const [i, r] of this.rods.entries()) {
-      const told = r.mode === 'fall' && now < r.offAt + 0.12;
-      this.flash[i] = told ? 0.35 + 0.65 * (Math.sin((now - r.toldAt) * 42) > -0.2 ? 1 : 0) : Math.max(0, this.flash[i] - dt * 5);
-    }
     const party = this.cheerTill > 0;
     machine.lightArc((a, c) => {
       // (Not all of it the same at once.)
       if (party) c.setHSL((a * 0.35 + now * 0.35 + 10) % 1, 1, 0.55);
       else hueAt((now / ROUND) * HUES.length + 0.5 - 0.34 * Math.sin(a * 1.9 + 0.5), c);
-      let f = 0;
-      for (const [i, p] of PLACES.entries()) if (this.flash[i] && Math.abs(a - p.a) < 0.1) f = this.flash[i];
       c.multiplyScalar(2.5 * lit);
-      if (f) c.lerp(tmpC.setRGB(6, 5.4, 3.6), f);
     });
     machine.sheen.copy(hue).multiplyScalar(0.06 * lit);
     air.uArcLight.value.set(hue.r, hue.g, hue.b).multiplyScalar(0.0011 * lit);

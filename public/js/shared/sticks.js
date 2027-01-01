@@ -23,8 +23,10 @@ export const DROPPED = 4;
 export const STICKS_COUNT_MS = 3000;
 export const STICKS_DONE_MS = 8000;
 // How long a stick takes to fall, and the least and the most time from one
-// letting go to the next, by level.
-export const FALL_MS = [1500, 1300, 1120, 960, 820];
+// letting go to the next, by level. Nothing tells beforehand which will be
+// next: all there is to go by is the fall itself, and at the top level that is
+// as fast as anything falls from so high up.
+export const FALL_MS = [1000, 900, 800, 700, 600];
 export const GAP_MS = [[900, 1900], [700, 1700], [500, 1500], [350, 1300], [250, 1100]];
 // A page hears of a stick letting go a moment after it did, and its catch
 // takes a moment to come back: a catch this late still counts.

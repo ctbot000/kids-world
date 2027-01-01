@@ -1,16 +1,16 @@
 // The Catching Sticks machine as it is played at (render/sticks/), without
-// its picture: a stick on the screen lands when the rules say its time is up,
-// and comes to rest on the floor; your hand gets to every one that falls,
-// whoever you are, and no leg goes through your cape; and there is light in
-// every part of the picture of how light falls in the room
-// (scripts/sticks-light.mjs).
+// its picture: a stick on the screen falls from the moment it is let go of,
+// with no light to tell which, lands when the rules say its time is up, and
+// comes to rest on the floor; your hand gets to every one that falls, whoever
+// you are, and no leg goes through your cape; and there is light in every part
+// of the picture of how light falls in the room (scripts/sticks-light.mjs).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { LIGHT, PLACES, ROOM, STICK } from '../public/js/render/sticks/plan.js';
 import { Player } from '../public/js/render/sticks/player.js';
-import { FALL, makeRods } from '../public/js/render/sticks/rods.js';
+import { makeRods } from '../public/js/render/sticks/rods.js';
 import { SticksStage } from '../public/js/render/sticks/stage.js';
 import { FALL_MS } from '../public/js/shared/sticks.js';
 import * as THREE from '../public/vendor/three.module.js';
@@ -20,19 +20,56 @@ const { rods } = makeRods(new THREE.Scene());
 // As the stage has a stick let go of (SticksStage.drop).
 const drop = (i, secs, time) => SticksStage.prototype.drop.call({ rods, time }, i, secs);
 
-test('a stick on the screen lands just when its time is up, at every level, and its lights blink first', () => {
+test('a stick on the screen falls as soon as it is let go of, and lands just when its time is up, at every level', () => {
   for (const ms of FALL_MS) {
-    assert.ok(ms / 1000 - FALL > 0.2, 'there is time to see which one it will be');
     for (const r of rods) {
       let now = 5;
       drop(r.i, ms / 1000, now);
       const hung = r.p.y;
-      for (; now < 5 + ms / 1000 - FALL - FRAME; now += FRAME) r.update(now, FRAME);
-      assert.equal(r.p.y, hung, 'it hangs there till then');
+      for (; now < 5.1; now += FRAME) r.update(now, FRAME);
+      assert.ok(hung - r.p.y > 0.01, `stick ${r.i} is on its way at once`);
       for (; r.mode === 'fall'; now += FRAME) r.update(now, FRAME);
       assert.ok(Math.abs(now - 5 - ms / 1000) < 0.04, `stick ${r.i} lands after ${(now - 5).toFixed(3)} s of ${ms} ms`);
+      r.stow();
     }
   }
+  drop(0, FALL_MS.at(-1) / 1000, 0);
+  assert.ok(Math.abs(rods[0].g - 9.81) < 0.2, 'at the top level, as fast as anything falls');
+  rods[0].stow();
+});
+
+test('no light on the machine tells which stick is next, or which one goes', () => {
+  // Every light there is, as it is at one moment of the game.
+  const lights = () => {
+    const seen = [];
+    const see = (...all) => seen.push(...all.map((x) => x?.getHexString?.() ?? x));
+    const machine = {
+      lightArc: (of) => {
+        for (let a = -1.6; a <= 1.6; a += 0.04) {
+          const c = new THREE.Color();
+          of(a, c);
+          see(a, c);
+        }
+      },
+      sheen: new THREE.Color(),
+      speaker: see,
+      figures: see,
+      number: see,
+      button: see,
+      buttons: { start: { in: 0 }, power: { in: 0 } },
+    };
+    SticksStage.prototype.lights.call({ machine, rods, phase: 'play', count: '00', cheerTill: 0, pressed: { start: -9, power: -9 }, nextButton: null }, FRAME, 9.1);
+    return [...seen, machine.sheen.getHexString()];
+  };
+  for (const r of rods) r.hang();
+  const all = lights();
+  for (const r of rods) {
+    drop(r.i, FALL_MS[0] / 1000, 9);
+    r.update(9.1, FRAME);
+    assert.deepEqual(lights(), all, `stick ${r.i}`);
+    r.hang();
+  }
+  for (const r of rods) r.stow();
 });
 
 test('a stick nobody caught comes to rest on the floor, in the room', () => {
@@ -43,7 +80,7 @@ test('a stick nobody caught comes to rest on the floor, in the room', () => {
       const run = (secs) => {
         for (const till = now + secs; now < till; now += FRAME) r.update(now, FRAME);
       };
-      drop(r.i, FALL, now);
+      drop(r.i, FALL_MS.at(-1) / 1000, now);
       run(7);
       const was = r.p.clone();
       run(0.3);
@@ -71,12 +108,13 @@ test('your hand gets to every stick that falls, however short you are, and waits
     };
     player.stand('ready');
     run(1);
-    // Caught as it falls, and while its lights still blink.
-    for (const after of [0.3, -0.25]) {
+    // Caught on its way down, and as it has only just let go: at the first
+    // level and at the last.
+    for (const [ms, after] of [[FALL_MS[0], 0.6], [FALL_MS[0], 0.05], [FALL_MS.at(-1), 0.3], [FALL_MS.at(-1), 0.05]]) {
       for (const r of rods) {
-        const who = `${look.animal}, ${look.height ?? 'as tall as most'}, stick ${r.i}`;
-        drop(r.i, FALL_MS.at(-1) / 1000 + 0.3, stage.time);
-        run(FALL_MS.at(-1) / 1000 + 0.3 - FALL + after);
+        const who = `${look.animal}, ${look.height ?? 'as tall as most'}, stick ${r.i}, ${after} of ${ms / 1000} s`;
+        drop(r.i, ms / 1000, stage.time);
+        run(after);
         SticksStage.prototype.grab.call(stage, r.i);
         for (let n = 0; n < 60 && r.mode !== 'held'; n++) run(FRAME / 2);
         assert.equal(r.mode, 'held', `${who} is in a hand`);
@@ -129,8 +167,8 @@ test('a cape or a robe hangs clear of your legs and off the floor, however far y
     for (const r of rods) {
       // High up, and nearly on the floor.
       for (const after of [0.2, 0.55]) {
-        drop(r.i, FALL + 0.1, stage.time);
-        run(0.1 + after);
+        drop(r.i, FALL_MS.at(-1) / 1000, stage.time);
+        run(after);
         SticksStage.prototype.grab.call(stage, r.i);
         run(0.7, r.i);
         player.emptyHands();
