@@ -7855,6 +7855,20 @@ test('a Catching Sticks machine: its buttons and its basket get it ready, and a 
   await page.keyboard.press('Escape');
   await until(page, () => window.kidsWorld.game.arcade.size === 0);
   assert.equal(await page.evaluate(() => window.kidsWorld.renderer.stage), null, 'the island is drawn again');
+  // Coming to it in the middle of a round, with the fourth stick in the air:
+  // that one does not hang there any more.
+  await page.evaluate(() => {
+    const go = () => {
+      const round = [...window.kidsWorld.session.link.room.arcade.sessions.values()][0];
+      if (!round) return requestAnimationFrame(go);
+      round.phase = 'play';
+      round.sticks.forEach((k, i) => Object.assign(k, { at: i === 3 ? 2 : 1, until: Infinity }));
+    };
+    go();
+  });
+  await page.keyboard.press('KeyQ');
+  await until(page, () => window.kidsWorld.renderer.stage?.rods.filter((r) => r.mode === 'hung').length >= 9, null, 60000 * SLOW);
+  assert.notEqual(await page.evaluate(() => window.kidsWorld.renderer.stage.rods[3].mode), 'hung');
   await page.close();
 });
 

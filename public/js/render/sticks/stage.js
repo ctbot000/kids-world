@@ -257,12 +257,12 @@ export class SticksStage {
     this.player.eyeOn.set(PLACES[i].x, 2.0, PLACES[i].z);
   }
 
-  // Let go: it lands `secs` from now. Nothing on the machine gives it away,
-  // before or as it goes.
-  drop(i, secs) {
+  // Let go, now or `ago` secs ago: it lands `secs` after that. Nothing on the
+  // machine gives it away, before or as it goes.
+  drop(i, secs, ago = 0) {
     const r = this.rods[i];
     r.taken = false;
-    r.drop(this.time, secs);
+    r.drop(this.time - ago, secs);
   }
 
   // Caught, by you or by a friend at the machine.

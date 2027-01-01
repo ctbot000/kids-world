@@ -77,7 +77,12 @@ export class SticksView {
     if (this.closed) return;
     this.show = this.made;
     const s = this.state;
-    this.show.set(this.falls.map((_, i) => (s?.h[i] === HUNG || s?.h[i] === FALLING ? 'hung' : '')));
+    this.show.set(this.falls.map((_, i) => (s?.h[i] === HUNG ? 'hung' : '')));
+    // (Any in the air just now are on their way down here too.)
+    const now = performance.now();
+    this.falls.forEach(({ from }, i) => {
+      if (this.falling(i, now)) this.show.drop(i, FALL_MS[s.l - 1] / 1000, (now - from) / 1000);
+    });
     this.arrange();
     this.follow(s, s);
     renderer.setStage(this.show);
