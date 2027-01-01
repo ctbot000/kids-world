@@ -151,6 +151,14 @@ export function embeddedIpv4(ip) {
   return found && isPublicIp(found) ? found : null;
 }
 
+// An ICE candidate of our own as browsers write it, for the other side.
+// node-datachannel writes the line from the SDP, with "a=" in front, and by
+// January 2027 the public PeerJS server hangs up (1008) on whoever sends that.
+export function candidateSignal(dst, connectionId, candidate, sdpMid) {
+  const plain = String(candidate).replace(/^a=/, '');
+  return { type: 'CANDIDATE', dst, payload: { candidate: { candidate: plain, sdpMid, sdpMLineIndex: 0 }, type: 'data', connectionId } };
+}
+
 // The public IP address an ICE candidate from a page tells of, and how sure
 // it is that it is the player's: 3 for a server-reflexive one (what a STUN
 // server saw: the address of the player's internet connection), 2 for a host
@@ -1826,7 +1834,7 @@ export class Keeper extends EventEmitter {
     const conn = this.connection({ id, peer, pc });
     this.conns.set(id, conn);
     pc.onLocalDescription((text, type) => this.signaling.send({ type: 'ANSWER', dst: peer, payload: { sdp: { type, sdp: text }, type: 'data', connectionId: id } }));
-    pc.onLocalCandidate((candidate, mid) => this.signaling.send({ type: 'CANDIDATE', dst: peer, payload: { candidate: { candidate, sdpMid: mid, sdpMLineIndex: 0 }, type: 'data', connectionId: id } }));
+    pc.onLocalCandidate((candidate, mid) => this.signaling.send(candidateSignal(peer, id, candidate, mid)));
     pc.onStateChange((state) => {
       if (state === 'failed' || state === 'closed') this.drop(conn);
       else if (state === 'connected') this.learnAddress(conn, this.pairOf(conn));

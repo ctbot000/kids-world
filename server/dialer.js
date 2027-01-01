@@ -12,7 +12,7 @@ import { EventEmitter } from 'node:events';
 import { peerIdFor } from '../public/js/shared/codes.js';
 import { Reassembler, sendText } from '../public/js/shared/framing.js';
 import { randomHex } from '../public/js/shared/keeper.js';
-import { ICE_SERVERS, Signaling } from './keeper.js';
+import { candidateSignal, ICE_SERVERS, Signaling } from './keeper.js';
 
 const CONNECT_TIMEOUT_MS = 25000;
 const PING_MS = 4000;
@@ -63,7 +63,7 @@ export class PeerLink extends EventEmitter {
       if (type !== 'offer') return;
       this.signaling.send({ type: 'OFFER', dst, payload: { sdp: { type, sdp }, type: 'data', connectionId: id, label: id, serialization: 'raw', reliable: true } });
     });
-    pc.onLocalCandidate((candidate, mid) => this.signaling.send({ type: 'CANDIDATE', dst, payload: { candidate: { candidate, sdpMid: mid, sdpMLineIndex: 0 }, type: 'data', connectionId: id } }));
+    pc.onLocalCandidate((candidate, mid) => this.signaling.send(candidateSignal(dst, id, candidate, mid)));
     pc.onStateChange((state) => {
       if (state === 'failed' || state === 'closed') this.close('the connection went');
     });

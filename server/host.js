@@ -8,7 +8,7 @@
 import { EventEmitter } from 'node:events';
 import { peerIdFor } from '../public/js/shared/codes.js';
 import { Reassembler, sendText } from '../public/js/shared/framing.js';
-import { ICE_SERVERS, Signaling } from './keeper.js';
+import { candidateSignal, ICE_SERVERS, Signaling } from './keeper.js';
 
 const MAX_GUESTS = 16;
 const CONNECT_TIMEOUT_MS = 30000;
@@ -75,7 +75,7 @@ export class PeerHost extends EventEmitter {
     const guest = { id, peer, pc, dc: null, conn: null, pieces: new Reassembler(), started: now, lastSeen: now, closed: false };
     this.guests.set(id, guest);
     pc.onLocalDescription((text, type) => this.signaling.send({ type: 'ANSWER', dst: peer, payload: { sdp: { type, sdp: text }, type: 'data', connectionId: id } }));
-    pc.onLocalCandidate((candidate, mid) => this.signaling.send({ type: 'CANDIDATE', dst: peer, payload: { candidate: { candidate, sdpMid: mid, sdpMLineIndex: 0 }, type: 'data', connectionId: id } }));
+    pc.onLocalCandidate((candidate, mid) => this.signaling.send(candidateSignal(peer, id, candidate, mid)));
     pc.onStateChange((state) => {
       if (state === 'failed' || state === 'closed') this.drop(guest);
     });

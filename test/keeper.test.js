@@ -11,7 +11,7 @@ import { challenge, keptProfile, toBase64Url, verifySignature, KEY_ALGORITHM, SI
 import { Room } from '../public/js/shared/room.js';
 import { World } from '../public/js/shared/world.js';
 import { adminHandler } from '../server/admin.js';
-import { candidateAddress, cleanReport, createIdentity, embeddedIpv4, isLocalIp, isPublicIp, pairAddress, KeepError, KeeperStore, loadIdentity, publicConfig, sameKeeper } from '../server/keeper.js';
+import { candidateAddress, candidateSignal, cleanReport, createIdentity, embeddedIpv4, isLocalIp, isPublicIp, pairAddress, KeepError, KeeperStore, loadIdentity, publicConfig, sameKeeper } from '../server/keeper.js';
 import { createGameServer } from '../server/server.js';
 
 const dirs = [];
@@ -82,6 +82,18 @@ test('a device only ever adds to its own copies, and the keeper refuses what is 
   const small = await new KeeperStore(await tempDir(), { maxBytes: 20000 }).open();
   await small.keepIsland(KEY, ISLAND, island());
   await assert.rejects(small.keepIsland(KEY, 'ffffffffffff', island()), (e) => e.code === 'full');
+});
+
+test('ICE candidates go out the way browsers write them, as the PeerJS server wants', async () => {
+  const line = 'candidate:1 1 UDP 2122317823 192.0.2.10 50000 typ host';
+  const sent = { type: 'CANDIDATE', dst: 'page', payload: { candidate: { candidate: line, sdpMid: '0', sdpMLineIndex: 0 }, type: 'data', connectionId: 'dc_1' } };
+  assert.deepEqual(candidateSignal('page', 'dc_1', `a=${line}`, '0'), sent);
+  assert.deepEqual(candidateSignal('page', 'dc_1', line, '0'), sent);
+  // Every peer of ours sends them through it.
+  for (const file of ['keeper', 'host', 'dialer']) {
+    const code = await readFile(new URL(`../server/${file}.js`, import.meta.url), 'utf8');
+    assert.match(code, /onLocalCandidate\(\(candidate, mid\) => this\.signaling\.send\(candidateSignal\(/, file);
+  }
 });
 
 test('a page’s public IP address comes from its ICE candidates, never a private one', () => {
