@@ -3040,7 +3040,10 @@ export class Avatar {
     const same = this.look && JSON.stringify(this.look) === JSON.stringify(look);
     if (same) return;
     this.look = { ...look };
-    if (this.body) this.root.remove(this.body);
+    if (this.body) {
+      this.freeJoints();
+      this.root.remove(this.body);
+    }
     this.curlFit = null;
     const person = isPerson(look);
     const grown = look.animal === GROWN_UP;
@@ -3065,7 +3068,6 @@ export class Avatar {
     this.root.add(body);
     // (A real body has none of a toy's parts, only its joints.)
     const { real } = this;
-    this.bones?.dispose();
     this.bones = null;
     const toy = (to, m) => real || to.add(m);
 
@@ -4309,9 +4311,15 @@ export class Avatar {
     return { scale, x: -mid.x * scale, y: -box.min.y * scale, z: -mid.z * scale };
   }
 
+  // What the GPU holds of a real one's joints is let go: of the body's own,
+  // and of those that its hands, a scarf, a cape or a tail have to themselves.
+  freeJoints() {
+    this.root.traverse((o) => o.skeleton?.dispose());
+  }
+
   dispose() {
     this.root.removeFromParent();
-    this.bones?.dispose();
+    this.freeJoints();
     this.shadow.removeFromParent();
     this.shadow.geometry.dispose();
     this.shadow.material.dispose();

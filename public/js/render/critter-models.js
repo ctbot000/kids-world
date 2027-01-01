@@ -2526,5 +2526,7 @@ export class CritterModel {
     if (this.type === 'octopus') this.skin.dispose();
     this.pad?.dispose();
     for (const m of this.owned ?? []) m.dispose();
+    // (A real one's joints: a tail's, or an arm's.)
+    this.group.traverse((o) => o.skeleton?.dispose());
   }
 }
