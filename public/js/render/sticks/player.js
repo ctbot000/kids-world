@@ -118,6 +118,8 @@ export class Player {
       knee.add(g);
       return { side, joint: g, p: V(side * 0.11, 0, 0), yaw: side * 0.16, from: V(), to: V(), fromYaw: 0, toYaw: 0, at: -1, lift: 0 };
     });
+    // A cape or a robe: which way each length of its cloth hangs.
+    this.cloth = (avatar.outfit?.cloak?.joints ?? []).slice(1).map(() => new Spring());
     this.now = 0;
     this.pose = 'rest';
     this.eyeOn = V(0, 2, -0.6);
@@ -399,6 +401,7 @@ export class Player {
     }
 
     this.root.updateMatrixWorld(true);
+    if (this.cloth.length) this.drape(dt);
 
     // ------------------------------------------------- hands
     for (const h of hands) this.moveHand(h);
@@ -425,6 +428,69 @@ export class Player {
     avatar.head.rotation.set(this.nod.to(pitch, dt, 13), this.look.to(turned, dt, 13), 0);
     this.root.updateMatrixWorld(true);
     return this;
+  }
+
+  // A cape or a robe, as cloth hangs: straight down from the shoulders, but
+  // over the back and whichever leg is in its way, and along the floor where
+  // it is too long. Worked out from its side, on the torso: each length of it
+  // has an angle, 0 along the back and more the further out behind.
+  drape(dt) {
+    const { avatar, B, size } = this;
+    const { torso } = avatar;
+    const { joints, half } = avatar.outfit.cloak;
+    const k = B.hip / 0.71;
+    // What is in its way, as balls: [x, y, z, radius].
+    const balls = [];
+    const back = Math.max(...B.shirt.map((ring) => ring[3]));
+    for (let y = -0.05 * k; y < B.shoulder[0] * 0.8; y += 0.08 * k) balls.push([0, y, 0, back]);
+    const on = (o, y = 0, z = 0) => torso.worldToLocal(o.localToWorld(V(0, y, z)));
+    const limb = (a, b, radii) => {
+      for (let n = 0; n <= 6; n++) {
+        const t = n / 6;
+        const r = t < 0.5 ? lerp(radii[0], radii[1], t * 2) : lerp(radii[1], radii[2], t * 2 - 1);
+        balls.push([lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.z, b.z, t), r]);
+      }
+    };
+    avatar.legs.forEach((leg, i) => {
+      const { joint } = this.feet[i];
+      const [hip, knee, foot] = [on(leg), on(avatar.knees[i]), on(joint)];
+      limb(hip, knee, B.thigh);
+      limb(knee, foot, B.shin);
+      const heel = on(joint, -this.ankle * 0.45, -0.045 * B.foot);
+      balls.push([heel.x, heel.y, heel.z, 0.042 * B.foot]);
+    });
+    const top = joints[0].position;
+    const long = joints.slice(1).reduce((sum, j) => sum - j.position.y, 0);
+    const under = t1.copy(UP).negate().applyQuaternion(torso.getWorldQuaternion(q1).invert());
+    const down = Math.atan2(-under.z, -under.y);
+    let { y, z } = top;
+    let high = torso.localToWorld(t2.copy(top)).y;
+    let was = 0;
+    this.cloth.forEach((spring, i) => {
+      const part = -joints[i + 1].position.y;
+      // No lower than the floor…
+      let most = down + Math.acos(clamp((high - 0.03) / (part * size), 0, 1));
+      // …and past everything in its way.
+      for (const [bx, by, bz, r] of balls) {
+        const wide = lerp(half[0], half[1], clamp((top.y - by) / long, 0, 1));
+        const over = clamp((wide + r - Math.abs(bx)) / (0.08 * k), 0, 1);
+        if (!over) continue;
+        // (Its two sides come round a little to the front.)
+        const clear = r + (0.018 + 0.03 * Math.min(1, (bx / wide) ** 2)) * k;
+        const [below, ahead] = [y - by, bz - z];
+        if (below < 0 && ahead < 0) continue;
+        const need = Math.min(1.4, Math.asin(Math.min(1, clear / Math.hypot(below, ahead))) - Math.atan2(ahead, below));
+        most = Math.max(most, lerp(down, need, over));
+      }
+      if (spring.to(most, dt, 9) < most) spring.x = most;
+      const a = spring.x;
+      joints[i].rotation.x += a - was;
+      was = a;
+      y -= part * Math.cos(a);
+      z -= part * Math.sin(a);
+      high -= part * size * Math.cos(a - down);
+    });
+    torso.updateMatrixWorld(true);
   }
 
   moveHand(h) {

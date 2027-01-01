@@ -809,7 +809,8 @@ function cloak(av, kind, B, wild, o) {
     }
     return joined(list);
   }), stuff('#e8bd62', 'gold'));
-  return flowing(m, o, [0.25, 0.25, 0.2, 0.18, 0.14, 0.1]);
+  // (Its joints, and how far it reaches to either side at its top and its foot.)
+  return { ...flowing(m, o, [0.25, 0.25, 0.2, 0.18, 0.14, 0.1]), cloak: { joints: m.userData.bones, half: [sx * 1.3 * k, sx * o.wide * k] } };
 }
 const cape = (av, B, wild) => cloak(av, 'cape', B, wild, { len: B.shoulder[0] + B.hip - 0.25 * K(B), wide: 1.75, full: 1, cloth: '#a3161f', weave: 'plush', lining: '#c99a35', flap: 0.6, rest: 0.04 });
 function robe(av, B, wild) {

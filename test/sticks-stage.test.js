@@ -1,8 +1,9 @@
 // The Catching Sticks machine as it is played at (render/sticks/), without
 // its picture: a stick on the screen lands when the rules say its time is up,
 // and comes to rest on the floor; your hand gets to every one that falls,
-// whoever you are; and there is light in every part of the picture of how
-// light falls in the room (scripts/sticks-light.mjs).
+// whoever you are, and no leg goes through your cape; and there is light in
+// every part of the picture of how light falls in the room
+// (scripts/sticks-light.mjs).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -86,6 +87,56 @@ test('your hand gets to every stick that falls, however short you are, and waits
         r.stow();
         r.taken = false;
         run(0.5);
+      }
+    }
+    player.dispose();
+  }
+});
+
+test('a cape or a robe hangs clear of your legs and off the floor, however far you step for a stick', () => {
+  for (const look of [{ height: 'short', outfit: 'robe' }, { outfit: 'cape' }]) {
+    const player = new Player({ animal: 'kid', shirt: 1, ...look });
+    const { avatar, B, size, feet } = player;
+    const stage = { rods, player, friends: new Map(), time: 0 };
+    const cloth = avatar.outfit.cloak.joints[0].parent;
+    const points = cloth.geometry.attributes.position.count;
+    const [p, q] = [new THREE.Vector3(), new THREE.Vector3()];
+    const bone = new THREE.Line3();
+    const check = (i) => {
+      cloth.skeleton.update();
+      const at = (o) => o.getWorldPosition(new THREE.Vector3());
+      const legs = avatar.legs.flatMap((leg, n) => [[at(leg), at(avatar.knees[n]), B.thigh[2]], [at(avatar.knees[n]), at(feet[n].joint), B.shin[2]]]);
+      for (let n = 0; n < points; n += 5) {
+        cloth.getVertexPosition(n, p).applyMatrix4(cloth.matrixWorld);
+        assert.ok(p.y > 0, `its ${look.outfit} is ${(-p.y * 100).toFixed(1)} cm under the floor at stick ${i}`);
+        for (const [a, b, r] of legs) {
+          const d = bone.set(a, b).closestPointToPoint(p, true, q).distanceTo(p);
+          assert.ok(d > r * size * 0.95, `a leg is through its ${look.outfit} at stick ${i}`);
+        }
+      }
+    };
+    const run = (secs, i) => {
+      let n = 0;
+      for (const till = stage.time + secs; stage.time < till; n++) {
+        stage.time += FRAME;
+        for (const r of rods) r.update(stage.time, FRAME);
+        player.update(FRAME, stage.time, rods);
+        if (i !== undefined && n % 5 === 0) check(i);
+      }
+    };
+    player.stand('ready');
+    run(1);
+    for (const r of rods) {
+      // High up, and nearly on the floor.
+      for (const after of [0.2, 0.55]) {
+        drop(r.i, FALL + 0.1, stage.time);
+        run(0.1 + after);
+        SticksStage.prototype.grab.call(stage, r.i);
+        run(0.7, r.i);
+        player.emptyHands();
+        r.stow();
+        r.taken = false;
+        run(0.3);
       }
     }
     player.dispose();
