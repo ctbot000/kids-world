@@ -1067,6 +1067,35 @@ const MODELS = {
     return out;
   },
 
+  // A Catching Sticks machine (shared/sticks.js): a tall blue booth, open in
+  // front, its white sticks hanging from two yellow wings in an arch, and the
+  // bottom button and the top one on the post in the middle.
+  'arcade-sticks'() {
+    const out = [
+      box(0.04, 0, 0.14, 0.96, 0.08, 1, '#3a73d8', 'plain'),
+      box(0.04, 0.08, 0.9, 0.96, 0.96, 1, '#2b3fa0', 'plain'),
+      box(0.08, 0.12, 0.88, 0.92, 0.84, 0.9, '#4157c8', 'glow'),
+      box(0.04, 0.08, 0.8, 0.1, 0.9, 0.9, '#35a852', 'plain'),
+      box(0.9, 0.08, 0.8, 0.96, 0.9, 0.9, '#e8453c', 'plain'),
+      box(0.04, 0.88, 0.4, 0.96, 0.98, 0.94, '#fcd535', 'plain'),
+      box(0.08, 0.9, 0.37, 0.92, 0.96, 0.4, '#ffe066', 'glow'),
+      // The post, with its two buttons.
+      box(0.44, 0.08, 0.74, 0.56, 0.5, 0.88, WHITE, 'plain'),
+      box(0.47, 0.38, 0.71, 0.53, 0.44, 0.74, '#e8453c', 'glow'),
+      box(0.47, 0.2, 0.71, 0.53, 0.26, 0.74, '#35a852', 'glow'),
+      // The basket for the sticks.
+      box(0.66, 0.08, 0.5, 0.86, 0.2, 0.7, WOOD, 'planks'),
+      box(0.72, 0.2, 0.56, 0.75, 0.28, 0.59, WHITE, 'plain'),
+      box(0.78, 0.2, 0.61, 0.81, 0.3, 0.64, WHITE, 'plain'),
+    ];
+    for (let i = 0; i < 8; i++) {
+      const x = 0.14 + i * 0.1029;
+      const top = 0.88 - 0.16 * ((x - 0.5) / 0.36) ** 2;
+      out.push(box(x - 0.045, top, 0.5, x + 0.045, 0.88, 0.58, '#fcd535', 'plain'), box(x - 0.016, top - 0.24, 0.52, x + 0.016, top, 0.552, WHITE, 'glow'));
+    }
+    return out.filter((b) => b[4] - b[1] > 0.004);
+  },
+
   // A treasure chest (shared/treasure.js): a wooden box with gold bands
   // round it, a gold lock on the front with a keyhole, and its lid shut.
   'treasure-chest'() {

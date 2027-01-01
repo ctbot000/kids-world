@@ -54,6 +54,7 @@ import { stockDialog } from './ui-stocks.js';
 import { backpackDialog } from './ui-backpack.js';
 import { reindeerNews } from './ui-santa.js';
 import { countPieces, pieceCards, pieceDialog, pieceLook, pieceTag, SHELF_ABOUT } from './ui-special.js';
+import { SticksView } from './ui-sticks.js';
 import { pickKit, redraw as snowNews, snowHint, snowOptions, snowSlots } from './ui-snow.js';
 import { BY_HEART, workbookByKey, workbookProgress, WORKBOOKS } from './shared/study.js';
 import { BRUSHES, COLORS as DRAW_COLORS, decodePicture, GALLERY_MAX, isBoard, isFrame, MAX_POINTS, PICTURE_H, PICTURE_W } from './shared/drawing.js';
@@ -3119,7 +3120,7 @@ export class UI {
           card('🍩', 'Real sweets', ['Donuts, cakes, gummy bears, bingsu, a chocolate fountain and more: they are last in the toy box\'s 🍭 Candy tab. Put one on a table or anywhere, walk up to it (or sit down at the table) and press ', h('kbd', {}, 'Q'), ' (or tap 🍩 Eat). A piece goes at a time, and soon after the last one there is a fresh one. Taste every kind for a sticker!']),
           card('🍎', 'Real food and kitchens', ['Fruits, vegetables, dishes and drinks that look just like the real ones are in the toy box\'s 🍎 Food tab, and pots, pans, plates and mixers in 🍳 Kitchen. They stand on a table, a kitchen counter, a stove or anywhere. Walk up to some food (or sit down at the table) and press ', h('kbd', {}, 'Q'), ' (or tap Eat or Drink): a piece or a sip goes at a time, and soon after the last one it is whole again. There is a sticker for tasting every fruit, one for every vegetable, one for every dish and one for every drink!']),
           card('✨', 'Special bricks', ['Solid gold, great cut jewels, and candy you can take a bite of: they are last in the toy box\'s 🧱 Bricks tab, and in the 🛒 shop, and they cost a lot of coins! Put one down and it is out of your pocket; pick it up again and it is back, as only you (or the island\'s owner) can. Stand in front of a candy one and press ', h('kbd', {}, 'Q'), ' (or tap 🍫 Bite) to take a bite: before long it is whole again. 🎅 Santa brings one now and then, and the dreamcatchers, which no shop sells. Hang one over your bed!']),
-          card('🕹️', 'Video arcade', ['Put down an arcade machine from the toy box\'s 🛋️ Home tab, or a whole arcade of six with the 🕹️ Video Arcade stamp. Walk up to a machine and press ', h('kbd', {}, 'Q'), ' (or tap Play) for its game: on the purple one, bop the blobs that pop up — the gold ones are worth three; on the teal one, take turns flipping cards to find pairs. Everyone at a machine plays together, and a good game pays out a few coins!']),
+          card('🕹️', 'Video arcade', ['Put down an arcade machine from the toy box\'s 🛋️ Home tab, or a whole arcade of six with the 🕹️ Video Arcade stamp. Walk up to a machine and press ', h('kbd', {}, 'Q'), ' (or tap Play) for its game: on the purple one, bop the blobs that pop up — the gold ones are worth three; on the teal one, take turns flipping cards to find pairs; on the blue one, press the bottom button, put up ten sticks, press the top button, and catch them as they drop. Everyone at a machine plays together, and a good game pays out a few coins!']),
           card('📈', 'Stock market', ['Open 📈 Stocks in the 🛒 shop, or walk up to a Stock Terminal (in the toy box\'s 🛋️ Home tab, or stamp a 🏦 Stock Exchange) and press ', h('kbd', {}, 'Q'), ' (or tap 📈 Trade). These are real companies in Seoul, Tokyo and New York at their real prices, with a coin worth a dollar, but the shares are pretend and you buy them with your game coins. Sell for more than you paid to make coins; prices can go down as well as up.']),
           card('🎁', 'Gashapon', ['Walk up to a gashapon machine (in the toy box\'s 🛋️ Home tab, and at the back of the 🕹️ Video Arcade) and press ', h('kbd', {}, 'Q'), ' (or tap Turn). Put in 🪙 ' + GASHA_PRICE + ' coins and turn the handle: a capsule rolls out with a surprise toy inside! Collect all ' + TOYS.length + ' — ★★ rare ones and ★★★ super rare ones too. Your toys are in 🧸 My collection.']),
           card('🎅', 'Santa Claus', ['All through December, Santa flies in on his sleigh! Pick up the presents he lets down on little parachutes: there are coins in them for everyone. When he lands, look for 🎅 on the map, walk up to him and press ', h('kbd', {}, 'Q'), ' (or tap 🎁 My present) for one of your own, with coins and a surprise toy in it, and often a ✨ special brick or a dreamcatcher. He comes back every few minutes. For a Santa Suit of your own, look in the 🛒 shop!']),
@@ -6237,8 +6238,17 @@ export class UI {
     const def = ARCADE_GAMES[t.game];
     const blob = t.game === 'blob';
     this.arcadeEls = null;
+    let sticks = null;
     this.openModal(
       (root) => {
+        if (t.game === 'sticks') {
+          const status = h('div', { class: 'arcade-status' });
+          const players = h('div', { class: 'arcade-players' });
+          sticks = new SticksView(this, g, { status: (text) => text !== status.textContent && (status.textContent = text) });
+          this.arcadeEls = { sticks, status, players };
+          root.append(h('h2', {}, `${def.icon} ${def.name}`), status, h('div', { class: 'sticks-play' }, sticks.stage, sticks.controls), players, h('p', { class: 'muted arcade-how' }, def.how));
+          return;
+        }
         const grid = h('div', { class: `arcade-grid ${blob ? 'holes' : 'cards'}`, role: 'group', 'aria-label': def.name });
         const cells = [];
         const n = blob ? 9 : 16;
@@ -6258,10 +6268,20 @@ export class UI {
       },
       { onClose: () => {
         this.arcadeEls = null;
+        sticks?.close();
         g.closeArcade();
       } },
     );
     this.renderArcade();
+  }
+
+  // Who is at the machine, and how each of them is doing.
+  arcadePlayers(s, name, icon, turn = null) {
+    const { players } = this.arcadeEls;
+    const key = JSON.stringify(s?.ps ?? []);
+    if (players.dataset.k === key) return;
+    players.dataset.k = key;
+    players.replaceChildren(...(s?.ps ?? []).map(([pid, n]) => h('span', { class: `chip arc-player${pid === turn ? ' turn' : ''}` }, `${name(pid)} ${icon} ${n}`)));
   }
 
   // The game's window, as it changes: what is in each hole or on each card,
@@ -6276,6 +6296,11 @@ export class UI {
     const name = (pid) => (pid === g.pid ? 'You' : g.players.get(pid)?.name ?? 'A friend');
     // What is going on: a count, a round, the scores after, or nothing yet.
     const phase = s ? s.p : -1;
+    if (els.sticks) {
+      els.sticks.render(s);
+      this.arcadePlayers(s, name, '🙌');
+      return;
+    }
     let status = '';
     if (els.blob) {
       if (phase === 0) status = `Get ready… ${Math.max(0, s.t)}!`;
@@ -6314,13 +6339,7 @@ export class UI {
       const can = els.blob ? phase === 1 : phase === 1 && !s?.w && s?.t === g.pid;
       el.disabled = !can;
     }
-    // Who is at the machine, and how each of them is doing.
-    if (els.players.dataset.k !== JSON.stringify(s?.ps ?? [])) {
-      els.players.dataset.k = JSON.stringify(s?.ps ?? []);
-      els.players.replaceChildren(
-        ...(s?.ps ?? []).map(([pid, n]) => h('span', { class: `chip arc-player${pid === s.t && !els.blob && phase === 1 ? ' turn' : ''}` }, `${name(pid)} ${els.blob ? '👆' : '🃏'} ${n}`)),
-      );
-    }
+    this.arcadePlayers(s, name, els.blob ? '👆' : '🃏', !els.blob && phase === 1 ? s.t : null);
     // Play, once the last round (or board) is over with its scores.
     const show = !s || phase === 2;
     els.play.hidden = !show;

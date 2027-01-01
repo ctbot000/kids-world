@@ -14,7 +14,7 @@ import { after, afterEach, before, test as eachTest } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PeerServer } from 'peer';
 import puppeteer from 'puppeteer-core';
-import { ARCADE_BLOB, ARCADE_PAIRS, BLOCKS, BROADCAST_STATION, CANDY_CANE, CHALKBOARD, CLOTH, COMPUTER, CROP_STAGES, DRAWING_BOARD, ESCAPE_BUTTONS_ON, FARMLAND, FIREWORK, GASHAPON, GO_BOARD, GRAND_PIANO, MONSTER_GASHAPON, LEAVES, RETRO_TV, ROBOT_KIT, STOVE, STUDY_DESK, TALL_GRASS, TREE_PART, TRINKET, TULIP, WATER, WATERING_CAN, WET_FARMLAND } from '../public/js/shared/blocks.js';
+import { ARCADE_BLOB, ARCADE_PAIRS, ARCADE_STICKS, BLOCKS, BROADCAST_STATION, CANDY_CANE, CHALKBOARD, CLOTH, COMPUTER, CROP_STAGES, DRAWING_BOARD, ESCAPE_BUTTONS_ON, FARMLAND, FIREWORK, GASHAPON, GO_BOARD, GRAND_PIANO, MONSTER_GASHAPON, LEAVES, RETRO_TV, ROBOT_KIT, STOVE, STUDY_DESK, TALL_GRASS, TREE_PART, TRINKET, TULIP, WATER, WATERING_CAN, WET_FARMLAND } from '../public/js/shared/blocks.js';
 import { GASHA_PRICE, MONSTER_FIGURES, MONSTER_PRICE, TOYS } from '../public/js/shared/gashapon.js';
 import { BEASTS } from '../public/js/shared/beasts.js';
 import { FRONT_YAW } from '../public/js/shared/treasure.js';
@@ -7784,6 +7784,74 @@ test('a tower defense island: a tower built by its pad with V, a wave started wi
   await stand({ x: pad.x + 1.5, y: pad.y, z: pad.z });
   await until(page, () => window.bubbles > 0, undefined, 60000 * SLOW);
   assert.equal(await page.evaluate(() => window.kidsWorld.game.defense.state), 'march');
+  await page.close();
+});
+
+test('a Catching Sticks machine: its buttons and its basket get it ready, and a stick is caught by tapping it as it falls', { skip }, async () => {
+  const page = await openPlayer(base + '?p2p=1', { name: 'Happy Panda', look: { animal: 'panda' } });
+  await makeIsland(page, { online: false, theme: 'Flat Land' });
+  // The machine in front of you, with nothing else near to press Q for.
+  await page.evaluate((id) => {
+    const kw = window.kidsWorld;
+    const room = kw.session.link.room;
+    const b = kw.game.me.body;
+    const [x, y, z] = [Math.floor(b.x), Math.floor(b.y), Math.floor(b.z)];
+    for (const c of [...room.critters.list]) {
+      room.critters.remove(c.id);
+      room.broadcast({ t: 'cdel', id: c.id, by: 0 });
+    }
+    for (let dx = 0; dx <= 2; dx++) for (let dy = 0; dy <= 2; dy++) room.natureCell([x + dx, y + dy, z], 0);
+    room.natureCell([x + 2, y, z], id);
+  }, ARCADE_STICKS);
+  await until(page, () => !document.getElementById('ride').hidden && document.getElementById('ride').textContent.includes('Play'));
+  await page.keyboard.press('KeyQ');
+  await until(page, () => !document.getElementById('modal').hidden && document.querySelector('#modal h2').textContent.includes('Catching Sticks'));
+  const click = (sel) => page.evaluate((sel) => document.querySelector(sel).click(), sel);
+  const state = () => page.evaluate(() => window.kidsWorld.game.arcade.get(window.kidsWorld.game.arcadeAt.key));
+  assert.ok(await page.evaluate(() => document.querySelector('.step-basket').disabled), 'the magnets come first');
+  await click('.step-power');
+  await until(page, () => !document.querySelector('.step-basket').disabled);
+  // One in a place you choose, and the rest from the basket.
+  await click('.stick-lane:nth-child(8)');
+  await until(page, () => window.kidsWorld.game.arcade.get(window.kidsWorld.game.arcadeAt.key).h[7] === 1);
+  for (let i = 0; i < 9; i++) await click('.step-basket');
+  await until(page, () => !document.querySelector('.step-start').disabled);
+  assert.deepEqual((await state()).h, Array(10).fill(1));
+  await click('.step-start');
+  await until(page, () => !document.querySelector('.sticks-count').hidden);
+  // A tap on the picture where nothing falls catches nothing. Then the page
+  // itself taps each stick the moment it sees it. Three are enough: the host
+  // has the rest on the floor at once.
+  await page.evaluate(() => {
+    window.tapped = 0;
+    const stage = document.querySelector('.sticks-stage');
+    const go = () => {
+      const s = window.kidsWorld.game.arcade.get(window.kidsWorld.game.arcadeAt?.key);
+      const i = s?.p === 1 ? s.h.indexOf(2) : -1;
+      if (s?.s === 3) {
+        const round = [...window.kidsWorld.session.link.room.arcade.sessions.values()][0];
+        round.order = [];
+        for (const k of round.sticks) if (k.at !== 3) k.at = 4;
+      } else if (i >= 0) {
+        const r = document.querySelector(`.stick[data-i="${i}"]`).getBoundingClientRect();
+        const at = { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, bubbles: true };
+        if (!window.tapped++) stage.dispatchEvent(new PointerEvent('pointerdown', { ...at, clientX: at.clientX + (i < 5 ? 150 : -150) }));
+        else stage.dispatchEvent(new PointerEvent('pointerdown', at));
+      }
+      if (s?.p !== 2) requestAnimationFrame(go);
+    };
+    go();
+  });
+  await until(page, () => window.kidsWorld.game.arcade.get(window.kidsWorld.game.arcadeAt.key).p === 2, null, 60000 * SLOW);
+  const done = await state();
+  assert.equal(done.s, 3, `the sticks tapped were caught (${JSON.stringify(done)})`);
+  assert.equal(await page.evaluate(() => window.kidsWorld.profile.data.stats.sticks), done.s, 'each counted');
+  assert.equal(done.h.filter((at) => at === 3).length, done.s);
+  // Again: the magnets on, and the sticks back in the basket.
+  await click('.step-power');
+  await until(page, () => !document.querySelector('.step-basket').disabled && document.querySelector('.step-basket').textContent.includes('(10)'));
+  await page.keyboard.press('Escape');
+  await until(page, () => window.kidsWorld.game.arcade.size === 0);
   await page.close();
 });
 

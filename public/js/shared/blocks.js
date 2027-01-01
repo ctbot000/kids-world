@@ -311,11 +311,12 @@ export const HOT_TUB = furniture(266, 'hot-tub', { name: 'Hot Tub', color: '#8b5
 // light the room a little.
 export const ARCADE_BLOB = furniture(158, 'arcade-blob', { name: 'Bop-a-Blob Machine', color: '#8c5bd6', light: 7, sound: 'stone' });
 export const ARCADE_PAIRS = furniture(162, 'arcade-pairs', { name: 'Picture Pairs Machine', color: '#2fc1b3', light: 7, sound: 'stone' });
+export const ARCADE_STICKS = furniture(837, 'arcade-sticks', { name: 'Catching Sticks Machine', color: '#2b3fa0', after: 162, light: 7, sound: 'stone' });
 // A gashapon, a capsule toy machine (shared/gashapon.js): walk up, press Q
 // and turn its handle for a capsule toy. Beside the arcade machines. It is
 // `real`: drawn as a real model (render/gashapon-model.js), not its boxes,
 // which only make its picture in the toy box.
-export const GASHAPON = furniture(204, 'gashapon', { name: 'Gashapon Machine', color: '#e8453c', after: 162, sound: 'stone', real: 'gashapon' });
+export const GASHAPON = furniture(204, 'gashapon', { name: 'Gashapon Machine', color: '#e8453c', after: 837, sound: 'stone', real: 'gashapon' });
 // The Monster Gashapon: a gashapon of monster figures that turns up on its
 // own now and then on Adventure Isle and goes again (adventure.js). Only
 // the island puts it down or takes it away (`islandOnly`: nobody picks it

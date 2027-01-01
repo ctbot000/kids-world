@@ -533,6 +533,38 @@ const PIECES = {
     return Math.hypot(a, b) < 0.27 ? [[222, 70, 84], [240, 180, 50], [72, 150, 220], [98, 180, 90]][k] : [240, 236, 224];
   }),
 
+  // (A booth as the toy box's is, its post, buttons and basket real ones.)
+  'arcade-sticks'(w) {
+    const navy = smooth([34, 50, 128], 0.45);
+    const yellow = smooth([236, 186, 40], 0.35);
+    const white = smooth([244, 243, 238], 0.3, 0.12);
+    w.box(0.04, 0, 0.14, 0.96, 0.07, 1, smooth([48, 92, 170], 0.6), { r: 0.012 });
+    w.box(0.05, 0.07, 0.9, 0.95, 0.9, 0.99, navy, { r: 0.008 });
+    // A perforated back wall, as such booths have.
+    painting(w, 0.1, 0.1, 0.9, 0.86, 0.897, (u, v) => ((Math.floor(u * 46) + Math.floor(v * 44)) % 2 ? [30, 44, 118] : [42, 62, 150]), 46, 44, 0.06);
+    for (const [x, c] of [[0.07, [44, 138, 70]], [0.93, [196, 48, 42]]]) w.tube([[x, 0.07, 0.86], [x, 0.9, 0.86]], 0.026, smooth(c, 0.35), { sides: 14 });
+    w.box(0.04, 0.88, 0.4, 0.96, 0.98, 0.97, yellow, { r: 0.016 });
+    w.box(0.1, 0.9, 0.394, 0.9, 0.96, 0.402, screenOf([255, 236, 170]), { r: 0 });
+    w.box(0.43, 0.07, 0.75, 0.57, 0.52, 0.9, smooth([228, 228, 224], 0.4), { r: 0.014 });
+    for (const [y, c] of [[0.42, [206, 40, 36]], [0.23, [40, 150, 74]]]) {
+      w.place(0.5, y, 0.75, 0, { lean: -PI / 2 });
+      w.lathe([[0.044, 0], [0.044, 0.008], [0.034, 0.01], [0.033, 0.024], [0.024, 0.03], [0, 0.032]], smooth(c, 0.2, 0.15), { sides: 24, mats: [BRUSHED, BRUSHED, BRUSHED, smooth(c, 0.2, 0.15), smooth(c, 0.2, 0.15), smooth(c, 0.2, 0.15)] });
+      w.back();
+    }
+    // Two wings in an arch, and the sticks hanging from them.
+    const top = (x) => 0.84 - 0.13 * ((x - 0.5) / 0.38) ** 2;
+    for (const s of [-1, 1]) w.tube(curve([0.05, 0.16, 0.27, 0.38].map((d) => [0.5 + s * d, top(0.5 + s * d), 0.54]), 12), 0.022, yellow, { sides: 12 });
+    for (let i = 0; i < 10; i++) {
+      const x = 0.5 + (i < 5 ? -1 : 1) * (0.06 + (i % 5) * 0.078);
+      w.tube([[x, top(x) - 0.02, 0.54], [x, top(x) - 0.25, 0.54]], 0.011, white, { sides: 12 });
+      w.ball(x, top(x) - 0.25, 0.54, 0.011, white, { sides: 12, rows: 6 });
+    }
+    w.place(0.76, 0.07, 0.56);
+    w.lathe([[0, 0.004], [0.075, 0.004], [0.095, 0.13], [0.1, 0.135], [0.088, 0.13], [0.07, 0.014], [0, 0.014]], made('straw'), { sides: 24, hard: 0.5 });
+    w.back();
+    for (const [x, z, lean] of [[0.74, 0.55, 0.03], [0.78, 0.57, -0.02]]) w.tube([[x, 0.09, z], [x + lean, 0.3, z]], 0.011, white, { sides: 10 });
+  },
+
   'broadcast-station'(w) {
     const body = smooth([46, 48, 54], 0.7);
     w.box(0.31, 0.62, 0.38, 0.69, 0.86, 0.86, body, { r: 0.02 });

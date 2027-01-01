@@ -1,4 +1,4 @@
-// The video arcade: arcade machines (two pieces of furniture, blocks.js)
+// The video arcade: arcade machines (three pieces of furniture, blocks.js)
 // that each run a mini-game, and everyone at a machine plays it together.
 //
 // - Bop-a-Blob (👾): nine holes, and the grumpy jelly blobs pop out of
@@ -8,6 +8,8 @@
 // - Picture Pairs (🃏): sixteen cards face down, and you take turns
 //   flipping two over. A pair stays up for whoever found it; with all
 //   eight pairs found, the board is done.
+// - Catching Sticks (🙌): ten sticks hang overhead, and drop one by one
+//   when nobody expects it. Catch them! (Its rules are in sticks.js.)
 //
 // The host runs the games (ArcadeSim, from room.js) as it runs the
 // monsters, and tells every page how they are going ('arc') and what just
@@ -15,9 +17,10 @@
 // again starts with none, like the monsters.
 import { BLOCKS } from './blocks.js';
 import { Rng } from './rng.js';
+import { freshSticks, packSticks, resetSticks, stepSticks } from './sticks.js';
 
 // The game each machine runs, by the model of its block.
-export const ARCADE_MODELS = { 'arcade-blob': 'blob', 'arcade-pairs': 'pairs' };
+export const ARCADE_MODELS = { 'arcade-blob': 'blob', 'arcade-pairs': 'pairs', 'arcade-sticks': 'sticks' };
 export const gameOfBlock = (id) => ARCADE_MODELS[BLOCKS[id]?.model] ?? null;
 
 export const ARCADE_GAMES = {
@@ -30,6 +33,11 @@ export const ARCADE_GAMES = {
     icon: '🃏',
     name: 'Picture Pairs',
     how: 'Take turns flipping two cards. Find a pair and it stays up for you. Find all eight pairs together!',
+  },
+  sticks: {
+    icon: '🙌',
+    name: 'Catching Sticks',
+    how: 'Tap a stick as it falls to catch it, or press its number, 1 to 0. Friends at the machine can help. Catch all ten and the next round is faster!',
   },
 };
 
@@ -59,7 +67,11 @@ export const PAIRS = FACES.length;
 export const MISS_MS = 900;
 export const BOARD_DONE_MS = 8000;
 
-export const PHASES = ['count', 'play', 'done'];
+// (The last two are a Catching Sticks machine's being got ready.)
+export const PHASES = ['count', 'play', 'done', 'off', 'hang'];
+
+// Each player's own tally in a game: bops, pairs or sticks.
+const tally = (s) => ({ blob: s.pops, pairs: s.found, sticks: s.caught })[s.game];
 
 export const keyOf = (x, y, z) => `${x},${y},${z}`;
 
@@ -111,7 +123,9 @@ export class ArcadeSim {
   play(x, y, z, game, pid, now) {
     const key = keyOf(x, y, z);
     const going = this.sessions.get(key);
-    if (going && going.phase !== 'done') {
+    if (going && (going.phase !== 'done' || game === 'sticks')) {
+      // (Catching Sticks keeps its machine, and its level, round after round.)
+      if (going.phase === 'done') resetSticks(going, 'off');
       this.join(going, pid);
       return going;
     }
@@ -124,11 +138,11 @@ export class ArcadeSim {
   join(s, pid) {
     if (s.players.includes(pid)) return;
     s.players.push(pid);
-    if (s.game === 'blob') s.pops.set(pid, 0);
-    else s.found.set(pid, 0);
+    tally(s).set(pid, 0);
   }
 
   fresh(key, game, x, y, z, now) {
+    if (game === 'sticks') return { key, game, x, y, z, at: now, players: [], ...freshSticks() };
     if (game === 'pairs') {
       // The cards of a board: each one's face (an index into FACES), face
       // down (u: the one or two just flipped up; w: a wrong pair waiting
@@ -198,12 +212,13 @@ export class ArcadeSim {
   }
 
   // Moves the games on to now, and returns what happened for the room to
-  // tell everyone: the end of a round of Bop-a-Blob, or of a board of
-  // Picture Pairs. (Blobs coming up and going down show up in pack().)
+  // tell everyone: the end of a round of Bop-a-Blob or Catching Sticks, or of
+  // a board of Picture Pairs. (Blobs coming up and going down show up in pack().)
   step(now) {
     const news = [];
     for (const s of [...this.sessions.values()]) {
-      if (s.game === 'blob') {
+      if (s.game === 'sticks') news.push(...stepSticks(s, now, this.rng));
+      else if (s.game === 'blob') {
         if (s.phase === 'count' && now >= s.at + COUNTDOWN_MS) {
           s.phase = 'play';
           s.at = now;
@@ -253,9 +268,8 @@ export class ArcadeSim {
       const at = s.players.indexOf(pid);
       if (at < 0) continue;
       s.players.splice(at, 1);
-      if (s.game === 'blob') s.pops.delete(pid);
-      else {
-        s.found.delete(pid);
+      tally(s).delete(pid);
+      if (s.game === 'pairs') {
         s.turn %= s.players.length;
         // Cards they left face up go back down, and the next player goes.
         if (s.up.length && s.phase === 'play') {
@@ -286,9 +300,12 @@ export class ArcadeSim {
   //            cards, each 0 face down, 1+f face up with face f, or 9+f a
   //            pair found with face f, t: whose turn it is, ps: [pid,
   //            pairs] for each player }
+  //   sticks: { k, x, y, z, g: 2, p: 0|1|2|3|4 (… off, hang), ps: [pid,
+  //            sticks caught] for each player, and packSticks }
   pack(now) {
     return [...this.sessions.values()].map((s) => {
-      const base = { k: s.key, x: s.x, y: s.y, z: s.z, g: s.game === 'blob' ? 0 : 1, p: PHASES.indexOf(s.phase), ps: [...(s.game === 'blob' ? s.pops : s.found)] };
+      const base = { k: s.key, x: s.x, y: s.y, z: s.z, g: ['blob', 'pairs', 'sticks'].indexOf(s.game), p: PHASES.indexOf(s.phase), ps: [...tally(s)] };
+      if (s.game === 'sticks') return { ...base, ...packSticks(s, now) };
       if (s.game === 'blob') {
         const whole = s.phase === 'count' ? COUNTDOWN_MS : s.phase === 'play' ? ROUND_MS : DONE_MS;
         return { ...base, t: Math.max(0, Math.ceil((s.at + whole - now) / 1000)), s: s.score, h: s.holes.map((h) => h.kind) };

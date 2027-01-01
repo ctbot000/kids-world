@@ -5213,6 +5213,180 @@ kbd {
   text-align: center;
 }
 
+/* Catching Sticks: the booth with its two wings of sticks and a button down
+   the fall of each, and the machine's three steps under it (beside it, where
+   the screen is low). */
+.sticks-stage {
+  position: relative;
+  width: min(100%, 560px, max(280px, (88vh - 330px) * 4 / 3));
+  aspect-ratio: 4 / 3;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: radial-gradient(circle, rgba(0, 0, 0, 0.16) 1.2px, transparent 1.6px) 0 0 / 7px 7px, #2b3fa0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sticks-stage svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sticks-floor {
+  fill: #1e2c78;
+}
+
+.sticks-post,
+.sticks-wing {
+  fill: none;
+  stroke: var(--sun);
+  stroke-width: 14;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sticks-stage[data-phase='off'] .sticks-wing {
+  stroke: #8d93b8;
+}
+
+.stick {
+  fill: #fff;
+}
+
+.stick.held {
+  fill: var(--sun);
+}
+
+.sticks-skin,
+.sticks-palm {
+  fill: #f2b48c;
+}
+
+.sticks-arm {
+  fill: none;
+  stroke: #f2b48c;
+  stroke-width: 18;
+  stroke-linecap: round;
+}
+
+.sticks-shirt {
+  fill: #ffcf24;
+}
+
+.sticks-hair {
+  fill: #4a2d20;
+}
+
+.sticks-eye {
+  fill: #2c2230;
+}
+
+.sticks-smile {
+  fill: #a8413a;
+}
+
+.stick-lanes {
+  position: absolute;
+  inset: 0 2.5%;
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+}
+
+.stick-lane {
+  padding: 0;
+  border: none;
+  background: none;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.stick-lane:disabled {
+  cursor: default;
+}
+
+/* A place on a wing with no stick yet. */
+.sticks-stage[data-phase='hang'] .stick-lane:not(:disabled) {
+  background: radial-gradient(circle at 50% 24%, rgba(255, 255, 255, 0.34) 0 7px, transparent 8px);
+}
+
+.sticks-count {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 6rem;
+  font-weight: 700;
+  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+}
+
+.sticks-count[hidden] {
+  display: none;
+}
+
+.sticks-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  max-width: 560px;
+  margin: 12px auto 0;
+}
+
+.sticks-step {
+  min-height: 56px;
+  padding: 8px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--paper-2);
+  color: var(--ink-soft);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.sticks-step:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.sticks-step.next {
+  background: var(--sun);
+  box-shadow: 0 4px 0 var(--sun-dark);
+  color: var(--ink);
+}
+
+.sticks-step.next:active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 var(--sun-dark);
+}
+
+@media (max-height: 560px) and (min-width: 560px) {
+  .sticks-play {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .sticks-stage {
+    width: max(260px, min(60%, (88vh - 110px) * 4 / 3));
+    margin: 0;
+  }
+
+  .sticks-steps {
+    flex: 1;
+    grid-template-columns: 1fr;
+    max-width: 220px;
+    margin: 0;
+  }
+}
+
 /* ------------------------------------------------ Go boards */
 
 /* The window a game of Go plays in: how it is going, a tip, the board of

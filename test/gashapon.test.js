@@ -25,7 +25,7 @@ test('a gashapon machine is furniture that turns, a globe of capsules on a stand
   assert.ok(!isGashapon(B.ARCADE_BLOB));
   assert.ok(!isGashapon(B.AIR));
   const home = B.blocksIn('home');
-  assert.equal(home[home.indexOf(B.ARCADE_PAIRS) + 1], B.GASHAPON, 'right after the arcade machines');
+  assert.equal(home[home.indexOf(B.ARCADE_STICKS) + 1], B.GASHAPON, 'right after the arcade machines');
   const boxes = modelBoxes(B.GASHAPON);
   assert.ok(boxes.length > 20, 'a stand, a handle, a globe and capsules');
   for (const [x0, y0, z0, x1, y1, z1] of boxes) {

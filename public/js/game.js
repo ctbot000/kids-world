@@ -89,6 +89,7 @@ import { CANDLE_TOP, SLICES, SONG_MS, SURPRISES, balloonColors, balloonSpots, ca
 import { foodGroup } from './shared/food.js';
 import { candyNear, SWEET_KINDS, sweetNear, sweetOf, treatInfo, treatOf } from './shared/sweets.js';
 import { pieceInfo, pieceOf, putDown } from './shared/special.js';
+import { STICKS } from './shared/sticks.js';
 import { terminalNear } from './shared/stocks.js';
 import { isSnowland, Snow } from './shared/snow/index.js';
 import { SnowPlay } from './snow/play.js';
@@ -6374,6 +6375,13 @@ export class Game extends EventTarget {
     if (t) this.send({ t: 'arcade', op: 'flip', x: t.x, y: t.y, z: t.z, i });
   }
 
+  // Catching Sticks (shared/sticks.js): 'power', 'hang' (at place i, or -1),
+  // 'start' or 'catch' (stick i).
+  arcadeSticks(op, i) {
+    const t = this.arcadeAt;
+    if (t) this.send({ t: 'arcade', op, x: t.x, y: t.y, z: t.z, i });
+  }
+
   // The game's window closed: you leave the machine (its game goes on).
   closeArcade() {
     const t = this.arcadeAt;
@@ -6417,6 +6425,26 @@ export class Game extends EventTarget {
           icon: '👾',
           text: `Bop-a-Blob over — a score of ${msg.s} together! ${who} bopped the most.${coins && minePops ? ` 🪙 ${coins} ${coins === 1 ? 'coin' : 'coins'} for playing!` : ''}`,
         });
+        break;
+      }
+      case 'catch':
+        if (msg.by === this.pid) this.profile.count('sticks');
+        if (mine) this.sound.play('collect');
+        else {
+          const at = this.arcade.get(msg.k);
+          if (at && this.near(at.x + 0.5, at.y + 1, at.z + 0.5, 25)) this.renderer.effects.sparkles(at.x + 0.5, at.y + 1, at.z + 0.5, 6, ['#ffffff', '#ffd84d']);
+        }
+        break;
+      case 'sticks': {
+        const all = msg.s === STICKS;
+        if (mine) this.sound.play(all ? 'victory' : 'fanfare');
+        if (!playing(msg.ps)) break;
+        this.profile.count('arcade');
+        const caught = msg.ps.find(([pid]) => pid === this.pid)?.[1] ?? 0;
+        if (all && caught) this.profile.count('tensticks');
+        const coins = !caught ? 0 : all ? 3 : msg.s >= 7 ? 2 : msg.s >= 4 ? 1 : 0;
+        if (coins) this.profile.earn(coins);
+        this.emit('toast', { icon: '🙌', text: `${all ? 'All ten sticks caught!' : `${msg.s} of ${STICKS} sticks caught!`}${coins ? ` 🪙 ${coins} ${coins === 1 ? 'coin' : 'coins'} for playing!` : ''}` });
         break;
       }
       case 'board': {

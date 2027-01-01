@@ -30,6 +30,7 @@ import { modelBoxes } from '../public/js/shared/furniture.js';
 import { PROTOCOL, Room } from '../public/js/shared/room.js';
 import { stampByKey, placeTemplate } from '../public/js/shared/stamps.js';
 import { STAT_KEYS, STICKERS } from '../public/js/shared/stickers.js';
+import { CAUGHT, catchStick, DROPPED, FALL_MS, FALLING, GAP_MS, GRACE_MS, hangStick, HUNG, powerOn, startSticks, STICKS, STICKS_COUNT_MS, STICKS_DONE_MS, TOP_LEVEL } from '../public/js/shared/sticks.js';
 
 function clock(start = 1_000_000) {
   const c = { t: start };
@@ -87,6 +88,7 @@ test('arcade machines are furniture that turn, with glowing screens, light and a
   for (const [id, key, game] of [
     [B.ARCADE_BLOB, 'arcade-blob', 'blob'],
     [B.ARCADE_PAIRS, 'arcade-pairs', 'pairs'],
+    [B.ARCADE_STICKS, 'arcade-sticks', 'sticks'],
   ]) {
     const def = B.block(id);
     assert.equal(def.kind, 'furniture', key);
@@ -116,7 +118,7 @@ test('the Video Arcade stamp lays out six machines facing in over a checked floo
   assert.ok(stamp, 'the stamp is there');
   const machines = stamp.cells.filter(([, , , id]) => gameOfBlock(id));
   assert.equal(machines.length, 6, 'three machines down each side');
-  for (const game of ['blob', 'pairs']) assert.equal(machines.filter(([, , , id]) => gameOfBlock(id) === game).length, 3, `three of ${game}`);
+  for (const game of ['blob', 'pairs', 'sticks']) assert.equal(machines.filter(([, , , id]) => gameOfBlock(id) === game).length, 2, `two of ${game}`);
   const at = (x, y, z) => {
     const c = stamp.cells.find(([dx, dy, dz]) => dx === x && dy === y && dz === z);
     return c ? c[3] : B.AIR;
@@ -325,7 +327,136 @@ test('a player leaving a Picture Pairs board: their cards go back down and the b
   assert.equal(sim.sessions.size, 0);
 });
 
+// ---------------------------------------------------------------- Catching Sticks
+
+// Plays a round at a machine got ready, `take` saying of each stick whether
+// it is caught as it falls. Returns the order they fell in, and the news.
+function sticksRound(sim, s, time, take = () => true) {
+  const order = [];
+  const news = [];
+  for (let i = 0; i < 1000 && s.phase !== 'done'; i++) {
+    time.t += 50;
+    news.push(...sim.step(time.now()));
+    s.sticks.forEach((k, j) => {
+      if (k.at !== FALLING || order.includes(j)) return;
+      order.push(j);
+      if (take(j, order.length)) news.push(catchStick(s, j, 1, time.now()));
+    });
+  }
+  return { order, news };
+}
+
+function ready(sim, s, time) {
+  assert.ok(powerOn(s));
+  while (hangStick(s, -1));
+  assert.ok(startSticks(s, time.now(), sim.rng));
+}
+
+test('Catching Sticks is got ready in order: the bottom button, ten sticks, the top button', () => {
+  const time = clock();
+  const sim = new ArcadeSim(3);
+  const s = sim.play(5, 2, 5, 'sticks', 1, time.now());
+  assert.equal(s.phase, 'off');
+  assert.ok(!hangStick(s, 0), 'no stick stays up with the magnets off');
+  assert.ok(!startSticks(s, time.now(), sim.rng));
+  assert.ok(powerOn(s));
+  assert.ok(!powerOn(s), 'on already');
+  assert.ok(hangStick(s, 7), 'a place of your choosing');
+  assert.ok(!hangStick(s, 7), 'taken');
+  for (const bad of [10, -2, 1.5, 'x', undefined]) assert.ok(!hangStick(s, bad), `no place ${bad}`);
+  assert.ok(!startSticks(s, time.now(), sim.rng), 'not with one stick up');
+  for (let n = 1; n < STICKS; n++) assert.ok(hangStick(s, -1));
+  assert.ok(!hangStick(s, -1), 'the basket is empty');
+  assert.ok(s.sticks.every((k) => k.at === HUNG));
+  assert.ok(startSticks(s, time.now(), sim.rng));
+  assert.equal(catchStick(s, 0, 1, time.now()), null, 'nothing falls in the count');
+  time.t += STICKS_COUNT_MS;
+  sim.step(time.now());
+  assert.equal(s.phase, 'play');
+  assert.equal(catchStick(s, 0, 1, time.now()), null, 'nor is one caught off its wing');
+});
+
+test('a round of Catching Sticks: each falls once, in an order of its own; all ten is a level up, a few a level down', () => {
+  const time = clock();
+  const sim = new ArcadeSim(4);
+  const s = sim.play(1, 1, 1, 'sticks', 1, time.now());
+  const orders = new Set();
+  for (let level = 1; level <= TOP_LEVEL; level++) {
+    ready(sim, s, time);
+    assert.equal(s.level, level);
+    const { order, news } = sticksRound(sim, s, time);
+    assert.deepEqual([...order].sort((a, b) => a - b), Array.from({ length: STICKS }, (_, i) => i));
+    orders.add(order.join());
+    assert.deepEqual(news.at(-1), { f: 'sticks', k: s.key, s: STICKS, l: level, ps: [[1, STICKS]] });
+  }
+  assert.equal(orders.size, TOP_LEVEL, 'never the same order');
+  // At the top it stays at the top; with three caught, one down.
+  ready(sim, s, time);
+  assert.equal(s.level, TOP_LEVEL);
+  assert.equal(s.score, 0, 'counted afresh');
+  sticksRound(sim, s, time, (i, n) => n <= 3);
+  assert.equal(s.sticks.filter((k) => k.at === DROPPED).length, STICKS - 3);
+  time.t += STICKS_DONE_MS;
+  sim.step(time.now());
+  assert.equal(s.phase, 'off', 'the machine off, for whoever is still at it');
+  assert.equal(s.level, TOP_LEVEL - 1);
+  assert.ok(FALL_MS.every((ms, i) => !i || ms < FALL_MS[i - 1]) && GAP_MS.length === TOP_LEVEL && FALL_MS.length === TOP_LEVEL);
+});
+
+test('a stick is caught only while it falls, once, and a friend shares the machine', () => {
+  const time = clock();
+  const sim = new ArcadeSim(5);
+  const s = sim.play(1, 1, 1, 'sticks', 1, time.now());
+  sim.play(1, 1, 1, 'sticks', 2, time.now());
+  ready(sim, s, time);
+  const falls = () => {
+    for (let i = 0; i < 600; i++) {
+      time.t += 10;
+      sim.step(time.now());
+      const at = s.sticks.findIndex((k) => k.at === FALLING);
+      if (at >= 0) return at;
+    }
+    return assert.fail('no stick fell');
+  };
+  const first = falls();
+  time.t += FALL_MS[0] + GRACE_MS - 1;
+  assert.equal(catchStick(s, first, 2, time.now()).by, 2, 'word of it late, but in time');
+  assert.equal(s.sticks[first].at, CAUGHT);
+  assert.equal(catchStick(s, first, 1, time.now()), null, 'caught already');
+  const second = falls();
+  time.t += FALL_MS[0] + GRACE_MS;
+  assert.equal(catchStick(s, second, 1, time.now()), null, 'on the floor');
+  assert.deepEqual(sim.pack(time.now())[0].ps, [[1, 0], [2, 1]]);
+  sim.left(2);
+  assert.deepEqual([...s.caught], [[1, 0]], 'the round goes on for the other');
+  sim.left(1);
+  assert.equal(sim.sessions.size, 0);
+});
+
 // ---------------------------------------------------------------- the room
+
+test('the island works a Catching Sticks machine for those at it, and nobody else', () => {
+  const { room, time } = arcadeRoom();
+  const at = machine(room, B.ARCADE_STICKS);
+  const [a, b] = [join(room, 'A'), join(room, 'B')];
+  for (const c of [a, b]) stand(room, c, { x: at.x - 1, y: at.y, z: at.z });
+  const send = (c, op, i) => room.receive(c, { t: 'arcade', op, x: at.x, y: at.y, z: at.z, i });
+  const seen = () => b.last('arc').s[0];
+  send(a, 'play');
+  send(b, 'power');
+  assert.equal(seen().p, 3, 'not by one who is not at it');
+  send(a, 'power');
+  for (let i = 0; i < STICKS; i++) send(a, 'hang', -1);
+  assert.deepEqual(seen().h, Array(STICKS).fill(HUNG));
+  send(a, 'start');
+  assert.equal(seen().t, 3);
+  for (let i = 0; i < 100 && !seen().h.includes(FALLING); i++) play(room, time, 100);
+  send(a, 'catch', seen().h.indexOf(FALLING));
+  assert.equal(b.last('arcfx').f, 'catch');
+  assert.equal(seen().s, 1);
+  play(room, time, 60000);
+  assert.ok(a.all('arcfx').some((m) => m.f === 'sticks' && m.s === 1));
+});
 
 test('the island runs the games at its machines, and tells everyone as they go', () => {
   const { room, time } = arcadeRoom();
@@ -444,7 +575,7 @@ test('arcade games are never saved, and machines come back with the island', () 
 
 // ---------------------------------------------------------------- the stickers
 
-test('three stickers for the arcade, on counts the game keeps', () => {
+test('stickers for the arcade, on counts the game keeps', () => {
   for (const key of ['game-on', 'blob-bopper', 'sharp-memory']) {
     const sticker = STICKERS.find((s) => s.key === key);
     assert.ok(sticker, key);
@@ -453,5 +584,7 @@ test('three stickers for the arcade, on counts the game keeps', () => {
   assert.ok(STICKERS.find((s) => s.key === 'game-on').test({ arcade: 1 }), 'a game played');
   assert.ok(STICKERS.find((s) => s.key === 'blob-bopper').test({ blobpops: 50 }), 'fifty blobs bopped');
   assert.ok(STICKERS.find((s) => s.key === 'sharp-memory').test({ pairsfound: 25 }), 'twenty-five pairs found');
-  for (const key of ['arcade', 'blobpops', 'pairsfound']) assert.ok(STAT_KEYS.includes(key), `${key} is counted`);
+  assert.ok(STICKERS.find((s) => s.key === 'quick-hands').test({ sticks: 50 }), 'fifty sticks caught');
+  assert.ok(STICKERS.find((s) => s.key === 'all-ten').test({ tensticks: 1 }), 'all ten in a round');
+  for (const key of ['arcade', 'blobpops', 'pairsfound', 'sticks', 'tensticks']) assert.ok(STAT_KEYS.includes(key), `${key} is counted`);
 });

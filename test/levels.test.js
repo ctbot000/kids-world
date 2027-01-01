@@ -225,6 +225,7 @@ test('harder stickers, and legendary ones after them, come only long after the e
     ['island-hero', 'grumble-buster', 'kings', 10],
     ['star-keeper', 'fortress-guard', 'defended', 5],
     ['blob-bopper', 'blob-champion', 'blobpops', 1000],
+    ['quick-hands', 'lightning-hands', 'sticks', 1000],
     ['piano-star', 'concert-pianist', 'tunes', 25],
     ['sharp-memory', 'memory-master', 'pairsfound', 500],
     ['quiz-perfect', 'brainiac', 'quizperfect', 10],

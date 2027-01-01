@@ -112,6 +112,9 @@ export const XP_FOR = {
   arcade: { xp: 10 },
   blobpops: { xp: 1, cap: 2000 },
   pairsfound: { xp: 3, cap: 1000 },
+  // Sticks caught at Catching Sticks, and rounds with all ten (sticks.js).
+  sticks: { xp: 1, cap: 2000 },
+  tensticks: { xp: 10, cap: 200 },
   hideseek: { xp: 10 },
   hidden: { xp: 15 },
   seekfound: { xp: 5 },

@@ -967,8 +967,8 @@ function birthdayParty() {
 
 // A video arcade: a little hall with a checked floor, a striped awning over
 // its open front and star-topped posts, lit inside, with three arcade
-// machines down each side facing in — Bop-a-Blob and Picture Pairs — for
-// friends to play together (shared/arcade.js), and three gashapon machines
+// machines down each side facing in — Bop-a-Blob, Picture Pairs and Catching
+// Sticks — for friends to play together (shared/arcade.js), and three gashapon machines
 // at the back (shared/gashapon.js).
 function videoArcade() {
   const c = new Cells();
@@ -1000,11 +1000,11 @@ function videoArcade() {
   }
   // A star on each post by the way in.
   for (const x of [-6, 6]) c.put(x, 4, 0, B.STAR_BLOCK);
-  // The machines down each side, facing in: Bop-a-Blob and Picture Pairs.
-  for (const z of [2, 5, 8]) {
-    c.put(-5, 1, z, B.turnedTo(z === 5 ? B.ARCADE_PAIRS : B.ARCADE_BLOB, 0));
-    c.put(5, 1, z, B.turnedTo(z === 5 ? B.ARCADE_BLOB : B.ARCADE_PAIRS, 2));
-  }
+  // The machines down each side, facing in: two of each game.
+  [B.ARCADE_BLOB, B.ARCADE_PAIRS, B.ARCADE_STICKS].forEach((id, i, all) => {
+    c.put(-5, 1, 2 + i * 3, B.turnedTo(id, 0));
+    c.put(5, 1, 2 + i * 3, B.turnedTo(all[(i + 1) % 3], 2));
+  });
   // A row of gashapon machines against the back wall, facing the way in.
   for (const x of [-1, 0, 1]) c.put(x, 1, 9, B.turnedTo(B.GASHAPON, 3));
   return c.list();

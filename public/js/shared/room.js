@@ -58,6 +58,7 @@ import { CRIT_TIMES, critRoll, isSwing } from './crits.js';
 import { isNote, isPiano } from './piano.js';
 import { feedTank, isTank } from './fishtank.js';
 import { Party } from './party.js';
+import { catchStick, hangStick, powerOn, startSticks } from './sticks.js';
 import { Sweets } from './sweets.js';
 import { DROP_LIFE_MS, isGiftToy, SantaSim, specialSpot } from './santa.js';
 import { Pieces, pieceInfo } from './special.js';
@@ -3190,6 +3191,19 @@ export class Room {
       const fx = this.arcade.bop(key, msg.i, p.id, now);
       if (!fx) return;
       this.broadcast({ t: 'arcfx', ...fx });
+      this.sendArcade();
+      return;
+    }
+    // Catching Sticks (sticks.js), for those at it: its bottom button, a stick
+    // put up, its top button, and a catch.
+    const s = this.arcade.sessions.get(key);
+    if (s?.game === 'sticks' && s.players.includes(p.id)) {
+      if (msg.op === 'catch') {
+        const fx = catchStick(s, msg.i, p.id, now);
+        if (fx) this.broadcast({ t: 'arcfx', ...fx });
+      } else if (msg.op === 'power') powerOn(s);
+      else if (msg.op === 'hang') hangStick(s, msg.i);
+      else if (msg.op === 'start') startSticks(s, now, this.arcade.rng);
       this.sendArcade();
       return;
     }
