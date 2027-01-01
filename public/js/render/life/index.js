@@ -62,6 +62,20 @@ function pictures(gl, name, size, make) {
   painted.set(name, set);
   return set;
 }
+// What real things are made of, for what is drawn as real where there is no
+// Real Island (../sticks/stage.js): what every toy's shader gets besides
+// (toyFinish), its pictures painted now if they have not been; and free, for
+// when it is over.
+export function realFinish(gl, quality) {
+  const set = pictures(gl, 'matter', (LEVELS[quality] ?? LEVELS.low).matter, matterPictures);
+  return {
+    finish: { patch: toyPatch(set), key: 'life' },
+    free() {
+      if (painted.get('matter') === set) painted.delete('matter');
+      set.dispose();
+    },
+  };
+}
 const practised = new WeakSet();
 // How bright what only has a colour is, seen through the eye (../unlit.js):
 // just short of glaring (renderer.js bloomPass).

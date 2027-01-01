@@ -306,6 +306,7 @@ export class Renderer {
     this.software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(`${name} ${debug ? ctx.getParameter(debug.UNMASKED_RENDERER_WEBGL) : ''}`);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.08, 1500);
+    this.stage = null;
     this.camera.position.set(0, 40, 40);
     this.terrain = new Terrain(this.scene, atlas);
     this.terrain.made = (mesh) => this.compiled(mesh);
@@ -881,6 +882,7 @@ export class Renderer {
     const key = `${JSON.stringify([body, turn, top, near, aim, size, held, pet, real])}|${JSON.stringify(what)}`;
     let url = this.faces?.get(key);
     if (url) return url;
+    this.stage?.aside();
     const treat = sweet ? sweetModel(sweet) : null;
     if ((sweet && !treat) || (BLOCKS[piece]?.special && !brickReady(piece))) return undefined;
     const special = piece ? this.pieceModel(piece) : null;
@@ -1906,7 +1908,19 @@ export class Renderer {
     }
   }
 
+  // A machine you play at (sticks/stage.js), drawn in the island's place, or
+  // the island again (null).
+  setStage(stage) {
+    this.stage?.aside();
+    this.stage = stage;
+    if (this.vistaReady) this.vista.show(!stage && this.vistaOn);
+  }
+
   frame(dt, state) {
+    if (this.stage) {
+      this.stage.frame(dt);
+      return;
+    }
     if (this.nod) {
       this.nodFrame(dt, state);
       return;

@@ -641,7 +641,9 @@ export class UI {
   // fills: what the dialog shows comes in after it opens (from the island
   // keeper), so it opens from the top and grows downward: the tabs and
   // buttons above stay where a finger is about to tap them.
-  openModal(build, { narrow = false, onClose = null, seeThrough = false, pose = false, fills = false, film = false } = {}) {
+  // stage: it is nothing but what lies over a picture of its own, drawn all
+  // over the screen in the island's place (ui-sticks.js).
+  openModal(build, { narrow = false, onClose = null, seeThrough = false, pose = false, fills = false, film = false, stage = false } = {}) {
     // Opening a dialog over another closes that one first, so what it changed
     // goes back: the camera that turned to you, the big map being drawn. Before
     // building, as the new dialog may set the same things up again.
@@ -656,7 +658,9 @@ export class UI {
     panel.classList.toggle('fills', fills);
     $('modal').classList.toggle('see-through', seeThrough);
     $('modal').classList.toggle('film', film);
+    $('modal').classList.toggle('stage', stage);
     document.body.classList.toggle('posing', pose);
+    document.body.classList.toggle('staging', stage);
     $('modal').hidden = false;
     this.modalClose = onClose;
     this.input.enabled = false;
@@ -668,7 +672,7 @@ export class UI {
   closeModal() {
     if ($('modal').hidden) return;
     $('modal').hidden = true;
-    document.body.classList.remove('posing');
+    document.body.classList.remove('posing', 'staging');
     const fn = this.modalClose;
     this.modalClose = null;
     this.input.enabled = Boolean(this.game) && !this.soulScreen;
@@ -3120,7 +3124,7 @@ export class UI {
           card('🍩', 'Real sweets', ['Donuts, cakes, gummy bears, bingsu, a chocolate fountain and more: they are last in the toy box\'s 🍭 Candy tab. Put one on a table or anywhere, walk up to it (or sit down at the table) and press ', h('kbd', {}, 'Q'), ' (or tap 🍩 Eat). A piece goes at a time, and soon after the last one there is a fresh one. Taste every kind for a sticker!']),
           card('🍎', 'Real food and kitchens', ['Fruits, vegetables, dishes and drinks that look just like the real ones are in the toy box\'s 🍎 Food tab, and pots, pans, plates and mixers in 🍳 Kitchen. They stand on a table, a kitchen counter, a stove or anywhere. Walk up to some food (or sit down at the table) and press ', h('kbd', {}, 'Q'), ' (or tap Eat or Drink): a piece or a sip goes at a time, and soon after the last one it is whole again. There is a sticker for tasting every fruit, one for every vegetable, one for every dish and one for every drink!']),
           card('✨', 'Special bricks', ['Solid gold, great cut jewels, and candy you can take a bite of: they are last in the toy box\'s 🧱 Bricks tab, and in the 🛒 shop, and they cost a lot of coins! Put one down and it is out of your pocket; pick it up again and it is back, as only you (or the island\'s owner) can. Stand in front of a candy one and press ', h('kbd', {}, 'Q'), ' (or tap 🍫 Bite) to take a bite: before long it is whole again. 🎅 Santa brings one now and then, and the dreamcatchers, which no shop sells. Hang one over your bed!']),
-          card('🕹️', 'Video arcade', ['Put down an arcade machine from the toy box\'s 🛋️ Home tab, or a whole arcade of six with the 🕹️ Video Arcade stamp. Walk up to a machine and press ', h('kbd', {}, 'Q'), ' (or tap Play) for its game: on the purple one, bop the blobs that pop up — the gold ones are worth three; on the teal one, take turns flipping cards to find pairs; on the blue one, press the bottom button, put up ten sticks, press the top button, and catch them as they drop. Everyone at a machine plays together, and a good game pays out a few coins!']),
+          card('🕹️', 'Video arcade', ['Put down an arcade machine from the toy box\'s 🛋️ Home tab, or a whole arcade of six with the 🕹️ Video Arcade stamp. Walk up to a machine and press ', h('kbd', {}, 'Q'), ' (or tap Play) for its game: on the purple one, bop the blobs that pop up — the gold ones are worth three; on the teal one, take turns flipping cards to find pairs; on the tall black one, press the bottom button, put up ten sticks, press the top button, and catch them as they drop. Everyone at a machine plays together, and a good game pays out a few coins!']),
           card('📈', 'Stock market', ['Open 📈 Stocks in the 🛒 shop, or walk up to a Stock Terminal (in the toy box\'s 🛋️ Home tab, or stamp a 🏦 Stock Exchange) and press ', h('kbd', {}, 'Q'), ' (or tap 📈 Trade). These are real companies in Seoul, Tokyo and New York at their real prices, with a coin worth a dollar, but the shares are pretend and you buy them with your game coins. Sell for more than you paid to make coins; prices can go down as well as up.']),
           card('🎁', 'Gashapon', ['Walk up to a gashapon machine (in the toy box\'s 🛋️ Home tab, and at the back of the 🕹️ Video Arcade) and press ', h('kbd', {}, 'Q'), ' (or tap Turn). Put in 🪙 ' + GASHA_PRICE + ' coins and turn the handle: a capsule rolls out with a surprise toy inside! Collect all ' + TOYS.length + ' — ★★ rare ones and ★★★ super rare ones too. Your toys are in 🧸 My collection.']),
           card('🎅', 'Santa Claus', ['All through December, Santa flies in on his sleigh! Pick up the presents he lets down on little parachutes: there are coins in them for everyone. When he lands, look for 🎅 on the map, walk up to him and press ', h('kbd', {}, 'Q'), ' (or tap 🎁 My present) for one of your own, with coins and a surprise toy in it, and often a ✨ special brick or a dreamcatcher. He comes back every few minutes. For a Santa Suit of your own, look in the 🛒 shop!']),
@@ -4214,6 +4218,7 @@ export class UI {
     on('drawing', (e) => this.drawingChanged?.(e.detail));
     on('onair', () => this.onAirNews());
     on('arcade', () => this.renderArcade());
+    on('arcade-caught', (e) => this.arcadeEls?.sticks?.caught(e.detail.i, e.detail.by));
     on('hideseek', () => {
       this.renderHideSeek();
       if (this.modalOpen && $('modal').querySelector('.hideseek-part')) this.drawHideSeekPart?.();
@@ -6242,11 +6247,13 @@ export class UI {
     this.openModal(
       (root) => {
         if (t.game === 'sticks') {
-          const status = h('div', { class: 'arcade-status' });
+          const status = h('div', { class: 'arcade-status', 'aria-live': 'polite' });
           const players = h('div', { class: 'arcade-players' });
           sticks = new SticksView(this, g, { status: (text) => text !== status.textContent && (status.textContent = text) });
           this.arcadeEls = { sticks, status, players };
-          root.append(h('h2', {}, `${def.icon} ${def.name}`), status, h('div', { class: 'sticks-play' }, sticks.stage, sticks.controls), players, h('p', { class: 'muted arcade-how' }, def.how));
+          sticks.stage.prepend(h('div', { class: 'sticks-top' }, h('h2', {}, `${def.icon} ${def.name}`), status, players));
+          sticks.foot.prepend(h('p', { class: 'sticks-how' }, def.how));
+          root.append(sticks.stage);
           return;
         }
         const grid = h('div', { class: `arcade-grid ${blob ? 'holes' : 'cards'}`, role: 'group', 'aria-label': def.name });
@@ -6270,7 +6277,7 @@ export class UI {
         this.arcadeEls = null;
         sticks?.close();
         g.closeArcade();
-      } },
+      }, stage: t.game === 'sticks' },
     );
     this.renderArcade();
   }
@@ -6297,8 +6304,9 @@ export class UI {
     // What is going on: a count, a round, the scores after, or nothing yet.
     const phase = s ? s.p : -1;
     if (els.sticks) {
+      // (By yourself, how many you have caught is said already.)
+      this.arcadePlayers(s?.ps.length > 1 ? s : null, name, '🙌');
       els.sticks.render(s);
-      this.arcadePlayers(s, name, '🙌');
       return;
     }
     let status = '';

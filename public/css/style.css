@@ -5213,114 +5213,189 @@ kbd {
   text-align: center;
 }
 
-/* Catching Sticks: the booth with its two wings of sticks and a button down
-   the fall of each, and the machine's three steps under it (beside it, where
-   the screen is low). */
+/* Catching Sticks (ui-sticks.js): the machine is drawn all over the screen in
+   the island's place, and the dialog is only what lies over it: how it is
+   going along the top, and the machine's three steps along the bottom (at
+   the two sides, where the screen is low). */
+.modal.stage {
+  padding: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.modal.stage .panel {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  animation: none;
+}
+
+.modal.stage #modal-body {
+  height: 100%;
+}
+
+.modal.stage .panel > .close {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 3;
+  margin: 0;
+  background: rgba(20, 18, 17, 0.62);
+  color: #fff;
+}
+
+body.staging #hud,
+body.staging #joystick {
+  visibility: hidden;
+}
+
+/* Under the words along the top (and who is there), wherever the island
+   would have them. */
+body.staging #toasts {
+  top: calc(max(12px, env(safe-area-inset-top)) + 92px) !important;
+}
+
+body.staging:has(.arc-player) #toasts {
+  top: calc(max(12px, env(safe-area-inset-top)) + 132px) !important;
+}
+
 .sticks-stage {
   position: relative;
-  width: min(100%, 560px, max(280px, (88vh - 330px) * 4 / 3));
-  aspect-ratio: 4 / 3;
-  margin: 0 auto;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
-  border-radius: var(--radius);
-  background: radial-gradient(circle, rgba(0, 0, 0, 0.16) 1.2px, transparent 1.6px) 0 0 / 7px 7px, #2b3fa0;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.sticks-stage svg {
-  display: block;
-  width: 100%;
-  height: 100%;
+/* Over the island till the machine is there to be drawn. */
+.sticks-veil {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #171513;
+  color: #d9d3cb;
+  font-weight: 600;
+  pointer-events: none;
+  animation: veil-in 0.2s;
+  transition: opacity 0.45s;
 }
 
-.sticks-floor {
-  fill: #1e2c78;
+.sticks-stage.ready .sticks-veil {
+  opacity: 0;
 }
 
-.sticks-post,
-.sticks-wing {
-  fill: none;
-  stroke: var(--sun);
-  stroke-width: 14;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+@keyframes veil-in {
+  from {
+    opacity: 0;
+  }
 }
 
-.sticks-stage[data-phase='off'] .sticks-wing {
-  stroke: #8d93b8;
+.sticks-top,
+.sticks-foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  pointer-events: none;
 }
 
-.stick {
-  fill: #fff;
+.sticks-top {
+  top: 0;
+  padding: max(12px, env(safe-area-inset-top)) 64px 0;
+  text-align: center;
 }
 
-.stick.held {
-  fill: var(--sun);
+.sticks-top h2 {
+  margin: 0;
+  color: #fff;
+  font-size: 1.25rem;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75), 0 0 14px rgba(0, 0, 0, 0.55);
 }
 
-.sticks-skin,
-.sticks-palm {
-  fill: #f2b48c;
+.sticks-top .arcade-status,
+.sticks-how {
+  margin: 0;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(20, 18, 17, 0.68);
+  color: #fff;
+  font-size: 1rem;
+  line-height: 1.3;
 }
 
-.sticks-arm {
-  fill: none;
-  stroke: #f2b48c;
-  stroke-width: 18;
-  stroke-linecap: round;
+.sticks-top .arcade-players {
+  margin: 0;
 }
 
-.sticks-shirt {
-  fill: #ffcf24;
+.sticks-foot {
+  bottom: 0;
+  padding: 0 max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
 
-.sticks-hair {
-  fill: #4a2d20;
-}
-
-.sticks-eye {
-  fill: #2c2230;
-}
-
-.sticks-smile {
-  fill: #a8413a;
+.sticks-how {
+  max-width: 560px;
+  border-radius: 16px;
+  font-size: 0.86rem;
+  text-align: center;
 }
 
 .stick-lanes {
   position: absolute;
-  inset: 0 2.5%;
-  display: grid;
-  grid-template-columns: repeat(10, 1fr);
+  inset: 0;
+  pointer-events: none;
 }
 
 .stick-lane {
+  position: absolute;
   padding: 0;
   border: none;
   background: none;
   touch-action: none;
   cursor: pointer;
+  pointer-events: auto;
 }
 
 .stick-lane:disabled {
   cursor: default;
+  pointer-events: none;
 }
 
-/* A place on a wing with no stick yet. */
-.sticks-stage[data-phase='hang'] .stick-lane:not(:disabled) {
-  background: radial-gradient(circle at 50% 24%, rgba(255, 255, 255, 0.34) 0 7px, transparent 8px);
+/* A place with no stick yet: where one would hang. */
+.sticks-stage[data-phase='hang'] .stick-lane:not(:disabled)::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: clamp(8px, 34%, 15px);
+  height: var(--long, 20%);
+  transform: translateX(-50%);
+  border: 2px dashed rgba(255, 255, 255, 0.9);
+  border-radius: 7px;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.7));
 }
 
 .sticks-count {
   position: absolute;
   inset: 0;
   display: grid;
-  place-items: center;
+  place-items: end center;
+  padding-bottom: max(3vh, env(safe-area-inset-bottom));
   color: #fff;
-  font-size: 6rem;
+  font-size: min(9rem, 26vmin);
+  line-height: 1;
   font-weight: 700;
-  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.55), 0 0 40px rgba(0, 0, 0, 0.45);
   pointer-events: none;
 }
 
@@ -5332,8 +5407,8 @@ kbd {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
-  max-width: 560px;
-  margin: 12px auto 0;
+  width: min(100%, 560px);
+  pointer-events: auto;
 }
 
 .sticks-step {
@@ -5341,8 +5416,8 @@ kbd {
   padding: 8px;
   border: none;
   border-radius: var(--radius-md);
-  background: var(--paper-2);
-  color: var(--ink-soft);
+  background: rgba(20, 18, 17, 0.68);
+  color: #fff;
   font: inherit;
   font-weight: 600;
   line-height: 1.2;
@@ -5351,7 +5426,7 @@ kbd {
 }
 
 .sticks-step:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
 }
 
@@ -5366,24 +5441,42 @@ kbd {
   box-shadow: 0 2px 0 var(--sun-dark);
 }
 
+/* Nothing to press while they fall: the picture has the screen to itself. */
+.sticks-stage[data-phase='count'] .sticks-foot,
+.sticks-stage[data-phase='play'] .sticks-foot {
+  visibility: hidden;
+}
+
 @media (max-height: 560px) and (min-width: 560px) {
-  .sticks-play {
-    display: flex;
-    gap: 12px;
-    align-items: center;
-    justify-content: center;
+  body.staging #toasts,
+  body.staging:has(.arc-player) #toasts {
+    top: max(10px, env(safe-area-inset-top)) !important;
   }
 
-  .sticks-stage {
-    width: max(260px, min(60%, (88vh - 110px) * 4 / 3));
-    margin: 0;
+  .sticks-top {
+    right: auto;
+    justify-items: start;
+    width: 27%;
+    padding: max(12px, env(safe-area-inset-top)) 0 0 max(14px, env(safe-area-inset-left));
+    text-align: left;
+  }
+
+  .sticks-top .arcade-status {
+    border-radius: 14px;
+  }
+
+  .sticks-foot {
+    left: auto;
+    width: 190px;
+    padding-left: 0;
   }
 
   .sticks-steps {
-    flex: 1;
     grid-template-columns: 1fr;
-    max-width: 220px;
-    margin: 0;
+  }
+
+  .sticks-how {
+    font-size: 0.78rem;
   }
 }
 

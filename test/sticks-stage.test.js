@@ -1,0 +1,105 @@
+// The Catching Sticks machine as it is played at (render/sticks/), without
+// its picture: a stick on the screen lands when the rules say its time is up,
+// and comes to rest on the floor; your hand gets to every one that falls,
+// whoever you are; and there is light in every part of the picture of how
+// light falls in the room (scripts/sticks-light.mjs).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+import { LIGHT, PLACES, ROOM, STICK } from '../public/js/render/sticks/plan.js';
+import { Player } from '../public/js/render/sticks/player.js';
+import { FALL, makeRods } from '../public/js/render/sticks/rods.js';
+import { SticksStage } from '../public/js/render/sticks/stage.js';
+import { FALL_MS } from '../public/js/shared/sticks.js';
+import * as THREE from '../public/vendor/three.module.js';
+
+const FRAME = 1 / 60;
+const { rods } = makeRods(new THREE.Scene());
+// As the stage has a stick let go of (SticksStage.drop).
+const drop = (i, secs, time) => SticksStage.prototype.drop.call({ rods, time }, i, secs);
+
+test('a stick on the screen lands just when its time is up, at every level, and its lights blink first', () => {
+  for (const ms of FALL_MS) {
+    assert.ok(ms / 1000 - FALL > 0.2, 'there is time to see which one it will be');
+    for (const r of rods) {
+      let now = 5;
+      drop(r.i, ms / 1000, now);
+      const hung = r.p.y;
+      for (; now < 5 + ms / 1000 - FALL - FRAME; now += FRAME) r.update(now, FRAME);
+      assert.equal(r.p.y, hung, 'it hangs there till then');
+      for (; r.mode === 'fall'; now += FRAME) r.update(now, FRAME);
+      assert.ok(Math.abs(now - 5 - ms / 1000) < 0.04, `stick ${r.i} lands after ${(now - 5).toFixed(3)} s of ${ms} ms`);
+    }
+  }
+});
+
+test('a stick nobody caught comes to rest on the floor, in the room', () => {
+  const [a, b] = [new THREE.Vector3(), new THREE.Vector3()];
+  for (let n = 0; n < 6; n++) {
+    for (const r of rods) {
+      let now = 3 + n * 0.37;
+      const run = (secs) => {
+        for (const till = now + secs; now < till; now += FRAME) r.update(now, FRAME);
+      };
+      drop(r.i, FALL, now);
+      run(7);
+      const was = r.p.clone();
+      run(0.3);
+      assert.ok(was.distanceTo(r.p) < 0.001, `stick ${r.i} lies still`);
+      r.ends(a, b);
+      for (const end of [a, b]) {
+        assert.ok(end.y > STICK.thick * 0.9 && end.y < 0.2, `an end of stick ${r.i} is ${end.y.toFixed(3)} m up`);
+        assert.ok(Math.hypot(end.x, end.z) < Math.hypot(ROOM.left, ROOM.front), 'not through a wall');
+      }
+      r.stow();
+    }
+  }
+});
+
+test('your hand gets to every stick that falls, however short you are, and waits for one it is early for', () => {
+  for (const look of [{ animal: 'kid', height: 'short' }, { animal: 'grownup', height: 'tall' }, { animal: 'mouse' }]) {
+    const player = new Player({ shirt: 1, ...look });
+    const stage = { rods, player, friends: new Map(), time: 0 };
+    const run = (secs) => {
+      for (const till = stage.time + secs; stage.time < till;) {
+        stage.time += FRAME;
+        for (const r of rods) r.update(stage.time, FRAME);
+        player.update(FRAME, stage.time, rods);
+      }
+    };
+    player.stand('ready');
+    run(1);
+    // Caught as it falls, and while its lights still blink.
+    for (const after of [0.3, -0.25]) {
+      for (const r of rods) {
+        const who = `${look.animal}, ${look.height ?? 'as tall as most'}, stick ${r.i}`;
+        drop(r.i, FALL_MS.at(-1) / 1000 + 0.3, stage.time);
+        run(FALL_MS.at(-1) / 1000 + 0.3 - FALL + after);
+        SticksStage.prototype.grab.call(stage, r.i);
+        for (let n = 0; n < 60 && r.mode !== 'held'; n++) run(FRAME / 2);
+        assert.equal(r.mode, 'held', `${who} is in a hand`);
+        const { x, z } = PLACES[r.i];
+        const aside = Math.hypot(r.p.x - x, r.p.z - z);
+        assert.ok(aside < 0.05, `${who} is caught where it falls, not ${aside.toFixed(3)} m off`);
+        player.emptyHands();
+        r.stow();
+        r.taken = false;
+        run(0.5);
+      }
+    }
+    player.dispose();
+  }
+});
+
+test('the picture of the light in the room is as big as the plan has it, with light in every part', async () => {
+  const file = fileURLToPath(new URL('../public/js/render/sticks/light.webp', import.meta.url));
+  const { data, info } = await sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual([info.width, info.height], [LIGHT.width, LIGHT.height]);
+  for (const side of ['floor', 'back', 'wood', 'left', 'right', 'ceiling']) {
+    const { x, y, w, h } = LIGHT[side];
+    let sum = 0;
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) sum += data[(j * info.width + i) * info.channels];
+    assert.ok(sum / (w * h) > 40, `there is light on the ${side} (${(sum / (w * h)).toFixed(0)} of 255)`);
+  }
+});

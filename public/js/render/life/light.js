@@ -108,7 +108,7 @@ export const LIFE_PARS = /* glsl */ `
     return s * 0.25;
   }
   float sunShare(float near_, vec3 p) {
-    if (uLife < 0.5) return 1.0;
+    if (uLife < 0.5) return near_;
     float edge = smoothstep(uNearAt.w * 0.82, uNearAt.w, distance(p.xz, uNearAt.xz));
     if (edge <= 0.0) return near_;
     return mix(near_, farShadow(p), edge);

@@ -6429,8 +6429,10 @@ export class Game extends EventTarget {
       }
       case 'catch':
         if (msg.by === this.pid) this.profile.count('sticks');
-        if (mine) this.sound.play('collect');
-        else {
+        if (mine) {
+          this.sound.play('collect');
+          this.emit('arcade-caught', msg);
+        } else {
           const at = this.arcade.get(msg.k);
           if (at && this.near(at.x + 0.5, at.y + 1, at.z + 0.5, 25)) this.renderer.effects.sparkles(at.x + 0.5, at.y + 1, at.z + 0.5, 6, ['#ffffff', '#ffd84d']);
         }

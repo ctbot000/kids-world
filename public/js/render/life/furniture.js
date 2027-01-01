@@ -533,36 +533,59 @@ const PIECES = {
     return Math.hypot(a, b) < 0.27 ? [[222, 70, 84], [240, 180, 50], [72, 150, 220], [98, 180, 90]][k] : [240, 236, 224];
   }),
 
-  // (A booth as the toy box's is, its post, buttons and basket real ones.)
+  // (Black steel and sticks of black foam, as the one you play at is:
+  // ../sticks/machine.js.)
   'arcade-sticks'(w) {
-    const navy = smooth([34, 50, 128], 0.45);
-    const yellow = smooth([236, 186, 40], 0.35);
-    const white = smooth([244, 243, 238], 0.3, 0.12);
-    w.box(0.04, 0, 0.14, 0.96, 0.07, 1, smooth([48, 92, 170], 0.6), { r: 0.012 });
-    w.box(0.05, 0.07, 0.9, 0.95, 0.9, 0.99, navy, { r: 0.008 });
-    // A perforated back wall, as such booths have.
-    painting(w, 0.1, 0.1, 0.9, 0.86, 0.897, (u, v) => ((Math.floor(u * 46) + Math.floor(v * 44)) % 2 ? [30, 44, 118] : [42, 62, 150]), 46, 44, 0.06);
-    for (const [x, c] of [[0.07, [44, 138, 70]], [0.93, [196, 48, 42]]]) w.tube([[x, 0.07, 0.86], [x, 0.9, 0.86]], 0.026, smooth(c, 0.35), { sides: 14 });
-    w.box(0.04, 0.88, 0.4, 0.96, 0.98, 0.97, yellow, { r: 0.016 });
-    w.box(0.1, 0.9, 0.394, 0.9, 0.96, 0.402, screenOf([255, 236, 170]), { r: 0 });
-    w.box(0.43, 0.07, 0.75, 0.57, 0.52, 0.9, smooth([228, 228, 224], 0.4), { r: 0.014 });
-    for (const [y, c] of [[0.42, [206, 40, 36]], [0.23, [40, 150, 74]]]) {
-      w.place(0.5, y, 0.75, 0, { lean: -PI / 2 });
-      w.lathe([[0.044, 0], [0.044, 0.008], [0.034, 0.01], [0.033, 0.024], [0.024, 0.03], [0, 0.032]], smooth(c, 0.2, 0.15), { sides: 24, mats: [BRUSHED, BRUSHED, BRUSHED, smooth(c, 0.2, 0.15), smooth(c, 0.2, 0.15), smooth(c, 0.2, 0.15)] });
+    const coat = smooth([25, 25, 28], 0.55);
+    const foam = smooth([21, 21, 23], 1);
+    const lit = (c, glow = 0.5) => made('plain', c, { rough: 0.3, glow });
+    w.place(0.5, 0, 0.5);
+    w.lathe([[0.475, 0], [0.475, 0.036], [0.375, 0.036], [0.375, 0]], coat, { sides: 48 });
+    // The half ring overhead, its ends shut.
+    w.lathe([[0.475, 0.9], [0.475, 0.955], [0.395, 0.955], [0.395, 0.9], [0.475, 0.9]], coat, { sides: 32, from: 0, to: PI });
+    for (const s of [-1, 1]) w.box(s * 0.435 - 0.04, 0.9, -0.005, s * 0.435 + 0.04, 0.955, 0.004, coat, { r: 0 });
+    for (let i = 0; i < 16; i++) {
+      w.place(0, 0.9275, 0, ((i + 0.5) / 16 - 0.5) * 3.06);
+      for (const k of [-1, 0, 1]) w.box(k * 0.014 - 0.0042, -0.0055, 0.3925, k * 0.014 + 0.0042, 0.0055, 0.3955, lit(mix([40, 226, 255], [70, 104, 255], 0.5 + 0.5 * sin(i * 0.5)), 0.7), { r: 0 });
       w.back();
     }
-    // Two wings in an arch, and the sticks hanging from them.
-    const top = (x) => 0.84 - 0.13 * ((x - 0.5) / 0.38) ** 2;
-    for (const s of [-1, 1]) w.tube(curve([0.05, 0.16, 0.27, 0.38].map((d) => [0.5 + s * d, top(0.5 + s * d), 0.54]), 12), 0.022, yellow, { sides: 12 });
-    for (let i = 0; i < 10; i++) {
-      const x = 0.5 + (i < 5 ? -1 : 1) * (0.06 + (i % 5) * 0.078);
-      w.tube([[x, top(x) - 0.02, 0.54], [x, top(x) - 0.25, 0.54]], 0.011, white, { sides: 12 });
-      w.ball(x, top(x) - 0.25, 0.54, 0.011, white, { sides: 12, rows: 6 });
+    for (const d of [-84, -66.5, -49, -31.5, -14, 14, 31.5, 49, 66.5, 84]) {
+      const a = (d * PI) / 180;
+      const [x, z] = [sin(a) * 0.435, cos(a) * 0.435];
+      w.tube([[x, 0.898, z], [x + sin(d) * 0.003, 0.8, z], [x + sin(d) * 0.012, 0.69, z + cos(d) * 0.006]], 0.0125, foam, { sides: 10 });
+      w.cyl(x, 0.896, 0.902, z, 0.009, STEEL, { sides: 10 });
     }
-    w.place(0.76, 0.07, 0.56);
-    w.lathe([[0, 0.004], [0.075, 0.004], [0.095, 0.13], [0.1, 0.135], [0.088, 0.13], [0.07, 0.014], [0, 0.014]], made('straw'), { sides: 24, hard: 0.5 });
     w.back();
-    for (const [x, z, lean] of [[0.74, 0.55, 0.03], [0.78, 0.57, -0.02]]) w.tube([[x, 0.09, z], [x + lean, 0.3, z]], 0.011, white, { sides: 10 });
+    // The post, and what is on it.
+    w.box(0.435, 0, 0.865, 0.565, 0.955, 0.985, coat, { r: 0.004 });
+    w.box(0.41, 0.875, 0.858, 0.59, 0.9, 0.97, coat, { r: 0.003 });
+    painting(w, 0.447, 0.735, 0.553, 0.841, 0.8635, (u, v) => {
+      const [x, y] = [u * 2 - 1, v * 2 - 1];
+      const r = Math.hypot(x, y);
+      const a = Math.atan2(y, x);
+      if (r > 1 || Math.abs(r - 0.62) < 0.05) return [25, 25, 28];
+      if (r < 0.5 && (r < 0.18 || cos(a * 11) > 0.1)) return [22, 20, 26];
+      return mix(mix([70, 120, 255], [255, 130, 214], 0.5 + 0.5 * sin(a * 2 + 0.6)), [240, 246, 255], r < 0.62 ? 0.65 : 0.25);
+    }, 30, 30, 0.45);
+    painting(w, 0.462, 0.655, 0.538, 0.702, 0.8635, (u, v) => {
+      const x = u * 2 - Math.floor(u * 2);
+      const [dx, dy] = [Math.abs(x - 0.5), Math.abs(v - 0.5)];
+      return dx < 0.34 && dy < 0.42 && (dx > 0.2 || dy > 0.3) ? [255, 52, 62] : [12, 4, 6];
+    }, 28, 14, 0.5);
+    for (const [y, c] of [[0.585, [255, 96, 84]], [0.435, [84, 238, 140]]]) {
+      w.place(0.5, y, 0.866, 0, { lean: -PI / 2 });
+      w.lathe([[0.031, 0], [0.027, 0.008], [0.016, 0.013], [0, 0.015]], lit(c, 0.55), { sides: 22, hard: -1 });
+      w.back();
+    }
+    // The wire basket the sticks come out of.
+    w.place(0.87, 0, 0.9);
+    for (const [y, r] of [[0.006, 0.05], [0.07, 0.055], [0.14, 0.062]]) w.tube(Array.from({ length: 20 }, (_, i) => [cos((i / 20) * PI * 2) * r, y, sin((i / 20) * PI * 2) * r]), y > 0.1 ? 0.003 : 0.0018, IRON, { sides: 5, closed: true });
+    for (let i = 0; i < 14; i++) {
+      const [c, s] = [cos((i / 14) * PI * 2), sin((i / 14) * PI * 2)];
+      rod(w, [c * 0.05, 0.005, s * 0.05], [c * 0.062, 0.14, s * 0.062], 0.0014, IRON);
+    }
+    for (const [x, z, lean] of [[-0.016, 0.01, 0.03], [0.018, -0.012, -0.02]]) w.tube([[x, 0.008, z], [x - lean, 0.23, z + lean * 0.5]], 0.0125, foam, { sides: 10 });
+    w.back();
   },
 
   'broadcast-station'(w) {

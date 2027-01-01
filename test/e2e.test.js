@@ -7806,6 +7806,8 @@ test('a Catching Sticks machine: its buttons and its basket get it ready, and a 
   await until(page, () => !document.getElementById('ride').hidden && document.getElementById('ride').textContent.includes('Play'));
   await page.keyboard.press('KeyQ');
   await until(page, () => !document.getElementById('modal').hidden && document.querySelector('#modal h2').textContent.includes('Catching Sticks'));
+  // The machine is made, and drawn in the island's place.
+  await until(page, () => window.kidsWorld.ui.arcadeEls.sticks.ready && window.kidsWorld.renderer.stage, null, 60000 * SLOW);
   const click = (sel) => page.evaluate((sel) => document.querySelector(sel).click(), sel);
   const state = () => page.evaluate(() => window.kidsWorld.game.arcade.get(window.kidsWorld.game.arcadeAt.key));
   assert.ok(await page.evaluate(() => document.querySelector('.step-basket').disabled), 'the magnets come first');
@@ -7833,8 +7835,8 @@ test('a Catching Sticks machine: its buttons and its basket get it ready, and a 
         round.order = [];
         for (const k of round.sticks) if (k.at !== 3) k.at = 4;
       } else if (i >= 0) {
-        const r = document.querySelector(`.stick[data-i="${i}"]`).getBoundingClientRect();
-        const at = { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, bubbles: true };
+        const { x, y } = window.kidsWorld.ui.arcadeEls.sticks.where(i);
+        const at = { clientX: x, clientY: y, bubbles: true };
         if (!window.tapped++) stage.dispatchEvent(new PointerEvent('pointerdown', { ...at, clientX: at.clientX + (i < 5 ? 150 : -150) }));
         else stage.dispatchEvent(new PointerEvent('pointerdown', at));
       }
@@ -7852,6 +7854,7 @@ test('a Catching Sticks machine: its buttons and its basket get it ready, and a 
   await until(page, () => !document.querySelector('.step-basket').disabled && document.querySelector('.step-basket').textContent.includes('(10)'));
   await page.keyboard.press('Escape');
   await until(page, () => window.kidsWorld.game.arcade.size === 0);
+  assert.equal(await page.evaluate(() => window.kidsWorld.renderer.stage), null, 'the island is drawn again');
   await page.close();
 });
 

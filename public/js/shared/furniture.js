@@ -1067,33 +1067,35 @@ const MODELS = {
     return out;
   },
 
-  // A Catching Sticks machine (shared/sticks.js): a tall blue booth, open in
-  // front, its white sticks hanging from two yellow wings in an arch, and the
-  // bottom button and the top one on the post in the middle.
+  // A Catching Sticks machine (shared/sticks.js), all black as the real ones
+  // are: a ring on the floor to stand in, and behind it a post with a lit
+  // speaker, a red number and two buttons, which holds up half a ring more,
+  // little lights along its inner side and ten sticks hanging from it.
   'arcade-sticks'() {
-    const out = [
-      box(0.04, 0, 0.14, 0.96, 0.08, 1, '#3a73d8', 'plain'),
-      box(0.04, 0.08, 0.9, 0.96, 0.96, 1, '#2b3fa0', 'plain'),
-      box(0.08, 0.12, 0.88, 0.92, 0.84, 0.9, '#4157c8', 'glow'),
-      box(0.04, 0.08, 0.8, 0.1, 0.9, 0.9, '#35a852', 'plain'),
-      box(0.9, 0.08, 0.8, 0.96, 0.9, 0.9, '#e8453c', 'plain'),
-      box(0.04, 0.88, 0.4, 0.96, 0.98, 0.94, '#fcd535', 'plain'),
-      box(0.08, 0.9, 0.37, 0.92, 0.96, 0.4, '#ffe066', 'glow'),
-      // The post, with its two buttons.
-      box(0.44, 0.08, 0.74, 0.56, 0.5, 0.88, WHITE, 'plain'),
-      box(0.47, 0.38, 0.71, 0.53, 0.44, 0.74, '#e8453c', 'glow'),
-      box(0.47, 0.2, 0.71, 0.53, 0.26, 0.74, '#35a852', 'glow'),
-      // The basket for the sticks.
-      box(0.66, 0.08, 0.5, 0.86, 0.2, 0.7, WOOD, 'planks'),
-      box(0.72, 0.2, 0.56, 0.75, 0.28, 0.59, WHITE, 'plain'),
-      box(0.78, 0.2, 0.61, 0.81, 0.3, 0.64, WHITE, 'plain'),
-    ];
-    for (let i = 0; i < 8; i++) {
-      const x = 0.14 + i * 0.1029;
-      const top = 0.88 - 0.16 * ((x - 0.5) / 0.36) ** 2;
-      out.push(box(x - 0.045, top, 0.5, x + 0.045, 0.88, 0.58, '#fcd535', 'plain'), box(x - 0.016, top - 0.24, 0.52, x + 0.016, top, 0.552, WHITE, 'glow'));
-    }
-    return out.filter((b) => b[4] - b[1] > 0.004);
+    const COAT = '#2b2c33';
+    const FOAM = '#17181c';
+    const out = [];
+    const round = (r, a, y0, y1, w, color, tile) => {
+      const [x, z] = [0.5 + Math.sin(a) * r, 0.5 + Math.cos(a) * r];
+      out.push(box(x - w, y0, z - w, x + w, y1, z + w, color, tile));
+    };
+    for (let i = 0; i < 20; i++) round(0.43, (i / 20) * Math.PI * 2, 0, 0.05, 0.065, COAT);
+    for (let i = -6; i <= 6; i++) round(0.43, (i / 6) * 1.57, 0.9, 0.98, 0.06, COAT);
+    for (let i = -6; i <= 6; i++) round(0.368, (i / 6) * 1.5, 0.925, 0.955, 0.016, i % 2 ? '#35d6ff' : '#5a7bff', 'glow');
+    for (const d of [-84, -66.5, -49, -31.5, -14, 14, 31.5, 49, 66.5, 84]) round(0.43, (d * Math.PI) / 180, 0.64, 0.9, 0.017, FOAM);
+    out.push(
+      box(0.44, 0, 0.86, 0.56, 0.98, 1, COAT, 'plain'),
+      box(0.455, 0.74, 0.85, 0.545, 0.83, 0.86, '#8fb4ff', 'glow'),
+      box(0.478, 0.763, 0.845, 0.522, 0.807, 0.85, '#f4e9ff', 'glow'),
+      box(0.462, 0.65, 0.85, 0.538, 0.7, 0.86, '#ff2f3d', 'glow'),
+      box(0.47, 0.54, 0.84, 0.53, 0.6, 0.86, '#ff5a52', 'glow'),
+      box(0.47, 0.4, 0.84, 0.53, 0.46, 0.86, '#3fe07a', 'glow'),
+      // The basket for the sticks, beside it.
+      box(0.8, 0, 0.84, 0.94, 0.16, 0.98, '#3d3f48', 'plain'),
+      box(0.83, 0.16, 0.87, 0.865, 0.27, 0.905, FOAM, 'plain'),
+      box(0.875, 0.16, 0.91, 0.91, 0.24, 0.945, FOAM, 'plain'),
+    );
+    return out;
   },
 
   // A treasure chest (shared/treasure.js): a wooden box with gold bands
