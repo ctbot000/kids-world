@@ -17,6 +17,8 @@ import { CritterSim } from '../public/js/shared/critters.js';
 import { makeBody, stepBody } from '../public/js/shared/physics.js';
 import { startRide, stepRide } from '../public/js/shared/riding.js';
 import { landingSpot } from '../public/js/shared/santa.js';
+import { Loose } from '../public/js/snow/loose.js';
+import { SnowPlay } from '../public/js/snow/play.js';
 import { World } from '../public/js/shared/world.js';
 import { findSite } from '../server/builds.js';
 
@@ -210,6 +212,58 @@ test('a friend’s hands on a ball keep it from being rolled away under them', (
   assert.equal(h.snow.balls.get(4).x, 21);
   assert.equal(h.take(friend, [ball(4, 21.5, 20)], 2000, true, 1).done.length, 1);
   assert.equal(h.snow.balls.get(4).x, 21.5);
+});
+
+// Someone walks into a ball on a page, where the snow is drawn `dip` under the
+// top of its blocks; how far that gets it, and how much bigger.
+function pushed(dip, each = null) {
+  const world = flatland();
+  const { snow } = SnowHost.of(world);
+  const top = GROUND - dip;
+  const r = 9 / 64;
+  snow.apply(ball(4, 20.5, 20.5, r, top + r * 0.96));
+  each?.(world);
+  const me = { x: 19.8, z: 20.5, vx: 4.6, vz: 0 };
+  const play = {
+    snow,
+    world,
+    field: snow.field,
+    game: { pid: 1, me: { body: me } },
+    // (How the snow lies, as render/life/snow/lie.js has it: a fence is not
+    // what it lies on.)
+    view: { lie: { tops: new Int16Array(world.W * world.D).fill(GROUND) }, puffs: { burst() {} } },
+    overLand: SnowPlay.prototype.overLand,
+    standAt: () => top,
+    topAt: () => top + 0.1,
+    restAt: () => 0.3,
+    wet: () => false,
+    do: (act) => snow.apply(act),
+    send() {},
+    sound() {},
+    shove(b, dx, dz) {
+      b.x += dx;
+      b.z += dz;
+    },
+  };
+  const loose = new Loose(play);
+  for (let i = 0; i < 60; i++) {
+    me.x += me.vx / 60;
+    loose.step(1 / 60, me, top);
+  }
+  const b = snow.balls.get(4);
+  return { far: b.x - 20.5, more: b.r - r };
+}
+
+test('a ball is rolled on and grows where the smooth snow dips under the top of its blocks, and a fence still stops it', () => {
+  for (const dip of [-0.1, 0, 0.18, 0.28, 0.4]) {
+    const { far, more } = pushed(dip);
+    assert.ok(far > 2 && more > 0.03, `${dip} under: ${far} on, ${more} bigger`);
+  }
+  // (Where the snow is level with the blocks: a fence is in the way from there up.)
+  const fence = pushed(0, (world) => {
+    for (let z = 18; z < 24; z++) world.set(22, GROUND, z, B.FENCE);
+  });
+  assert.ok(fence.far > 0.5 && fence.far < 1.5, `${fence.far} on, up to the fence`);
 });
 
 // ---------------------------------------------------------------- walking

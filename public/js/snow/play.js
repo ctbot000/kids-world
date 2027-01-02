@@ -176,6 +176,14 @@ export class SnowPlay {
     return lie ? lie.stand(x, z, this.gone(x, z)) : this.world.top(floor(x), floor(z)) + 1;
   }
 
+  // Whether a place is over the snow, though in the block that lies on: the
+  // land's smooth top dips under that of its blocks. (Not in a fence or a tree
+  // that stands on it.)
+  overLand(x, y, z) {
+    const lie = this.view?.lie;
+    return Boolean(lie) && y < lie.tops[floor(x) * this.world.D + floor(z)] && y > (this.standAt(x, z) ?? Infinity);
+  }
+
   // How deep it is there still.
   restAt(x, z) {
     const lie = this.view?.lie;

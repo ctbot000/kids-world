@@ -73,7 +73,7 @@ export class Loose {
       const [s, c] = [sin((i * PI) / 4), cos((i * PI) / 4)];
       const [px, pz] = [x + s * r * 0.8, z + c * r * 0.8];
       for (const h of [0, r * 0.55]) {
-        if (SOLID[world.get(Math.floor(px), Math.floor(y + h), Math.floor(pz))]) return true;
+        if (SOLID[world.get(Math.floor(px), Math.floor(y + h), Math.floor(pz))] && !play.overLand(px, y + h, pz)) return true;
         if (field.sample(px, y + h, pz) > MID) return true;
       }
     }

@@ -964,7 +964,7 @@ export class KeeperStore extends EventEmitter {
 
   // A choice of a player with a login, kept with them (so it holds on all
   // their devices): off is written down, on is the way it starts.
-  // A test player (scripts/test-user.mjs, or the admin pages) whose coins
+  // A test player (scripts/make-test-user.mjs, or the admin pages) whose coins
   // never run out: their pages keep them topped up (profile.js). Returns
   // whether there is such a player.
   setUnlimited(device, on) {

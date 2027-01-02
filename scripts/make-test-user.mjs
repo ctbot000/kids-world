@@ -10,6 +10,8 @@
 //
 // With no --password a new one is made. Either way it is written to
 // <data>/test-user.json (only this computer's user can read it), never here.
+// (Not named test-something: a bare `node --test` runs every file that is, and
+// this one would give the real "tester" a new password.)
 import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

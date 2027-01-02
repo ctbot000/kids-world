@@ -10,7 +10,7 @@
     "icon": "node scripts/icon.mjs",
     "sticks-light": "node scripts/sticks-light.mjs",
     "keeper-setup": "node scripts/keeper-setup.mjs",
-    "test-user": "node scripts/test-user.mjs",
+    "test-user": "node scripts/make-test-user.mjs",
     "test": "node scripts/test.mjs",
     "check": "node scripts/check.mjs",
     "prepare": "git config core.hooksPath .githooks || true",
