@@ -44,10 +44,27 @@ export const BOUNCE = {
   stop: 3.5,
 };
 
+// Hanging from a hang-glider (shop.js GEAR, game.js glide): it goes where it
+// is steered at cruise, or straight on at drift with nobody steering, sinking
+// slowly; down held, it dives, faster. Opened off a jump, a gust under the
+// sail lifts it first, for so long as gravity (ease) takes to wear it out.
+// Touching the ground or the water folds it.
+export const GLIDE = {
+  cruise: 12,
+  drift: 7,
+  accel: 18,
+  sink: 1.3,
+  dive: 7,
+  swoop: 15,
+  gust: 9, // about 4 blocks up
+  ease: 9,
+  brake: 45,
+};
+
 const EPS = 1e-4;
 
 export function makeBody(x, y, z) {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false, inWater: false, inLava: false, headInWater: false, flying: false, radius: BODY.radius, height: BODY.height };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false, inWater: false, inLava: false, headInWater: false, flying: false, gliding: false, radius: BODY.radius, height: BODY.height };
 }
 
 function overlapsSolid(world, x0, y0, z0, x1, y1, z1) {
@@ -304,12 +321,24 @@ function stepOnce(world, b, input, dt, autoJump, events, move, bounce, ramps) {
   const speed = (b.flying ? move.fly : b.inLava ? move.swim * 0.5 : b.inWater ? move.swim : input.run ? move.run : move.walk) * (b.duck ? 1 - 0.55 * b.duck : 1);
   // On roller skates (move.glide, shop.js SKATE_GLIDE), the ground is
   // slippery: you build up speed and roll on when you let go.
+  if (b.gliding && (b.onGround || inLiquid || b.flying)) b.gliding = false;
   const glide = move.glide && b.onGround && !b.flying && !inLiquid ? move.glide : null;
   const accel = (glide ? (mx || mz ? glide.push : glide.coast) : b.flying || b.onGround || inLiquid ? move.groundAccel : move.airAccel) * dt;
-  b.vx = approach(b.vx, mx * speed, accel);
-  b.vz = approach(b.vz, mz * speed, accel);
+  if (b.gliding) {
+    // Steered, or straight on the way it goes.
+    const going = Math.hypot(b.vx, b.vz);
+    const [hx, hz, pace] = len > 0.1 ? [mx, mz, input.down ? GLIDE.swoop : GLIDE.cruise] : going > 0.1 ? [b.vx / going, b.vz / going, GLIDE.drift] : [0, 0, 0];
+    b.vx = approach(b.vx, hx * pace, GLIDE.accel * dt);
+    b.vz = approach(b.vz, hz * pace, GLIDE.accel * dt);
+  } else {
+    b.vx = approach(b.vx, mx * speed, accel);
+    b.vz = approach(b.vz, mz * speed, accel);
+  }
 
-  if (b.flying) {
+  if (b.gliding) {
+    const fall = input.down ? -GLIDE.dive : -GLIDE.sink;
+    b.vy = approach(b.vy, fall, (b.vy < fall ? GLIDE.brake : input.down ? GLIDE.brake / 2 : GLIDE.ease) * dt);
+  } else if (b.flying) {
     const target = input.jump ? move.flyUp : input.down ? -move.flyUp : 0;
     b.vy = approach(b.vy, target, 40 * dt);
   } else if (inLiquid) {
@@ -342,6 +371,7 @@ function stepOnce(world, b, input, dt, autoJump, events, move, bounce, ramps) {
   const fallSpeed = b.vy;
   const hitY = sweep(world, b, 1, b.vy * dt);
   if (hitY) {
+    if (fallSpeed < 0) b.gliding = false;
     // Coming down onto a trampoline: back up. Standing on one comes down
     // too slowly to bounce (and on anything else, it is not looked for).
     const up = bounce && fallSpeed < 0 && !b.flying && !b.inWater ? bounceSpeed(-fallSpeed, input) : 0;
@@ -406,6 +436,30 @@ function stepOnce(world, b, input, dt, autoJump, events, move, bounce, ramps) {
     b.vy = 0;
     b.onGround = true;
   }
+}
+
+// How far over the ground (or the water) a hang-glider opens on the way down,
+// so a jump pressed just before landing is a jump.
+export const GLIDE_OVER = 2;
+
+// Opens the hang-glider of a body up in the air, off the way it faces (yaw)
+// if it is going nowhere: with a gust under the sail (gust), or only to hold
+// it up. Whether it opened.
+export function openGlider(world, b, yaw, gust) {
+  if (b.gliding || b.flying || b.onGround || b.inWater || b.inLava) return false;
+  if (b.vy < -3) {
+    for (let y = Math.floor(b.y); y >= b.y - GLIDE_OVER; y--) {
+      const id = world.get(Math.floor(b.x), y, Math.floor(b.z));
+      if (SOLID[id] || id === WATER || id === LAVA) return false;
+    }
+  }
+  b.gliding = true;
+  if (gust) b.vy = GLIDE.gust;
+  if (Math.hypot(b.vx, b.vz) < GLIDE.drift) {
+    b.vx = Math.sin(yaw) * GLIDE.drift;
+    b.vz = Math.cos(yaw) * GLIDE.drift;
+  }
+  return true;
 }
 
 // Boxes overlap test, for keeping blocks out of people.

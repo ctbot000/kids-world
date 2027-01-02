@@ -8,6 +8,7 @@
 // time, in any order, and you carry or wear the one you pick. Any of it
 // can be taken off in your backpack (ui.js backpackDialog). HP potions are
 // used up when you drink them, and vegetables to plant go in the basket.
+// There is a hang-glider too, for a fortune.
 // Coins, potions and gear are yours, kept with your basket (profile.js) and
 // at the keeper (keeper.js).
 import { COLLECTABLES } from './blocks.js';
@@ -84,6 +85,18 @@ export const GEAR = [
     levels: [
       { key: 'roller', name: 'Roller Skates', icon: '🛼', price: 70, boost: 1.5 },
       { key: 'glowy', name: 'Light-up Skates', icon: '🌈', price: 180, boost: 1.8 },
+    ],
+  },
+  {
+    // By far the dearest gear there is: opened up in the air (physics.js
+    // GLIDE, game.js glide), on any island walked on, Adventure Isle too,
+    // where nobody flies. Its shut gates send back whoever glides over them
+    // as they do anyone (adventure.js stepSneaks).
+    key: 'glider',
+    name: 'Hang-glider',
+    about: 'Jump, and jump again up in the air: a gust lifts you, and you glide a long way.',
+    levels: [
+      { key: 'glider', name: 'Hang-glider', icon: '🪁', price: 30000, does: 'Jump, and jump again up in the air: a gust lifts you, and you glide far over the island. Hold down to dive, and jump again to let go.' },
     ],
   },
 ];

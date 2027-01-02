@@ -633,6 +633,7 @@ export function handSpot(p, out = { x: 0, y: 0, z: 0 }) {
 // render/avatar.js, which the shared code cannot see; these match it.)
 const ANIM_AIR = 3;
 const ANIM_SWIM = 4;
+const ANIM_GLIDE = 22;
 const ANIM_RIDE = 6;
 const ANIM_SIT = 8;
 
@@ -655,7 +656,7 @@ function roofedAt(world, x, y, z) {
 function stillPlayer(world, players, c, still) {
   let best = null;
   for (const [id, p] of players) {
-    if (p.flying || p.anim === ANIM_AIR || p.anim === ANIM_SWIM || p.anim === ANIM_SIT || p.anim === ANIM_RIDE) continue;
+    if (p.flying || p.anim === ANIM_AIR || p.anim === ANIM_GLIDE || p.anim === ANIM_SWIM || p.anim === ANIM_SIT || p.anim === ANIM_RIDE) continue;
     if (Math.hypot(p.x - c.x, p.z - c.z) > FIREFLY_HAND_REACH) continue;
     if (roofedAt(world, p.x, p.y + 1, p.z)) continue;
     const stillFor = still.get(id) ?? 0;
@@ -2245,7 +2246,7 @@ export class CritterSim {
   // keep still out there at night; null once they have moved.
   handHeld(c, players, night) {
     const p = c.onHand ? players.get(c.onHand) : null;
-    if (!p || !night || (this.still.get(c.onHand) ?? 0) < 0.35 || p.flying || p.anim === ANIM_AIR || p.anim === ANIM_SWIM || p.anim === ANIM_SIT || p.anim === ANIM_RIDE) return null;
+    if (!p || !night || (this.still.get(c.onHand) ?? 0) < 0.35 || p.flying || p.anim === ANIM_AIR || p.anim === ANIM_GLIDE || p.anim === ANIM_SWIM || p.anim === ANIM_SIT || p.anim === ANIM_RIDE) return null;
     return p;
   }
 

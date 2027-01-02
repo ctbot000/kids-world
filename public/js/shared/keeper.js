@@ -330,7 +330,7 @@ export function addProgress(player, guest) {
   const basket = {};
   for (const [key, n] of Object.entries(a.basket)) basket[key] = Math.min(999, n + (b.basket[key] ?? 0));
   const gear = cleanGear(a.gear);
-  for (const key of ['shoes', 'wings', 'skates']) gear[key] = Math.max(gear[key], b.gear[key] ?? 0);
+  for (const key of ['shoes', 'wings', 'skates', 'glider']) gear[key] = Math.max(gear[key], b.gear[key] ?? 0);
   const weapons = cleanGear({ weapons: [...gear.weapons, ...b.gear.weapons] });
   Object.assign(gear, { weapons: weapons.weapons, weapon: weapons.weapon });
   gear.clothes = cleanGear({ clothes: [...gear.clothes, ...b.gear.clothes] }).clothes;

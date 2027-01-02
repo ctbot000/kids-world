@@ -66,7 +66,7 @@ import { aimBodyOf, ARM_REACH, bodyOf, bopGap, GHOST_FIRE, highUp, HIT_MS, HIT_P
 import { padUnder, startLift, stepLift } from './shared/elevator.js';
 import { boardEscalator, ESCALATOR_SPEED, stepEscalator } from './shared/escalator.js';
 import { dinnerServed, EMOTE_TRICKS, hearsay, makePet, placePet, petPose, sendToDish, startTrick, stepPet } from './shared/pets.js';
-import { BODY, BOUNCE, bodyOverlapsSolid, cellHitsBody, keepApart, makeBody, MOVE, onTrampoline, SCOOT, stepBody, unstick } from './shared/physics.js';
+import { BODY, BOUNCE, bodyOverlapsSolid, cellHitsBody, keepApart, makeBody, MOVE, onTrampoline, openGlider, SCOOT, stepBody, unstick } from './shared/physics.js';
 import { raycast } from './shared/raycast.js';
 import { freeSpot, scootsAt, seatNear, seatOf, seatPose, standUpAt, teaTableNear, tubsShared } from './shared/seats.js';
 import { getOffAt, gusted, rideState, startRide, stepRide } from './shared/riding.js';
@@ -74,7 +74,7 @@ import { isValidCode } from './shared/codes.js';
 import { PROTOCOL } from './shared/room.js';
 import { RUMBLE_MS, SPLASH_HOT_MS, SPLASH_R } from './shared/volcano.js';
 import { cleanPiece, SONG_MAX_BYTES, songName, SongPieces, songPieces } from './shared/song.js';
-import { gearMove, isAimed, METEOR_FALL_MS, ownedAimed, POTION, ROD_LOB_MS, weaponOf, wornOutfit, wornWeapon } from './shared/shop.js';
+import { gearMove, isAimed, METEOR_FALL_MS, ownedAimed, POTION, ROD_LOB_MS, weaponOf, wearing, wornOutfit, wornWeapon } from './shared/shop.js';
 import { flyShot, makeShot } from './shared/aim.js';
 import { facingFromYaw, STAMPS } from './shared/stamps.js';
 import { cleanRace, COUNT_MS, lapStep, lapTime, ordinal, raceTrack } from './shared/race.js';
@@ -2262,6 +2262,7 @@ export class Game extends EventTarget {
     // you with it); in the water, only sideways.
     const ride = this.riding;
     const k = ride?.body ?? b;
+    b.gliding = false;
     k.vx = dir[0] * push;
     k.vz = dir[1] * push;
     if (!ride?.r.sea) {
@@ -2306,7 +2307,7 @@ export class Game extends EventTarget {
     const b = this.me.body;
     const spawn = this.world.spawn;
     const [x, y, z] = Array.isArray(at) && at.length === 3 && at.every(Number.isFinite) ? at : [spawn.x, spawn.y, spawn.z];
-    Object.assign(b, { x, y, z, vx: 0, vy: 0, vz: 0, flying: false });
+    Object.assign(b, { x, y, z, vx: 0, vy: 0, vz: 0, flying: false, gliding: false });
     unstick(this.world, b);
     this.dizzy = false;
     this.emit('dizzy', false);
@@ -3162,6 +3163,8 @@ export class Game extends EventTarget {
     // On a dragon's back, a swing is a breath of fire instead (see breath).
     if (this.riding) return this.breath();
     if (this.dizzy) return null;
+    // Hands off the bar of a hang-glider to swing: down you drop.
+    this.me.body.gliding = false;
     // Pressed just too soon: it is not lost, and goes the moment it can (update).
     const wait = this.attackWait();
     if (wait > 0) {
@@ -3709,7 +3712,7 @@ export class Game extends EventTarget {
   // Landing on a monster pops it, and bounces you up.
   stomp() {
     const b = this.me.body;
-    if (b.vy >= -0.5 || b.onGround || b.inWater) return;
+    if (b.vy >= -0.5 || b.onGround || b.inWater || b.gliding) return;
     const now = performance.now();
     for (const entry of this.monsters.values()) {
       // King Grumble can be landed on again and again (and so can one
@@ -10091,6 +10094,7 @@ export class Game extends EventTarget {
     // Swept up by the tornado: off whatever you were on, round you go.
     if (!this.watching && !this.whirl && !this.riding && !this.aboard && !this.seat && !this.pianoAt && this.caughtByTornado(foot)) this.whirlAround(0, foot);
     this.touch = input.touchMode;
+    this.glide(input);
     if (this.watching) this.ghostMove(dt, input);
     else if (this.whirl) {
       if (foot) this.whirlAround(dt, foot);
@@ -10106,7 +10110,8 @@ export class Game extends EventTarget {
     }
     this.snowPlay?.update(dt, Math.hypot(input.move.x, input.move.y) > 0.05 || Boolean(this.me.body.flying));
     // The wind roars louder the closer it is.
-    this.sound.wind(foot ? Math.max(0, 1 - Math.hypot(this.me.body.x - foot.x, this.me.body.z - foot.z) / 50) : 0);
+    // (And rushes by, softly, under a hang-glider.)
+    this.sound.wind(Math.max(this.me.body.gliding ? 0.35 : 0, foot ? 1 - Math.hypot(this.me.body.x - foot.x, this.me.body.z - foot.z) / 50 : 0));
     this.rideTarget = this.findRideable();
     const on = this.me.body;
     this.seatTarget = !this.riding && !this.aboard && !this.seat && !this.dizzy && !on.flying && on.onGround ? seatNear(this.world, on, undefined, (x, y, z) => this.seatTaken(x, y, z)) : null;
@@ -10227,6 +10232,31 @@ export class Game extends EventTarget {
     const camp = this.renderer.nearestCampfire(b.x, b.y, b.z);
     this.sound.fireLoop(Math.max(fire < 24 ? Math.min(1, 3 / Math.max(1, fire)) : 0, camp < 8 ? 0.35 * Math.min(1, 1.5 / Math.max(1, camp)) : 0));
     this.observe();
+  }
+
+  // The hang-glider (shop.js), with one on: jump pressed up in the air opens
+  // it, with a gust to lift you the first time since you were last down, and
+  // pressed again lets go. Auto never presses it: what it plays by has no
+  // presses of its own.
+  glide(input) {
+    const b = this.me.body;
+    const pressed = input.jumpPresses !== (this.glidePresses ?? input.jumpPresses);
+    this.glidePresses = input.jumpPresses;
+    if (b.onGround || b.inWater || b.inLava) this.gustSpent = false;
+    const free = !this.watching && !this.whirl && !this.riding && !this.aboard && !this.seat && !this.pianoAt && !this.dizzy && !this.counting && !this.lift && !this.escalator && !this.hooping;
+    if (!free) {
+      b.gliding = false;
+      return;
+    }
+    if (!pressed || !wearing(this.profile.data.gear, 'glider')) return;
+    if (b.gliding) {
+      b.gliding = false;
+      this.sound.play('swish');
+    } else if (openGlider(this.world, b, this.me.yaw, !this.gustSpent)) {
+      this.gustSpent = true;
+      this.sound.play('flap', { speed: 20 });
+      this.renderer.effects.dust(b.x, b.y, b.z);
+    }
   }
 
   // On an elevator pad, jump goes up to the next pad above and down goes to
@@ -10416,7 +10446,7 @@ export class Game extends EventTarget {
     else if (this.mallow && !still && b.onGround && speed <= 0.4 && !b.inWater) me.anim = ANIM.toast;
     // At work on the snow, or with some of it in your arms.
     else if (snow?.anim && b.onGround && !b.flying && !b.inWater) me.anim = snow.anim;
-    else me.anim = b.flying ? ANIM.fly : b.inWater ? ANIM.swim : !b.onGround ? ANIM.air : still ? ANIM.dizzy : speed > ((gear ?? MOVE).walk + (gear ?? MOVE).run) / 2 ? ANIM.run : speed > 0.4 ? ANIM.walk : ANIM.idle;
+    else me.anim = b.gliding ? ANIM.glide : b.flying ? ANIM.fly : b.inWater ? ANIM.swim : !b.onGround ? ANIM.air : still ? ANIM.dizzy : speed > ((gear ?? MOVE).walk + (gear ?? MOVE).run) / 2 ? ANIM.run : speed > 0.4 ? ANIM.walk : ANIM.idle;
     const fxs = this.renderer.effects;
     if (events.bounced) {
       this.sound.play('boing', { speed: events.bounced });

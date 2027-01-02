@@ -23,7 +23,7 @@ import { KEYS as PIANO_KEYS, songOf } from '../public/js/shared/piano.js';
 import { CHANNELS } from '../public/js/shared/tv.js';
 import { latestNews, NEWS } from '../public/js/news.js';
 import { CHAPTERS, firstStage, stagesOf } from '../public/js/shared/isle-story.js';
-import { AUTO_TOKEN } from '../public/js/shared/shop.js';
+import { AUTO_TOKEN, gearKind } from '../public/js/shared/shop.js';
 import { MONSTER_LOG } from '../public/js/shared/stickers.js';
 import { CLASS_SIZE } from '../public/js/shared/school.js';
 import { QUESTION_BANKS, questionKey, QUIZ_LEVELS } from '../public/js/shared/quiz.js';
@@ -9902,6 +9902,68 @@ test('arriving on the shared isle tells its chapter of the story, once, and its 
     assert.deepEqual(pageErrors, []);
   } finally {
     await page.browserContext().close();
+  }
+});
+
+const GLIDER_PRICE = gearKind('glider').levels[0].price;
+// 🪁 The hang-glider (shop.js, game.js glide): bought in the shop, opened by a
+// second jump up in the air, here and on Adventure Isle, and let go by a third.
+test('the hang-glider, bought in the shop, opens up in the air and lets go again, on your island and on the isle', { skip }, async () => {
+  const games = createGameServer({ log: () => {}, publicAdventure: true });
+  await new Promise((done) => games.listen(0, '127.0.0.1', done));
+  const buy = async (page, which) => {
+    await page.evaluate((which, n) => {
+      const kw = window.kidsWorld;
+      kw.ui.closeModal();
+      kw[which].earn(n - kw[which].data.coins);
+      kw.ui.shopDialog();
+    }, which, GLIDER_PRICE);
+    await page.evaluate(() => {
+      const card = [...document.querySelectorAll('#modal .shop-card')].find((c) => c.textContent.includes('Hang-glider'));
+      card.querySelector('button').click();
+    });
+    assert.deepEqual(await page.evaluate((which) => [window.kidsWorld[which].data.gear.glider, window.kidsWorld[which].data.coins], which), [1, 0]);
+    await page.evaluate(() => window.kidsWorld.ui.closeModal());
+  };
+  // High over the start, falling: a press opens it, and another lets go.
+  const fly = async (page) => {
+    const press = () => page.keyboard.press('Space');
+    await page.evaluate(() => {
+      const g = window.kidsWorld.game;
+      const s = g.world.spawn;
+      Object.assign(g.me.body, { x: s.x, y: s.y + 25, z: s.z, vx: 0, vy: 0, vz: 0, onGround: false, flying: false });
+    });
+    await press();
+    await until(page, () => window.kidsWorld.game.me.body.gliding && window.kidsWorld.game.players.get(window.kidsWorld.game.pid).avatar.glider?.visible);
+    await press();
+    await until(page, () => !window.kidsWorld.game.me.body.gliding && !window.kidsWorld.game.players.get(window.kidsWorld.game.pid).avatar.glider.visible);
+  };
+  const mine = await openPlayer(base + '?p2p=1', { name: 'Happy Panda' });
+  const isle = await openPlayer(`http://127.0.0.1:${games.address().port}/`, { name: 'Brave Fox' });
+  try {
+    await makeIsland(mine, { online: false });
+    await buy(mine, 'profile');
+    await fly(mine);
+    // Taken off in the backpack, jump is only a jump.
+    await mine.evaluate(() => {
+      const kw = window.kidsWorld;
+      kw.profile.wear('glider', false);
+      const s = kw.game.world.spawn;
+      Object.assign(kw.game.me.body, { x: s.x, y: s.y + 25, z: s.z, vy: 0, onGround: false });
+    });
+    await mine.keyboard.press('Space');
+    await until(mine, () => window.kidsWorld.game.me.body.onGround || window.kidsWorld.game.me.body.gliding);
+    assert.equal(await mine.evaluate(() => window.kidsWorld.game.me.body.gliding), false);
+    await clickButton(isle, '⚔️ Adventure');
+    await clickButton(isle, 'Adventure Isle');
+    await inGame(isle);
+    await buy(isle, 'isle');
+    await fly(isle);
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await mine.browserContext().close();
+    await isle.browserContext().close();
+    await games.shutdown();
   }
 });
 

@@ -16,6 +16,7 @@ import { fishingRod } from './fishing-rod.js';
 import { FIST_Q, holdOf } from './life/holds.js';
 import { snowPose } from './life/snow/pose.js';
 import { animalTail, fleshOut, FURS, HAIRS as REAL_HAIRS, putShoeExtras, putSkates, realAnimal, realArm, realExtra, realHat, realHead, realMug, realOutfit, realWings, redress, SKINS } from './life/people.js';
+import { GLIDER, gliderModel } from './glider-model.js';
 import { STICK_LEN } from './mallow-model.js';
 import { heldRope, placeRope } from './jump-rope.js';
 import { soulWeaponModel } from './soul-models.js';
@@ -524,8 +525,9 @@ const CURL_ROOM = { long: 0.84, wide: 0.84 };
 // you, the root at the top of the bench (shared/piano.js pianoSeat).
 // work, push, carry: at work on snow, a ball of it rolled along before you, or
 // something of it in your arms (life/snow/pose.js, by what `job` says);
-// angel: on your back in the snow, making an angel.
-export const ANIM = { idle: 0, walk: 1, run: 2, air: 3, swim: 4, fly: 5, ride: 6, dizzy: 7, sit: 8, lie: 9, curl: 10, piano: 11, type: 12, coffee: 13, hoop: 14, fish: 15, rope: 16, toast: 17, work: 18, push: 19, carry: 20, angel: 21 };
+// angel: on your back in the snow, making an angel; glide: lying along under a
+// hang-glider, both hands on its bar (glider-model.js).
+export const ANIM = { idle: 0, walk: 1, run: 2, air: 3, swim: 4, fly: 5, ride: 6, dizzy: 7, sit: 8, lie: 9, curl: 10, piano: 11, type: 12, coffee: 13, hoop: 14, fish: 15, rope: 16, toast: 17, work: 18, push: 19, carry: 20, angel: 21, glide: 22 };
 // How long it takes to lie down for a snow angel, and how fast the arms and
 // legs go out and in from then on (js/snow/play.js flap).
 export const ANGEL = { down: 0.35, rate: 5.2 };
@@ -3045,6 +3047,7 @@ export class Avatar {
       this.root.remove(this.body);
     }
     this.curlFit = null;
+    this.glideFit = null;
     const person = isPerson(look);
     const grown = look.animal === GROWN_UP;
     // (shape: one of their own, no player's: Santa's, santa-model.js.)
@@ -3432,6 +3435,14 @@ export class Avatar {
       lean = 0.35;
       bob = Math.sin(t * 2.5) * 0.06;
       legs = [[0.22, -0.05, 0.3, 0], [0.32, 0.05, 0.5, 0]];
+    } else if (anim === ANIM.glide) {
+      // Lying along under the sail (the whole of you tipped forward, below),
+      // arms down to the bar, head up, legs trailing.
+      armRaiseL = armRaiseR = 0.12;
+      armFwdL = armFwdR = -GLIDER.reach;
+      bendL = bendR = 0.15;
+      headNod = -0.75;
+      legs = [[0.06 + Math.sin(t * 1.7) * 0.04, -0.03, 0.12, 0], [0.1 - Math.sin(t * 1.7) * 0.04, 0.03, 0.2, 0]];
     } else if (anim === ANIM.dizzy) {
       // Sat down with a bump, legs out in front, leaning back on your hands,
       // head going round and round.
@@ -3868,7 +3879,8 @@ export class Avatar {
     elbowL.rotation.x = -bendL;
     elbowR.rotation.x = -bendR;
     this.holdMug(anim === ANIM.coffee);
-    this.holdBars(riding && Boolean(this.ride?.grips || (this.real && !this.along && holdOf(this.ride))) && !this.emote && swung >= swing.secs, lean);
+    const gliding = anim === ANIM.glide;
+    this.holdBars((gliding && !this.emote) || (riding && Boolean(this.ride?.grips || (this.real && !this.along && holdOf(this.ride))) && !this.emote && swung >= swing.secs), lean);
     this.holdRod(anim === ANIM.fish && !this.emote);
     if (this.stick) this.keepStick();
     this.holdRope(anim === ANIM.rope && !this.emote);
@@ -3883,6 +3895,7 @@ export class Avatar {
     this.body.position.x = 0;
     this.body.position.z = 0;
     this.body.scale.setScalar(this.size);
+    this.hangUnder(gliding, dt);
     if (lying) this.body.position.y += this.lieLift;
     else if (down) this.body.position.y += this.lieLift * down;
     // Skates stand you up on their wheels, which roll as you go (not in a
@@ -3890,7 +3903,7 @@ export class Avatar {
     else if (this.skateLift && !sitting && !curled && !riding && anim !== ANIM.swim) {
       this.body.position.y += this.skateLift;
       const roll = (speed * dt) / (WHEEL_R * B.foot);
-      if (anim !== ANIM.air && anim !== ANIM.fly) for (const w of this.wheels) w.rotation.x += roll;
+      if (anim !== ANIM.air && anim !== ANIM.fly && !gliding) for (const w of this.wheels) w.rotation.x += roll;
     }
     this.torso.rotation.set(lean, twist, 0);
     // What is in hand keeps the angle it would have with the arm straight;
@@ -3916,7 +3929,7 @@ export class Avatar {
     // heavier.
     if (this.outfit) {
       const { part, flap, rest } = this.outfit;
-      const out = running ? 1 : moving ? 0.45 : anim === ANIM.fly || anim === ANIM.air || anim === ANIM.swim ? 1.3 : 0;
+      const out = running ? 1 : moving ? 0.45 : anim === ANIM.fly || anim === ANIM.air || anim === ANIM.swim || gliding ? 1.3 : 0;
       const target = rest + flap * out + (out ? Math.sin(t * 9) * 0.05 * flap : Math.sin(t * 1.6) * 0.02);
       part.rotation.x += (target - part.rotation.x) * Math.min(1, dt * 8);
       this.outfit.bend?.(part.rotation.x, t);
@@ -4109,11 +4122,53 @@ export class Avatar {
     }
     if (!holding) return;
     const body = scratch.q2.setFromEuler(scratch.e.set(lean, 0, 0));
-    const turn = this.ride.grips ? null : holdOf(this.ride)?.q;
+    const turn = !this.ride || this.ride.grips ? null : holdOf(this.ride)?.q;
     for (let i = 0; i < 2; i++) {
       const arm = scratch.q.setFromEuler(this.arms[i].rotation).multiply(new THREE.Quaternion().setFromEuler(this.elbows[i].rotation));
       this.hands[i].userData.fist.group.quaternion.copy(body.clone().multiply(arm).invert().multiply(turn?.[i] ?? FIST.q));
     }
+  }
+
+  // Under a hang-glider: tipped forward to lie along under the sail, which
+  // opens over you, both leaning into each turn; folded, it is gone.
+  hangUnder(gliding, dt) {
+    const yaw = this.root.rotation.y;
+    const turned = Math.atan2(Math.sin(yaw - (this.glideYaw ?? yaw)), Math.cos(yaw - (this.glideYaw ?? yaw)));
+    this.glideYaw = yaw;
+    this.body.rotation.order = gliding ? 'ZYX' : 'XYZ';
+    if (!gliding) {
+      if (this.glider) this.glider.visible = false;
+      this.glideOpen = 0;
+      this.glideBank = 0;
+      return;
+    }
+    if (!this.glider) {
+      this.glideOpen = this.glideBank = 0;
+      this.glider = gliderModel(this.real);
+      this.root.add(this.glider);
+    }
+    const want = dt > 0 ? Math.max(-0.55, Math.min(0.55, (-turned / dt) * 0.3)) : 0;
+    this.glideBank += (want - this.glideBank) * Math.min(1, dt * 5);
+    this.glideOpen = Math.min(1, this.glideOpen + dt * 5);
+    const k = this.size;
+    this.glider.visible = true;
+    this.glider.scale.set(k * (0.15 + 0.85 * this.glideOpen), k, k);
+    this.glider.rotation.z = this.glideBank;
+    this.body.rotation.x = GLIDER.tip;
+    this.body.rotation.z = this.glideBank;
+    // The chest under the middle of the sail, and the feet out behind.
+    const chest = this.build.shoulder[0] * k;
+    this.body.position.y = GLIDER.hang * k - Math.cos(GLIDER.tip) * chest;
+    this.body.position.z = -Math.sin(GLIDER.tip) * chest;
+    // And moved so the hands are at the bar, whoever's they are: measured
+    // once, hanging level.
+    if (!this.glideFit && !this.emote) {
+      this.root.updateMatrixWorld(true);
+      const hand = this.root.worldToLocal(this.hands[1].localToWorld(scratch.v.copy(FIST.bar)));
+      this.glideFit = { y: GLIDER.bar[0] * k - hand.y, z: GLIDER.bar[1] * k - hand.z };
+    }
+    this.body.position.y += this.glideFit?.y ?? 0;
+    this.body.position.z += this.glideFit?.z ?? 0;
   }
 
   // A weapon put away while there is something else in hand to work with, or

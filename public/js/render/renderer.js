@@ -48,6 +48,7 @@ import { MonsterModel } from './monster-model.js';
 import { MosquitoModel, QueenMosquitoModel } from './mosquito-model.js';
 import { SkyBatModel } from './skybat-model.js';
 import { BalloonBlobModel } from './balloon-model.js';
+import { gliderModel } from './glider-model.js';
 import { FalconModel, RavenModel, WispModel } from './real-flyers.js';
 import { JellyModel } from './jelly-model.js';
 import { SaucerModel } from './saucer-model.js';
@@ -874,9 +875,9 @@ export class Renderer {
   // (render/life/snow/photo.js; null but on a Real Snow Island). undefined
   // while something in it is still being made (render/sweets/oven.js): ask
   // again next frame.
-  portrait(look, { body = false, turn = body ? 0.45 : 0, top = 0, near = 1.05, aim = null, size = 96, held = false, pet = false, critter = null, stamp = null, sweet = null, piece = 0, block = null, snow = null } = {}) {
+  portrait(look, { body = false, turn = body ? 0.45 : 0, top = 0, near = 1.05, aim = null, size = 96, held = false, glider = false, pet = false, critter = null, stamp = null, sweet = null, piece = 0, block = null, snow = null } = {}) {
     const aspect = body ? 0.6 : 1;
-    const what = held ? look?.weapon : pet ? [look?.pet?.kind, look?.pet?.coat, look?.shirt] : critter || stamp || block ? [critter, stamp, block, this.world?.theme] : sweet || piece ? { sweet, piece } : snow ? { snow } : (look ?? {});
+    const what = glider ? { glider } : held ? look?.weapon : pet ? [look?.pet?.kind, look?.pet?.coat, look?.shirt] : critter || stamp || block ? [critter, stamp, block, this.world?.theme] : sweet || piece ? { sweet, piece } : snow ? { snow } : (look ?? {});
     // (On a Real Island everyone, and all they have, is drawn as real.)
     const real = Boolean(this.life);
     const key = `${JSON.stringify([body, turn, top, near, aim, size, held, pet, real])}|${JSON.stringify(what)}`;
@@ -929,7 +930,7 @@ export class Renderer {
     const [a, animal, beast, thing] = coarsely(real ? (size > 200 ? 1.25 : 1.8) : 1, () => {
       const animal = pet ? new PetModel(look.pet, shirtHex(look.shirt), { real }) : null;
       const beast = critter ? new CritterModel(critter, 1, this.world?.theme) : null;
-      const thing = held ? ((real && realArm(look.weapon)) || weapon(look.weapon)) : (animal?.group ?? beast?.group ?? treat ?? special ?? built?.group ?? (stamp ? this.stampModel(stamp) : null));
+      const thing = glider ? gliderModel(real) : held ? ((real && realArm(look.weapon)) || weapon(look.weapon)) : (animal?.group ?? beast?.group ?? treat ?? special ?? built?.group ?? (stamp ? this.stampModel(stamp) : null));
       return [thing ? null : new Avatar(look, { real }), animal, beast, thing];
     });
     a?.update(0, ANIM.idle, 0);
@@ -949,9 +950,9 @@ export class Renderer {
       // glow of a soul weapon, or of a reindeer's nose.
       const box = built?.box ?? (critter || stamp || held || animal?.glow) ? (built?.box ?? shownBox(thing)) : new THREE.Box3().setFromObject(thing);
       const mid = box.getCenter(new THREE.Vector3());
-      const far = (box.getSize(new THREE.Vector3()).length() / 2 / Math.sin(THREE.MathUtils.degToRad(15))) * (built ? 0.9 : stamp ? 0.78 : animal?.dog ? 0.68 : 0.82);
+      const far = (box.getSize(new THREE.Vector3()).length() / 2 / Math.sin(THREE.MathUtils.degToRad(15))) * (built ? 0.9 : stamp ? 0.78 : animal?.dog ? 0.68 : glider ? 0.6 : 0.82);
       const round = built ? -turn : 0;
-      camera.position.set(mid.x + Math.sin(round) * far, mid.y + far * (stamp || block ? 0.55 : 0.15), mid.z + Math.cos(round) * far);
+      camera.position.set(mid.x + Math.sin(round) * far, mid.y + far * (stamp || block ? 0.55 : glider ? 0.35 : 0.15), mid.z + Math.cos(round) * far);
       if (built) sun.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), round);
       camera.lookAt(mid);
       camera.far = Math.max(20, far * 3);

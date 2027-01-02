@@ -92,7 +92,7 @@ export const MAX_PLAYERS = 8;
 export const EDIT_KINDS = ['build', 'pick', 'paint', 'hills', 'stamp', 'undo', 'grow', 'nature', 'water', 'door', 'scoot'];
 
 // The last of the ways to stand, sit, work... (render/avatar.js ANIM).
-const LAST_POSE = 21;
+const LAST_POSE = 22;
 const RATE_BURST = 240;
 const RATE_PER_SEC = 90;
 const CELL_BURST = 16000;

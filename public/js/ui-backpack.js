@@ -26,7 +26,7 @@ import { h } from './ui.js';
 export const POCKETS = [
   { key: 'all', icon: '🎒', tab: 'All', name: 'All' },
   { key: 'weapons', icon: '🗡️', tab: 'Weapons', name: 'Weapons' },
-  { key: 'gear', icon: '👟', tab: 'Gear', name: 'Shoes, skates and wings' },
+  { key: 'gear', icon: '👟', tab: 'Gear', name: 'Shoes, skates, wings and gliders' },
   { key: 'clothes', icon: '👕', tab: 'Clothes', name: 'Clothes' },
   { key: 'items', icon: '🧪', tab: 'Items', name: 'Potions, keys and special bricks' },
   { key: 'basket', icon: '🧺', tab: 'Basket', name: 'Basket' },
@@ -103,8 +103,8 @@ function contents(ui, p) {
       item: `gear:${g.key}`,
       pic: ui.gearPic(g.key, owned.key, owned.icon),
       name: owned.name,
-      facts: [`${FASTER[g.key]} ${Math.round((owned.boost - 1) * 100)}% faster`],
-      does: `${g.name}: ${g.about}`,
+      facts: [owned.boost ? `${FASTER[g.key]} ${Math.round((owned.boost - 1) * 100)}% faster` : 'Jump twice to glide'],
+      does: owned.does ?? `${g.name}: ${g.about}`,
       on: on && '✅ On',
       act: tap(on ? '🙌 Take off' : '👕 Put on', () => p.wear(g.key, !on)),
     });
