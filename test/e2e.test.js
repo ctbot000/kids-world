@@ -9904,6 +9904,51 @@ test('arriving on the shared isle tells its chapter of the story, once, and its 
   }
 });
 
+// 🤖 The automatic mode (public/js/auto): on Adventure Isle only, switched on
+// by its button or U; it walks off to the first camp by itself, lets go while
+// you move, and takes up again after.
+test('Adventure Isle plays itself with 🤖 Auto on, and your own hands come first', { skip }, async () => {
+  const games = createGameServer({ log: () => {}, publicAdventure: true });
+  await new Promise((done) => games.listen(0, '127.0.0.1', done));
+  const room = games.publicAdventure.room;
+  const page = await openPlayer(`http://127.0.0.1:${games.address().port}/`, { name: 'Brave Fox' });
+  try {
+    await clickButton(page, '⚔️ Adventure');
+    await clickButton(page, 'Adventure Isle');
+    await inGame(page);
+    await page.evaluate(() => window.kidsWorld.ui.closeModal());
+    await until(page, () => !document.getElementById('btn-auto').hidden);
+    assert.equal(await page.$eval('#btn-auto', (el) => el.getAttribute('aria-pressed')), 'false');
+    const camp = room.adventure.camps[0];
+    const far = () => page.evaluate((c) => Math.hypot(window.kidsWorld.game.me.body.x - c.x, window.kidsWorld.game.me.body.z - c.z), { x: camp.x, z: camp.z });
+    const before = await far();
+    await page.click('#btn-auto');
+    await until(page, () => document.getElementById('btn-auto').getAttribute('aria-pressed') === 'true');
+    // Off to the camp, with nobody touching anything.
+    await until(page, (c) => Math.hypot(window.kidsWorld.game.me.body.x - c.x, window.kidsWorld.game.me.body.z - c.z) < c.near, { x: camp.x, z: camp.z, near: before - 4 });
+    // A key held: it lets go, and takes up again a moment after.
+    await page.keyboard.down('KeyS');
+    await until(page, () => window.kidsWorld.pilot.busy);
+    await page.keyboard.up('KeyS');
+    await until(page, () => window.kidsWorld.pilot.on && !window.kidsWorld.pilot.busy);
+    // On to the next stage, and still playing by itself there.
+    const isle = games.publicAdventure;
+    room.adventure.win(room.monsters);
+    isle.tick();
+    assert.notEqual(isle.room.code, room.code);
+    await page.evaluate((code) => window.kidsWorld.ui.gameHandlers.nextStage(code), isle.room.code);
+    await until(page, (code) => window.kidsWorld.session?.started && window.kidsWorld.game?.code === code && window.kidsWorld.game.world, isle.room.code);
+    await until(page, () => window.kidsWorld.pilot.on && window.kidsWorld.pilot.driver?.doing);
+    await page.keyboard.press('KeyU');
+    await until(page, () => document.getElementById('btn-auto').getAttribute('aria-pressed') === 'false');
+    assert.equal(await page.evaluate(() => window.kidsWorld.pilot.on), false);
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await page.browserContext().close();
+    await games.shutdown();
+  }
+});
+
 // Adventure Isle's films (scripts/films, public/video): the intro the first
 // time you come to the isle, before its story, skipped with Skip; and once the
 // first episode's last stage is won, its ending, straight after it the ticket

@@ -49,8 +49,10 @@ export const soulStageSoon = () => void loadStage();
 // its own (a class on it); spot: the show is drawn in a part of it only, where CSS
 // puts .ss-spot (when CSS shows it), as there is more to read than a few words.
 class SoulScreen {
-  constructor(ui, label, { kind = '', spot = false } = {}) {
+  constructor(ui, label, { passing = false, kind = '', spot = false } = {}) {
     this.ui = ui;
+    // (One that came by itself: ui.js passing.)
+    this.passing = passing;
     this.closed = false;
     this.stage = null;
     this.show = null;

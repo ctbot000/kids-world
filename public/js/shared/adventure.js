@@ -488,7 +488,7 @@ const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 //                          where they stand, or -1 where there is no going;
 //   spot([x, y, z])        the cell someone stands in at a spot — on the
 //                          ground at their feet, or just under them — or -1.
-function walker(world) {
+export function walker(world) {
   const { W, D, H, blocks } = world;
   const at = (x, y, z) => blocks[(x * D + z) * H + y];
   const free = (x, y, z) => y >= H || !B.SOLID[at(x, y, z)];

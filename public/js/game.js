@@ -847,6 +847,8 @@ export class Game extends EventTarget {
 
   receive(msg) {
     if (this.closed) return;
+    // (What comes is the automatic mode's to hear too, while it plays: auto/pilot.js.)
+    this.heard?.(msg);
     switch (msg.t) {
       case 'welcome':
         this.welcome(msg);

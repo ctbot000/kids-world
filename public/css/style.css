@@ -1469,6 +1469,37 @@ img.dream,
   display: none;
 }
 
+/* Playing by itself on Adventure Isle: lit while it does. */
+.auto-button {
+  flex: none;
+  white-space: nowrap;
+  font-size: 0.95rem;
+}
+
+.auto-button.on {
+  background: linear-gradient(#8ff0b4, #45c97f);
+  color: #0d4526;
+  --shade: #2f9a5e;
+  box-shadow:
+    0 3px 0 var(--shade),
+    0 0 12px rgba(69, 201, 127, 0.7);
+}
+
+/* (An upright phone has room for its face only, and a shorter bar.) */
+@media (max-width: 480px) {
+  .auto-word {
+    display: none;
+  }
+
+  .hp-row:has(.auto-button:not([hidden])) .hearts .hp-label {
+    display: none;
+  }
+
+  .hp-row:has(.auto-button:not([hidden])) .hearts .hp-bar {
+    width: 48px;
+  }
+}
+
 @media (hover: hover) {
   .potion-button:hover {
     filter: brightness(1.04);

@@ -21,6 +21,7 @@ import { Sound } from './sound.js';
 import { forgetSong as forgetSongOf, keepSong, loadSong } from './songs.js';
 import * as storage from './storage.js';
 import { UI, wishKey } from './ui.js';
+import { Pilot } from './auto/pilot.js';
 import { isValidCode, normalizeCode } from './shared/codes.js';
 import { EPISODES, ticketsHeld, toldKey } from './shared/isle-story.js';
 import { cleanListing } from './shared/listing.js';
@@ -120,6 +121,10 @@ try {
 }
 const input = new Input(canvas, document.getElementById('joystick'));
 const ui = new UI({ profile, isle, sound, atlas, input });
+// 🤖 Adventure Isle played by itself, while it is switched on.
+const pilot = new Pilot({ ui, input, renderer });
+pilot.changed = (on) => ui.autoNews(on);
+ui.pilot = pilot;
 // Copies of your islands and of you go to the keeper whenever it is online,
 // and logged in, what your other devices sent comes back — the isle's own
 // world of you among them, kept and brought back the same way. Your quiz
@@ -628,13 +633,16 @@ function endSession(save = true, { linger = 0 } = {}) {
   sound.stopMusic();
 }
 
-function backToTitle() {
+// on: straight on to another island of Adventure Isle (its next stage), still
+// playing by itself if it was.
+function backToTitle({ on = false } = {}) {
   endSession();
   if (reloadAtTitle) {
     reloadAs(reloadAtTitle);
     return;
   }
   piecesHome();
+  if (!on) pilot.set(false);
   ui.hideLoading();
   if (demo.world) {
     renderer.setWorld(demo.world);
@@ -1458,7 +1466,7 @@ const gameHandlers = {
   // On to the shared isle's next stage, its island's code (ui.js nextStageNews).
   nextStage: (code) => {
     if (!session) return;
-    backToTitle();
+    backToTitle({ on: true });
     visitIsland(code);
   },
   canSave: () => session?.mode === 'host' && !session.duel,
@@ -1504,6 +1512,7 @@ input
   .on('orbit', (dx, dy, type) => {
     const k = type === 'touch' ? 0.009 : 0.006;
     renderer.orbit(-dx * k, dy * k);
+    pilot.looked();
   })
   .on('zoom', (f) => renderer.zoom(f))
   .on('pickBlock', (ndc) => {
@@ -1552,6 +1561,9 @@ input
       case 'KeyO':
         g.swapAimed();
         return true;
+      // 🤖 Playing by itself, on Adventure Isle (auto/pilot.js).
+      case 'KeyU':
+        return pilot.toggle();
       case 'KeyY':
         if (!g.world) return false;
         g.drink();
@@ -1606,7 +1618,9 @@ let last = performance.now();
 function step(dt) {
   const g = session?.game;
   if (g?.world && session.started) {
-    g.update(dt, input);
+    // (Playing by itself, on Adventure Isle: its moves in place of the keys'.)
+    g.update(dt, pilot.drive(g, input, dt));
+    pilot.tidy();
     ui.frame(dt);
   } else if (!session) {
     demoFrame(dt);
@@ -1630,6 +1644,7 @@ window.kidsWorld = {
   renderer,
   ui,
   input,
+  pilot,
   keeper,
   get session() {
     return session;

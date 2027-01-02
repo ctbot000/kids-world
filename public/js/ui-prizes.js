@@ -38,6 +38,7 @@ export function ticketShow(ui, n, then) {
   const look = { n, name: ep.ticket.name, icon: ep.ticket.icon, title: ep.title, epIcon: ep.icon, color: w?.color ?? '#ffd84d', glow: w?.glow ?? '#8fd8ff', prism: ep.key === 'rainbow' };
   screen(ui, `${ep.ticket.name}: admit one to Episode ${n}, ${ep.title}`, {
     kind: 'prize',
+    passing: true,
     spot: true,
     flat: ticketCard(n),
     last: 'ticket',
@@ -180,6 +181,7 @@ export function resultsShow(ui, res, then) {
   );
   screen(ui, res.name ? `${res.name} won! Everyone’s results` : 'Stage won! Everyone’s results', {
     kind: 'prize board',
+    passing: true,
     spot: true,
     flat: '🏆',
     last: 'won',
