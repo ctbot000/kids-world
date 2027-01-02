@@ -1508,6 +1508,14 @@ export function chapterOf(stage) {
 // world of them (stickers.js STAT_KEYS), under this: toldstar, toldrainbow.
 export const toldKey = (episode) => `told${episodeOf(episode).key}`;
 
+// The chapters someone has beaten (their keys, in the order of the story),
+// from what is kept of a profile (beaten). From before they were kept (none
+// said at all): every chapter of each episode they have seen told to its end.
+export function cleanBeaten(beaten, stats) {
+  const has = Array.isArray(beaten) ? (c) => beaten.includes(c.key) : (c) => stats?.[toldKey(numberOf(c))] >= 1;
+  return CHAPTERS.filter(has).map((c) => c.key);
+}
+
 // The ticket an episode needs ({ icon, name }), or null for the first, which
 // is open to everyone.
 export const ticketOf = (episode) => episodeOf(episode).ticket ?? null;

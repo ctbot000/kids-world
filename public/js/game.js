@@ -4407,6 +4407,8 @@ export class Game extends EventTarget {
     const resultsAt = adv?.story?.final ? after : RESULTS_AFTER_MS;
     if (mine) {
       this.profile.count('kings');
+      // (Beaten: 🤖 Auto may play it from now on, auto/pilot.js.)
+      if (this.shared && adv?.story) this.profile.beat(adv.story.key);
       if (!board) this.profile.addToBasket('diamond', 1);
       else if (own?.gems) this.profile.addToBasket('diamond', own.gems);
       if (own?.coins) this.profile.earn(own.coins);

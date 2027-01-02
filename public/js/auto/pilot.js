@@ -4,6 +4,10 @@
 // your own hands comes first: it lets go while you walk or jump yourself, and
 // takes up again a moment after you stop.
 //
+// Only a stage you have beaten before is played so, and each takes an Auto
+// Token (shared/shop.js), bought with coins: spent as it starts on the stage,
+// and good there however often you switch it off and on.
+//
 // It plays as you do, by what the game hears from the keys (input.js): each
 // frame main.js gives the game what drive() returns in place of the real
 // input, which is the real one with its moves put in. How each kind of
@@ -57,20 +61,38 @@ export class Pilot {
     return Boolean(g?.shared && g.adventure && !g.adventure.duel && !g.watching);
   }
 
+  // Why it may not play this stage: 'new' (never beaten by you), 'token' (none
+  // left for it), or '' when it may.
+  barred(g = this.ui.game) {
+    const { beaten, autos, autoAt } = g.profile.data;
+    if (!beaten.includes(g.adventure.story?.key)) return 'new';
+    return autos > 0 || autoAt === this.place(g) ? '' : 'token';
+  }
+
+  // This stage, on this island, as its token is remembered.
+  place(g) {
+    const { journey, stage } = g.adventure;
+    return `${g.code}:${journey ?? 1}:${stage}`;
+  }
+
   toggle() {
     const g = this.ui.game;
     if (!this.on && !this.can(g)) return false;
-    this.set(!this.on);
+    const why = this.on ? '' : this.barred(g);
+    if (why) this.refused?.(why);
+    else this.set(!this.on);
     return true;
   }
 
-  set(on) {
+  // why: what stopped it, when it was not you (barred).
+  set(on, why = '') {
     if (this.on === on) return;
     this.on = on;
     this.driver?.stop?.();
     this.driver = null;
     this.handsAt = -Infinity;
-    this.changed?.(on);
+    this.paid = '';
+    this.changed?.(on, why);
   }
 
   // Looking about by hand: the camera is theirs for a while.
@@ -95,6 +117,19 @@ export class Pilot {
   drive(g, input, dt) {
     if (!this.on || !this.can(g)) return input;
     const now = performance.now();
+    // A stage it has not started on yet: its token, or that is that. (None
+    // for one that is won already: there is nothing left to play.)
+    if (!g.adventure.won && this.paid !== this.place(g)) {
+      const why = this.barred(g);
+      if (why) {
+        this.set(false, why);
+        return input;
+      }
+      this.paid = this.place(g);
+      const had = g.profile.data.autos;
+      g.profile.useAuto(this.paid);
+      if (g.profile.data.autos < had) this.spent?.(g.profile.data.autos);
+    }
     if (this.game !== g) {
       this.game = g;
       this.driver = null;

@@ -136,6 +136,17 @@ export const seedPrice = (key) => SEED_PRICES[key] ?? 0;
 
 // Potions as kept: a whole number, never silly (like coins, but no more than
 // a basket holds).
+// 🤖 Auto Tokens, for Adventure Isle to play itself (auto/pilot.js): one a
+// stage, and only on a stage you have beaten before.
+export const AUTO_TOKEN = {
+  key: 'auto-token',
+  name: 'Auto Token',
+  icon: '🤖',
+  price: 2000,
+  does: 'Lets 🤖 Auto play one stage of Adventure Isle for you — a stage you have beaten before.',
+};
+export const AUTO_TOKENS_MAX = 999;
+export const cleanAutoTokens = (n) => (Number.isInteger(n) && n > 0 ? Math.min(AUTO_TOKENS_MAX, n) : 0);
 export const cleanPotions = (n) => (Number.isInteger(n) && n > 0 ? Math.min(999, n) : 0);
 // Keys for Adventure Isle's treasure chests (treasure.js), earned by solving
 // quizzes there: KEYS_MAX at the most.

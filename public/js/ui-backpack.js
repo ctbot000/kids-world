@@ -15,7 +15,7 @@
 // on or taken off shows on you (main.js sendGear).
 import { COLLECTABLES } from './shared/blocks.js';
 import { beatenOf, episodeOf, ticketsHeld } from './shared/isle-story.js';
-import { CLOTHES, GEAR, ownedWeapons, POTION, sellPrice, usesLeft, wearing, wornOutfit, wornWeapon } from './shared/shop.js';
+import { AUTO_TOKEN, CLOTHES, GEAR, ownedWeapons, POTION, sellPrice, usesLeft, wearing, wornOutfit, wornWeapon } from './shared/shop.js';
 import { SOUL_KEY, soulWeapon } from './shared/souls.js';
 import { piecesHeld } from './ui-special.js';
 import { forgeChip } from './ui-souls.js';
@@ -151,6 +151,8 @@ function contents(ui, p) {
   // Keys for the isle's treasure chests (treasure.js).
   if (p.data.keys > 0) out.items.push({ item: 'keys', pic: '🔑', name: 'Chest Key', count: p.data.keys, facts: ['Opens a wooden chest'], does: 'Opens a wooden treasure chest on Adventure Isle.' });
   if (p.data.gkeys > 0) out.items.push({ item: 'gkeys', pic: '👑', name: 'Golden Key', count: p.data.gkeys, facts: ['Opens a golden chest'], does: 'Opens the golden chest on Adventure Isle, full of coins, with a diamond and a potion — and the first on each island has a part of a soul weapon in it!' });
+  // For the isle to play itself (auto/pilot.js).
+  if (p.data.autos > 0) out.items.push({ item: 'autos', pic: AUTO_TOKEN.icon, name: AUTO_TOKEN.name, count: p.data.autos, facts: ['Plays one stage'], does: AUTO_TOKEN.does });
   // Special bricks and dreamcatchers, to build with.
   out.items.push(...piecesHeld(ui, p));
   // The basket's treasures, as the island's basket shows them (ui.js

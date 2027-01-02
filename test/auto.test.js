@@ -12,7 +12,11 @@ import * as B from '../public/js/shared/blocks.js';
 import { foeAt, foeBox, FOES, stompable } from '../public/js/shared/book/foes.js';
 import { HERO, makeHero, MOVE, overlaps, stepHero } from '../public/js/shared/book/hero.js';
 import { bookLevel } from '../public/js/shared/book/stories/index.js';
+import { CHAPTERS, stagesOf } from '../public/js/shared/isle-story.js';
+import { addProgress, keptProfile, mergeProfiles } from '../public/js/shared/keeper.js';
+import { AUTO_TOKEN } from '../public/js/shared/shop.js';
 import { World } from '../public/js/shared/world.js';
+import { Profile } from '../public/js/profile.js';
 import { waysOf } from '../public/js/auto/nod.js';
 import { NOD_KEYS, nodWorld } from '../public/js/shared/nod/worlds/index.js';
 
@@ -163,7 +167,7 @@ test('your own hands come first, and only on the isle does it play', () => {
   let now = 50000;
   performance.now = () => now;
   try {
-    const g = { shared: true, adventure: { duel: null }, hp: 100, maxHp: 100, dizzy: false, profile: { data: { potions: 1 } }, drank: 0, drink: () => g.drank++ };
+    const g = { shared: true, code: 'AAAA', adventure: { duel: null, journey: 1, stage: 1, story: { key: 'shore' } }, hp: 100, maxHp: 100, dizzy: false, profile: { data: { potions: 1, beaten: ['shore'], autos: 1, autoAt: '' }, useAuto: () => true }, drank: 0, drink: () => g.drank++ };
     const input = { jump: false, run: false, down: false, bop: false, keys: new Set(), way: { x: 0, y: 0 }, readMove: () => input.way };
     const pilot = new Pilot({ ui: { game: g, modalOpen: false }, input, renderer: { view: { yaw: 0 }, camDist: 8 } });
     pilot.pick = () => ({ fits: () => true, step: () => ({ x: 0, z: -1, jump: true, run: true }) });
@@ -189,6 +193,60 @@ test('your own hands come first, and only on the isle does it play', () => {
   } finally {
     performance.now = real;
   }
+});
+
+test('it plays only a stage you have beaten, for one token each, and stops at one you have not', () => {
+  const g = (stage) => ({ shared: true, code: `ISLE${stage}`, adventure: { duel: null, journey: 1, stage, story: { key: CHAPTERS[stage - 1].key } }, hp: 100, maxHp: 100, profile: p });
+  const p = new Profile('auto-test');
+  const input = { jump: false, run: false, down: false, bop: false, keys: new Set(), readMove: () => ({ x: 0, y: 0 }) };
+  const ui = { game: g(1), modalOpen: false };
+  const pilot = new Pilot({ ui, input, renderer: { view: { yaw: 0 }, camDist: 8 } });
+  pilot.pick = () => ({ fits: () => false, step: () => ({ jump: true }) });
+  const said = [];
+  pilot.refused = (why) => said.push(why);
+  pilot.changed = (on, why) => said.push(on ? 'on' : why || 'off');
+  const plays = () => pilot.drive(ui.game, input, 0.016) !== input;
+  // Never beaten; then beaten, and no token; then one of each.
+  assert.deepEqual([pilot.toggle(), pilot.on], [true, false]);
+  p.beat('shore');
+  pilot.toggle();
+  assert.equal(p.buyAutos(), false, 'no coins, no token');
+  p.earn(AUTO_TOKEN.price * 2);
+  assert.equal(p.buyAutos(2), true);
+  assert.deepEqual([p.data.autos, p.data.coins], [2, 0]);
+  pilot.toggle();
+  assert.deepEqual(said, ['new', 'token', 'on']);
+  assert.ok(plays() && plays());
+  assert.equal(p.data.autos, 1, 'one for the stage');
+  // Off and on again, and the same stage come back to: paid already.
+  pilot.toggle();
+  pilot.toggle();
+  assert.ok(plays());
+  assert.equal(p.data.autos, 1);
+  // The next one, beaten too; and the one after it, which is not.
+  p.beat(CHAPTERS[1].key);
+  ui.game = g(2);
+  assert.ok(plays());
+  assert.equal(p.data.autos, 0);
+  ui.game = g(3);
+  assert.equal(plays(), false);
+  assert.deepEqual([pilot.on, said.at(-1)], [false, 'new']);
+  // Beaten, and the tokens all gone.
+  p.beat(CHAPTERS[2].key);
+  pilot.toggle();
+  assert.deepEqual([pilot.on, said.at(-1)], [false, 'token']);
+});
+
+test('tokens and the stages beaten are kept at the keeper, and an episode told before they were counts as beaten', () => {
+  const first = CHAPTERS.slice(0, stagesOf(1)).map((c) => c.key);
+  assert.deepEqual(keptProfile({ stats: { toldstar: 1 } }).beaten, first);
+  assert.deepEqual(keptProfile({ stats: { toldstar: 1 }, beaten: ['shore', 'rubbish'] }).beaten, ['shore']);
+  assert.deepEqual([keptProfile({}).beaten, keptProfile({ autos: -2 }).autos], [[], 0]);
+  const here = { name: 'Keen Owl', autos: 5, beaten: [first[1]], changedAt: 1 };
+  const there = { name: 'Keen Owl', autos: 2, beaten: [first[0]], changedAt: 2 };
+  for (const both of [mergeProfiles(here, there), mergeProfiles(there, here)]) assert.deepEqual([both.autos, both.beaten], [2, first.slice(0, 2)]);
+  const added = addProgress(here, there);
+  assert.deepEqual([added.autos, added.beaten], [7, first.slice(0, 2)]);
 });
 
 test('there is a way on from every world of a dream of the Land of Nod to each of its nightmares', () => {

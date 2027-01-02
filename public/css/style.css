@@ -1476,6 +1476,10 @@ img.dream,
   font-size: 0.95rem;
 }
 
+.auto-button.locked {
+  opacity: 0.6;
+}
+
 .auto-button.on {
   background: linear-gradient(#8ff0b4, #45c97f);
   color: #0d4526;

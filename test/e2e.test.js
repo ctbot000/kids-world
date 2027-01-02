@@ -23,6 +23,7 @@ import { KEYS as PIANO_KEYS, songOf } from '../public/js/shared/piano.js';
 import { CHANNELS } from '../public/js/shared/tv.js';
 import { latestNews, NEWS } from '../public/js/news.js';
 import { CHAPTERS, firstStage, stagesOf } from '../public/js/shared/isle-story.js';
+import { AUTO_TOKEN } from '../public/js/shared/shop.js';
 import { MONSTER_LOG } from '../public/js/shared/stickers.js';
 import { CLASS_SIZE } from '../public/js/shared/school.js';
 import { QUESTION_BANKS, questionKey, QUIZ_LEVELS } from '../public/js/shared/quiz.js';
@@ -9919,6 +9920,27 @@ test('Adventure Isle plays itself with 🤖 Auto on, and your own hands come fir
     await page.evaluate(() => window.kidsWorld.ui.closeModal());
     await until(page, () => !document.getElementById('btn-auto').hidden);
     assert.equal(await page.$eval('#btn-auto', (el) => el.getAttribute('aria-pressed')), 'false');
+    // Not a stage beaten before; then it is, and there is no token for it.
+    assert.match(await page.$eval('#btn-auto', (el) => el.textContent), /🔒/);
+    await page.click('#btn-auto');
+    await until(page, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Beat this one yourself first')));
+    await page.evaluate((key) => window.kidsWorld.isle.beat(key), CHAPTERS[0].key);
+    await page.click('#btn-auto');
+    await until(page, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('You need an Auto Token')));
+    assert.equal(await page.evaluate(() => window.kidsWorld.pilot.on), false);
+    // Two bought at the isle's shop (five are too dear).
+    await page.evaluate((n) => {
+      window.kidsWorld.isle.earn(n);
+      window.kidsWorld.ui.shopDialog();
+    }, AUTO_TOKEN.price * 2);
+    for (const left of [1, 2]) {
+      await page.evaluate((price) => {
+        const card = [...document.querySelectorAll('#modal .shop-card')].find((c) => c.textContent.includes('Auto Token'));
+        [...card.querySelectorAll('button')].find((b) => b.textContent === `Buy one (🪙 ${price})`).click();
+      }, AUTO_TOKEN.price);
+      await until(page, (n) => window.kidsWorld.isle.data.autos === n, left);
+    }
+    await page.evaluate(() => window.kidsWorld.ui.closeModal());
     const camp = room.adventure.camps[0];
     const far = () => page.evaluate((c) => Math.hypot(window.kidsWorld.game.me.body.x - c.x, window.kidsWorld.game.me.body.z - c.z), { x: camp.x, z: camp.z });
     const before = await far();
@@ -9931,7 +9953,9 @@ test('Adventure Isle plays itself with 🤖 Auto on, and your own hands come fir
     await until(page, () => window.kidsWorld.pilot.busy);
     await page.keyboard.up('KeyS');
     await until(page, () => window.kidsWorld.pilot.on && !window.kidsWorld.pilot.busy);
-    // On to the next stage, and still playing by itself there.
+    assert.equal(await page.evaluate(() => window.kidsWorld.isle.data.autos), 1, 'one for the stage');
+    // On to the next stage, beaten before too: still playing by itself there.
+    await page.evaluate((key) => window.kidsWorld.isle.beat(key), CHAPTERS[1].key);
     const isle = games.publicAdventure;
     room.adventure.win(room.monsters);
     isle.tick();
@@ -9939,6 +9963,7 @@ test('Adventure Isle plays itself with 🤖 Auto on, and your own hands come fir
     await page.evaluate((code) => window.kidsWorld.ui.gameHandlers.nextStage(code), isle.room.code);
     await until(page, (code) => window.kidsWorld.session?.started && window.kidsWorld.game?.code === code && window.kidsWorld.game.world, isle.room.code);
     await until(page, () => window.kidsWorld.pilot.on && window.kidsWorld.pilot.driver?.doing);
+    assert.equal(await page.evaluate(() => window.kidsWorld.isle.data.autos), 0, 'and one for that');
     await page.keyboard.press('KeyU');
     await until(page, () => document.getElementById('btn-auto').getAttribute('aria-pressed') === 'false');
     assert.equal(await page.evaluate(() => window.kidsWorld.pilot.on), false);
@@ -10008,6 +10033,7 @@ test('the isle’s intro plays the first time you come, before its story, and th
     await heldShow(page);
     assert.match(await page.$eval('.soul-show', (el) => el.textContent), /You got the ticket to Episode 2!🎫 Rainbow TicketIt lets you into Episode 2, The Rainbow of Adventure Isle/);
     assert.deepEqual(await page.evaluate(() => [window.kidsWorld.isle.data.stats.toldstar, window.kidsWorld.profile.data.stats.toldstar]), [1, 0], 'counted in the isle’s own world of you');
+    assert.deepEqual(await page.evaluate(() => window.kidsWorld.isle.data.beaten), [CHAPTERS[stagesOf(1) - 1].key], 'and this stage is one beaten, for 🤖 Auto');
     assert.equal(await page.evaluate((code) => window.kidsWorld.game.code === code, room.code), true, 'held while it shows, too');
     await page.evaluate(() => (window.kidsWorld.ui.nextGo.left = 60));
     await clickButton(page, 'Hooray!', '.soul-show');

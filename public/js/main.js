@@ -123,7 +123,9 @@ const input = new Input(canvas, document.getElementById('joystick'));
 const ui = new UI({ profile, isle, sound, atlas, input });
 // 🤖 Adventure Isle played by itself, while it is switched on.
 const pilot = new Pilot({ ui, input, renderer });
-pilot.changed = (on) => ui.autoNews(on);
+pilot.changed = (on, why) => ui.autoNews(on, why);
+pilot.refused = (why) => ui.autoRefused(why);
+pilot.spent = (left) => ui.autoSpent(left);
 ui.pilot = pilot;
 // Copies of your islands and of you go to the keeper whenever it is online,
 // and logged in, what your other devices sent comes back — the isle's own

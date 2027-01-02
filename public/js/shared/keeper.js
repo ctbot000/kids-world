@@ -77,7 +77,8 @@ import { CHUNK } from './framing.js';
 import { addToys } from './gashapon.js';
 import { cleanDaily, laterDaily } from './daily.js';
 import { cleanGallery, joinGalleries } from './drawing.js';
-import { cleanCoins, cleanGear, cleanKeys, cleanPotions, cleanTames, COINS_MAX } from './shop.js';
+import { cleanBeaten } from './isle-story.js';
+import { AUTO_TOKENS_MAX, cleanAutoTokens, cleanCoins, cleanGear, cleanKeys, cleanPotions, cleanTames, COINS_MAX } from './shop.js';
 import { addSouls } from './souls.js';
 import { addPieces } from './special.js';
 import { addStocks } from './stocks.js';
@@ -197,7 +198,8 @@ export async function verifySignature(publicKey, peer, nonce, sig) {
 export const KEPT_MAX = 1024;
 
 // What is kept of a profile: your name and look, your basket, coins,
-// potions and gear from the shop, chest keys (the isle's own world of you), what you have done and the stickers it
+// potions and gear from the shop, chest keys, Auto Tokens and the stages
+// you have beaten (the isle's own world of you), what you have done and the stickers it
 // earned, when your name, look, basket, coins, potions or gear last
 // changed, and your gallery of drawings (drawing.js). Never your tokens,
 // which let you back into islands as yourself, nor your settings. The page
@@ -226,6 +228,8 @@ export function keptProfile(raw) {
     potions: cleanPotions(p.potions),
     keys: cleanKeys(p.keys),
     gkeys: cleanKeys(p.gkeys),
+    autos: cleanAutoTokens(p.autos),
+    beaten: cleanBeaten(p.beaten, p.stats),
     gear: cleanGear(p.gear),
     stats: numbers(p.stats, /^[a-z]{1,24}$/i, KEPT_MAX),
     stickers: numbers(p.stickers, /^[a-z-]{1,32}$/, KEPT_MAX),
@@ -302,7 +306,7 @@ export function mergeProfiles(mine, theirs) {
   const gear = cleanGear({ ...newer.gear, weapons: [...a.gear.weapons, ...b.gear.weapons] });
   // Every pet either of them had, as the newer one left it.
   const pets = { ...(newer === a ? b : a).pets, ...newer.pets };
-  return { name: newer.name, look: newer.look, pets, basket: newer.basket, coins: newer.coins, potions: newer.potions, keys: newer.keys, gkeys: newer.gkeys, gear, daily: newer.daily, changedAt: newer.changedAt, stats, stickers, gallery };
+  return { name: newer.name, look: newer.look, pets, basket: newer.basket, coins: newer.coins, potions: newer.potions, keys: newer.keys, gkeys: newer.gkeys, autos: newer.autos, beaten: cleanBeaten([...a.beaten, ...b.beaten]), gear, daily: newer.daily, changedAt: newer.changedAt, stats, stickers, gallery };
 }
 
 // Stats that are the best there has ever been, not a count to add up.
@@ -336,7 +340,7 @@ export function addProgress(player, guest) {
   gear.souls = addSouls(gear.souls, b.gear.souls);
   gear.pieces = addPieces(gear.pieces, b.gear.pieces);
   if (b.gear.brickDay > gear.brickDay) gear.brickDay = b.gear.brickDay;
-  return { stickers, stats, pets: { ...b.pets, ...a.pets }, basket, coins: Math.min(COINS_MAX, a.coins + b.coins), daily: laterDaily(a.daily, b.daily), potions: Math.min(999, a.potions + b.potions), keys: cleanKeys(a.keys + b.keys), gkeys: cleanKeys(a.gkeys + b.gkeys), gear, gallery: joinGalleries(a.gallery, b.gallery) };
+  return { stickers, stats, pets: { ...b.pets, ...a.pets }, basket, coins: Math.min(COINS_MAX, a.coins + b.coins), daily: laterDaily(a.daily, b.daily), potions: Math.min(999, a.potions + b.potions), keys: cleanKeys(a.keys + b.keys), gkeys: cleanKeys(a.gkeys + b.gkeys), autos: Math.min(AUTO_TOKENS_MAX, a.autos + b.autos), beaten: cleanBeaten([...a.beaten, ...b.beaten]), gear, gallery: joinGalleries(a.gallery, b.gallery) };
 }
 
 // What a logged-in page does with the keeper's list of the player's islands:

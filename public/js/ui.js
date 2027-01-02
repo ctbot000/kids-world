@@ -25,7 +25,7 @@ import { isNight } from './shared/env.js';
 import { isValidCode, prettyCode } from './shared/codes.js';
 import { STICKER_XP } from './shared/levels.js';
 import { boardsOf } from './shared/ranking.js';
-import { CLOTHES, canPay, diamondsIn, fixPrice, GEAR, isAimed, isBroken, levelDoes, lookWithGear, nextLevel, ownsWeapon, POTION, priceTag, SEED_PACK, seedPrice, sellPrice, statsOf, stillToFind, usesLeft, WEAPONS, WEAPONS_ABOUT, wearing, wornWeapon } from './shared/shop.js';
+import { AUTO_TOKEN, AUTO_TOKENS_MAX, CLOTHES, canPay, diamondsIn, fixPrice, GEAR, isAimed, isBroken, levelDoes, lookWithGear, nextLevel, ownsWeapon, POTION, priceTag, SEED_PACK, seedPrice, sellPrice, statsOf, stillToFind, usesLeft, WEAPONS, WEAPONS_ABOUT, wearing, wornWeapon } from './shared/shop.js';
 import { STAMPS } from './shared/stamps.js';
 import { PASSWORD_MAX, PASSWORD_MIN, passwordProblem, REPORT_TEXT_MAX, TELL_US_LEVEL, USERNAME_MAX, USERNAME_MIN, usernameProblem, WISH_TEXT_MAX } from './shared/keeper.js';
 import { ACCESSORIES, ANIMALS, CHAT_MAX, cleanChat, cleanIslandName, cleanLook, cleanName, EMOTES, BODIES, buildOf, FACES, FUR_COLORS, GENDERS, GROWN_UP, HAIR_COLORS, HAIRS, HATS, headOf, HEADS, heightOf, HEIGHTS, ISLAND_NAME_MAX, isPerson, isValidName, langOf, lookHair, lookIcon, lookTall, NAME_MAX, PET_COATS, petKind, PETS, petYours, PHRASES, randomPetName, SHIRT_COLORS, SKIN_TONES, STICKERS as STICKER_EMOJI, randomIslandName, randomName } from './shared/words.js';
@@ -2526,6 +2526,7 @@ export class UI {
         const sell = h('div', { class: 'grid shop-grid' });
         const gear = h('div', { class: 'grid shop-grid gear-grid' });
         const potions = h('div', { class: 'grid shop-grid' });
+        const autos = h('div', { class: 'grid shop-grid' });
         const weapons = h('div', { class: 'grid shop-grid gear-grid' });
         const clothes = h('div', { class: 'grid shop-grid gear-grid' });
         const seeds = h('div', { class: 'grid shop-grid' });
@@ -2694,6 +2695,29 @@ export class UI {
               p.data.coins < POTION.price ? h('span', { class: 'muted' }, `${POTION.price - p.data.coins} more coins to go!`) : null,
             ),
           );
+          // 🤖 Auto Tokens, at the isle's shop (auto/pilot.js).
+          const buyAutos = (n) =>
+            button(n === 1 ? `Buy one (🪙 ${AUTO_TOKEN.price})` : `Buy ${n} (🪙 ${AUTO_TOKEN.price * n})`, () => {
+              if (!p.buyAutos(n)) {
+                this.sound.play('no');
+                return;
+              }
+              this.sound.play('collect');
+              this.toast(AUTO_TOKEN.icon, `${n === 1 ? 'You got an Auto Token!' : `${n} Auto Tokens!`} ${p.data.autos} to use now.`);
+              this.renderAuto();
+            }, p.data.coins < AUTO_TOKEN.price * n || p.data.autos + n > AUTO_TOKENS_MAX);
+          autos.replaceChildren(
+            h(
+              'div',
+              { class: 'shop-card gear' },
+              h('span', { class: 'emoji' }, AUTO_TOKEN.icon),
+              h('b', {}, AUTO_TOKEN.name),
+              h('span', { class: 'muted' }, AUTO_TOKEN.does),
+              h('span', { class: 'muted' }, p.data.autos > 0 ? `You have ${p.data.autos} to use.` : 'Use one with the 🤖 button by your HP, or with U.'),
+              h('div', { class: 'shop-buttons' }, buyAutos(1), buyAutos(5)),
+              p.data.coins < AUTO_TOKEN.price ? h('span', { class: 'muted' }, `${AUTO_TOKEN.price - p.data.coins} more coins to go!`) : null,
+            ),
+          );
           if (farming) {
             bricks.replaceChildren(...pieceCards(this));
             seeds.replaceChildren(
@@ -2744,6 +2768,8 @@ export class UI {
             farming ? bricks : null,
             h('h3', {}, '🧪 Potions'),
             potions,
+            p === this.isle ? h('h3', {}, '🤖 Auto Tokens') : null,
+            p === this.isle ? autos : null,
             farming ? h('h3', {}, '🌱 Vegetables to plant') : null,
             farming ? h('p', { class: 'muted' }, 'Plant them on farmland (or grass) and water them: every ripe one you pick gives you two!') : null,
             farming ? seeds : null,
@@ -3158,7 +3184,7 @@ export class UI {
           card('⭕', 'Gomoku', ['At a Go Board, tap ⭕ Gomoku for five in a row: take turns, and the first to get five stones in a row — across, down or slanting — wins! Block your friend when they have three in a row with both ends open. Pip plays Gomoku with you too.']),
           card('⌨️', 'Typing', ['Put down a Computer from the toy box\'s 🛋️ Home tab, walk up to it and press ', h('kbd', {}, 'Q'), ' (or tap ⌨️ Type). In ⌨️ Typing practice, copy a line of keys or words: the next key lights up on the keyboard, coloured by the finger that types it. In 🌧️ Word Rain, words fall from the sky: type one to pop it before it lands. Three that land end the game.']),
           card('📚', 'Studying', ['Put down a Study Desk from the toy box\'s 🛋️ Home tab and sit at it (press ', h('kbd', {}, 'Q'), ' beside it, or tap Sit): your workbooks open — adding, taking away, times tables, sharing and spelling. New facts are shown to you first, then you type the answers. Miss one and you see the answer and a way to work it out, and it comes back soon. Get a fact right in four studies and you know it by heart; the bar under each workbook fills up a little with every study. Press ', h('kbd', {}, 'Q'), ' (or tap Study) to open them again, and walk to get up.']),
-          card('🤖', 'Auto', ['On 🌟 Adventure Isle, press ', h('kbd', {}, 'U'), ' (or tap 🤖 Auto by your HP) and you play by yourself: you walk, fight, free the camps, beat the boss and go on to the next stage, in every episode. Move or jump whenever you like, and it carries on a moment after you stop. It drinks a 🧪 potion of yours when your HP is low. Key quizzes and treasure chests are left for you! Press it again to stop.']),
+          card('🤖', 'Auto', ['On 🌟 Adventure Isle, press ', h('kbd', {}, 'U'), ' (or tap 🤖 Auto by your HP) and you play by yourself: you walk, fight, free the camps, beat the boss and go on to the next stage, in every episode. Move or jump whenever you like, and it carries on a moment after you stop. It only plays stages you have beaten before, and each stage takes one Auto Token (🪙 2,000 in the isle’s 🛒 shop). It drinks a 🧪 potion of yours when your HP is low. Key quizzes and treasure chests are left for you! Press it again to stop.']),
           card('🔑', 'Key quizzes', ['On 🌟 Adventure Isle, each camp you help free gives you one quiz, at the level you pick: one question, one try, and the right answer is a 🔑 key to a treasure chest. Win a whole stage for one quiz for a 👑 golden key, which opens the golden chest. A quiz comes up by itself; if you shut it, the 🔑 button over the hotbar brings it back.']),
           card('⚒️', 'Soul weapons', ['Nine weapons no shop sells, one for each episode of 🌟 Adventure Isle. Each lies in pieces in the 👑 golden chests of its episode (on Melody Isle’s concert stages, the chests standing about the stage, opened between songs): the first you open on each island has a part for you — any of them, so maybe one you have already (melt one to spare for 🪙 coins). Very rarely a 🧰 wooden chest has one too! With every part, put it together at the ⚒️ Soul Forge, in the isle’s 🎒 backpack or 🛒 shop. Then its soul wakes: beat it on your own, rolling (', h('kbd', {}, 'Shift'), ' or 💨) just as a blow lands and bopping back what it throws or what flashes, and the weapon is yours. It never wears out, but every swing takes ⚡ stamina (the blue bar by your HP): five in a row, and then catch your breath a moment while it comes back. And two of yours combine into one that is mightier still!']),
           card('🌟', 'The shared isle', ['The 🌟 Adventure Isle button goes straight to one island everybody conquers together — anyone can come, and the more of you there are, the sooner its bosses go pop. Its story has nine episodes, most with a film at their start and their end. In the first, 📖 The Star of Adventure Isle, King Grumble broke the lighthouse’s Star into twelve Star Shards and gave them to his captains to keep, and every stage is a chapter with a map of its own — Shipwreck Shore, the Whispering Woods, Frostpeak Pass, Candy Canyon, Sunscorch Dunes, Misty Marsh, the Crystal Caverns, Haunted Hollow, Ember Mountain, Cogwheel City, the Stormcloud Spires and his castle on Gloom Rock. Free the camps one after another along the way: each one freed opens the gate on to the next (there is no way round a gate: swim round one, and back you go), and at the end waits the chapter’s boss — one of King Grumble’s eleven captains, or at the very last the King himself — each with moves of its own: run out of the red rings, step aside when it charges, jump when it stomps! Pop it for a Star Shard — then 🏆 everyone’s results show what each of you did for the stage, and pay each of you coins and diamonds by how much you helped — and the next chapter is up, harder — after the fireworks everyone there goes on to it by themselves (or tap Go now). The higher stages fight back: flags slide down while monsters hold them, monsters ambush you half way up a flag, and things come down on the way between the camps. Pop King Grumble on its last stage and everyone there gets the 🎫 Rainbow Ticket, to keep — the only way into the second episode, 🌈 The Rainbow of Adventure Isle, which begins there and then: his big sister Queen Grizzle caught the rainbow in her great grey umbrella and hid its seven colours in the Rainbow Lands — the Tulip Fields, Maple Ridge, the Honeycomb Hills, Tangle Jungle, Bubble Lagoon, Moonbeam Moor and Violet Vale — each with a boss of its own, and every one you pop brings a colour back. Pop Queen Grizzle at its end and everyone there gets the 🧭 Wild Isle Compass, the only way into the third episode, 🏞️ The Wild Isle: an island far out to sea that is not made of bricks at all — real rocks, real trees, real waves and real animals — where Old Murk, the Fog Wolf, has stolen its five Sunstones and given them to the biggest creatures there: Driftwood Bay, Deepwood Forest, Thunder Falls, Snowcap Ridge, and Murk Fen, where he waits in his tower. Pop Old Murk and everyone there gets the 🪶 Magpie Feather, the only way into the fourth episode, 🔔 The Golden Bells, which is another kind of adventure altogether: no camps, no gates, and no monsters but the flyers keeping watch over his challenges. Jinx the Magpie has carried off the isle’s five Golden Bells and locked each in a cage on one of his Puzzle Isles — Bellbuoy Bay, Henhouse Hills, Topsy Gardens, Kite Cliffs and his own Magpie’s Nest — with a lock for each of his challenges there, to beat in any order you like: find the shinies he dropped (they glint!), climb to a golden key at the top of something tall, catch a cheeky monkey (it runs out of puff), lead lost chicks or sheep home, light every bonfire at once, sing back the Singing Stones’ tune, and at the very last, dazzle Jinx with his own beacons and catch him. Catch Jinx and everyone there gets the 🗺️ Toon Isle Map, the only way into the fifth episode, ☁️ Toon Isle: the biggest islands of all, drawn as a cartoon and hidden under Baron Bluster’s Cloud Blanket until somebody gets there — then the clouds roll back for everyone. His Storm Gang fights in battles, not camps: ambushes that shut you in a ring of thorns, wave after wave; beacons to keep alight while they storm them; Storm Nests to burst; Big Bads to hunt across the island (follow them when they run off to rest); and gangs roaming the paths. Win every battle to light each island’s Sky Lantern — Lollipop Bay, Toadstool Woods, Rumble Canyon, Snowball Peaks, and Thunder Top, where you zap the Baron down off his cloud with his own lightning rods. Pop Baron Bluster and everyone there gets the 🛏️ Cloud Pillow, the only way into the sixth episode, 🌙 The Land of Nod, which has no island in it at all, and not one block: every dream is a sky of little worlds of any shape, and each has a down of its own, so you can walk right round every one of them; step on a spring and it flings you to the next. The Night Mare has trampled five dreams into nightmares — Pillow Moons, Pumpkin Skies, the Music Box, Tick-Tock Skies and the Dark Side — and here it is not how strong your weapon is that counts: her frights guard themselves, and each has a way in. Roll (Shift, or 💨) just as a blow lands, bop back what is thrown or what flashes, jump and bop to slam down, trick them into things — then bop while they are dizzy, and once your five ★ are full, let a ✨ Brave Burst out (', h('kbd', {}, 'V'), ')! Every nightmare over lights a lamp round the dream’s night-light; light them all, and its golden spring flings you up to the boss. Calm the Night Mare and everyone there gets the 📕 Bedtime Storybook, the only way into the seventh episode, 📖 The Storybook: open it and you fall in, on to the page, where everything is flat — only left and right, and up and down — drawn as paper cut-outs, you too. Run, jump (hold it to go higher) and drop through planks; land on Count Inkblot’s foes to pop them (never on a prickly one: bop those), ride what floats and flies, bounce on springs, pick up ⭐ stars and light every 🔖 bookmark to keep everyone’s place, and at the end of each story land on its boss while it is weak — Hopscotch Meadow, Paper Boat Harbor, Once-upon Castle, Twinkle Sky and Inkwell Keep, where the Count himself waits. Pop Count Inkblot and everyone there gets the 🔭 Explorer’s Spyglass, the only way into the eighth episode, 🏛️ The Lost Kingdom, where nothing is a toy — real stone, real water, real light: Gloomwing the dragon stole the five Heartstones that kept the kingdom of Eldermere bright and gave each to a great beast to guard, in the Verdant Ruins, Glimmer Lagoon, Ashfall Canyon, the Frostspire Peaks and the Gloomspire Citadel. Pop Gloomwing and everyone there gets the 🎟️ Concert Ticket, the only way into the ninth episode, 🎶 Melody Isle, where Lord Humdrum has rolled up all the music into five Golden Notes, and you play it back: on every stage a band plays four songs, and notes slide down four lanes to a line — press D, F, J or K (or the arrows, or tap the pads) just as each one gets there, and hold a long one down to its end. Everybody plays at once, and a song is got right once anybody’s music meter ends up past its ⭐; the last song is the boss’s, who plays a bit for you to play back — every note played back knocks off its hearts, but every one missed knocks off your HP — at Bongo Beach, the Whistling Woods, Oompah Square, Disco Moon and Humdrum Hall. Only winning over Lord Humdrum on the very last stage starts the story over, on a new journey — but you can start a new game any time, from stage 1 or, with your ticket, straight from a later episode (🆕 New game in the island’s card, or from 🌟 Adventure Isle on the title), and the other games keep going, each at its own stage. It is an adventure on foot: its toy box stays shut, and you cannot fly on your own there. And it is a world of its own: the ⭐ XP and level you earn, the coins, treasures and gear you have there are the isle’s, apart from yours everywhere else — kept at the island keeper as yours is, and ranked on boards of their own.']),
@@ -5627,22 +5653,49 @@ export class UI {
     this.renderPotion();
   }
 
-  // The 🤖 button, on Adventure Isle only: lit while it plays by itself.
-  // Whether it is there.
+  // The 🤖 button, on Adventure Isle only: lit while it plays by itself, with
+  // how many tokens you have, and dim with a 🔒 on a stage you have not beaten
+  // yet. Whether it is there.
   renderAuto() {
     const el = $('btn-auto');
     const there = Boolean(this.pilot?.can(this.game));
     el.hidden = !there;
+    if (there) {
+      const fresh = this.pilot.barred(this.game) === 'new';
+      const n = this.game.profile.data.autos;
+      el.classList.toggle('locked', fresh);
+      el.querySelector('.auto-face').textContent = fresh ? '🔒' : '🤖';
+      el.querySelector('.auto-word').textContent = fresh ? ' Auto' : ` Auto · ${n}`;
+      el.setAttribute('aria-label', fresh ? 'Auto: only on a stage you have beaten before' : `Auto: play by itself (${n} ${n === 1 ? 'token' : 'tokens'} left)`);
+    }
     el.classList.toggle('on', there && this.pilot.on);
     el.setAttribute('aria-pressed', String(there && this.pilot.on));
     return there;
   }
 
-  // The automatic mode switched on or off.
-  autoNews(on) {
+  // Not switched on: why not (pilot.js barred).
+  autoRefused(why) {
+    this.sound.play('no');
+    this.toast('🤖', why === 'new' ? 'Auto only plays stages you have beaten before. Beat this one yourself first!' : `You need an Auto Token: 🪙 ${AUTO_TOKEN.price} each in the 🛒 shop. One plays a whole stage.`);
+  }
+
+  // A token spent on this stage.
+  autoSpent(left) {
+    this.renderHp();
+    this.toast('🤖', `One Auto Token used for this stage. ${left || 'None'} left.`);
+  }
+
+  // The automatic mode switched on or off — by itself, when this stage is not
+  // one it may play (why: pilot.js barred).
+  autoNews(on, why = '') {
     this.sound.play('ui');
     this.renderHp();
     if (!this.game) return;
+    if (why) {
+      this.toast('🤖', why === 'new' ? 'Auto is off: you have not beaten this stage yet, so this one is yours to play!' : `Auto is off: no Auto Tokens left. Get more in the 🛒 shop, 🪙 ${AUTO_TOKEN.price} each.`);
+      this.keyOfferNews();
+      return;
+    }
     this.toast('🤖', on ? `Auto is on: you play by yourself! Move whenever you like, and ${this.input.touchMode ? 'tap 🤖' : 'press U'} to stop.` : 'Auto is off: over to you!');
     if (!on) this.keyOfferNews();
   }

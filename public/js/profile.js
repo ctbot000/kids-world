@@ -12,7 +12,8 @@ import { addToGallery, cleanGallery, removeFromGallery } from './shared/drawing.
 import { drawToy, GASHA_PRICE, MONSTER_FIGURES, MONSTER_PRICE, TOY_MAX, TOYS, toysFound } from './shared/gashapon.js';
 import { mergeProfiles } from './shared/keeper.js';
 import { progressOf } from './shared/levels.js';
-import { CLOTHES, canPay, cleanCoins, cleanGear, cleanTames, cleanKeys, cleanPotions, COINS_MAX, KEYS_MAX, fixPrice, ISLAND_PRICE, isAimed, isBroken, ladderOf, lookWithGear, nextLevel, ownedAimed, ownedWeapons, ownsWeapon, POTION, sale, SEED_PACK, seedPrice, usesLeft, WEAPONS, weaponOf, wornWeapon } from './shared/shop.js';
+import { cleanBeaten } from './shared/isle-story.js';
+import { AUTO_TOKEN, AUTO_TOKENS_MAX, cleanAutoTokens, CLOTHES, canPay, cleanCoins, cleanGear, cleanTames, cleanKeys, cleanPotions, COINS_MAX, KEYS_MAX, fixPrice, ISLAND_PRICE, isAimed, isBroken, ladderOf, lookWithGear, nextLevel, ownedAimed, ownedWeapons, ownsWeapon, POTION, sale, SEED_PACK, seedPrice, usesLeft, WEAPONS, weaponOf, wornWeapon } from './shared/shop.js';
 import { buying, companiesHeld, marketsHeld, oldSharesPaid, selling, splitting } from './shared/stocks.js';
 import { addPieces, cleanLent, PIECE_MAX, pieceInfo } from './shared/special.js';
 import { canForge, drawPart, forge, fuse, MELT_COINS, meltPart, partsFound, pickedSoul, SOUL_KEY, soulsIn, soulWeapon, split, takePart, tradeParts, winSoul } from './shared/souls.js';
@@ -54,6 +55,12 @@ function clean(raw) {
     // Golden keys, for the isle's golden chests: earned only by the quiz
     // after a whole stage is won.
     gkeys: cleanKeys(p.gkeys),
+    // 🤖 Auto Tokens (shop.js AUTO_TOKEN), and the chapters of the isle's
+    // story you have beaten, where they can be used: the isle's too.
+    autos: cleanAutoTokens(p.autos),
+    beaten: cleanBeaten(p.beaten, p.stats),
+    // The stage the last token went on (useAuto). Kept on this device only.
+    autoAt: typeof p.autoAt === 'string' ? p.autoAt.slice(0, 60) : '',
     gear: cleanGear(p.gear),
     stats,
     stickers: p.stickers && typeof p.stickers === 'object' ? p.stickers : {},
@@ -298,6 +305,35 @@ export class Profile extends EventTarget {
     this.data.potions += count;
     this.shopped();
     return true;
+  }
+
+  // 🤖 Auto Tokens (shop.js AUTO_TOKEN): whether it happened.
+  buyAutos(n = 1) {
+    const count = Number.isInteger(n) && n > 0 ? n : 0;
+    const price = AUTO_TOKEN.price * count;
+    if (!count || this.data.autos + count > AUTO_TOKENS_MAX || this.data.coins < price) return false;
+    this.data.coins -= price;
+    this.data.autos += count;
+    this.shopped();
+    return true;
+  }
+
+  // One spent on a stage (at: which, on which island), unless the last one
+  // went on that very stage: whether it may be played by itself now.
+  useAuto(at) {
+    if (this.data.autoAt === at) return true;
+    if (this.data.autos < 1) return false;
+    this.data.autos--;
+    this.data.autoAt = at;
+    this.shopped();
+    return true;
+  }
+
+  // A chapter of the isle's story beaten (its key).
+  beat(key) {
+    if (this.data.beaten.includes(key)) return;
+    this.data.beaten = cleanBeaten([...this.data.beaten, key]);
+    this.shopped();
   }
 
   // A pack of a vegetable to plant (shop.js SEED_PACK), into the basket.
