@@ -11,7 +11,7 @@
 // optional close(), hands every decoded message to receive(), and calls
 // tick() about ten times a second.
 
-import { AdventureSim, cleanStage, DIZZY_MS, freeCells, HAZARD, HELP_REACH, helpHp, retireCamps, stageResults } from './adventure.js';
+import { AdventureSim, cleanStage, DIZZY_MS, freeCells, HAZARD, HELP_REACH, helpHp, PORTAL_NEAR, retireCamps, stageResults } from './adventure.js';
 import { ArcadeSim, gameOfBlock, keyOf, REACH } from './arcade.js';
 import { BUILD_REACH, DefenseSim } from './defense.js';
 import { HideSeekSim } from './hideseek.js';
@@ -920,6 +920,9 @@ export class Room {
       case 'go':
         this.goOp(conn, p, msg);
         break;
+      case 'portal':
+        this.portalOp(p, msg);
+        break;
       case 'nod':
         this.nodOp(conn, p, msg);
         break;
@@ -1251,6 +1254,8 @@ export class Room {
       ...(this.fleeting ? { fleeting: true } : {}),
       // A conquered stage of it: where everyone goes on to (server/adventure.js).
       ...(this.next ? { next: this.next } : {}),
+      // And the portals there already open (portalOp).
+      ...(this.portals?.length ? { portals: this.portals } : {}),
       // What has been spent on a Grow Island all told.
       ...(isGrow(this.world) ? { spent: this.spent } : {}),
     });
@@ -2441,6 +2446,19 @@ export class Room {
     const spots = dream ? nodLootSpots(dream.space, from, things.length, rand) : lootSpots(this.world, from, things.length, rand, { fallback: { x: p.s[0], y: p.s[1], z: p.s[2] } });
     const made = this.loot.add(things, spots, to, now, everyone ? BOSS_LOOT_MS : undefined);
     return made.map(packLoot);
+  }
+
+  // A portal to the next stage opening by someone (portal-view.js), this one
+  // won: told to everyone, so friends there have the same one. Never one near
+  // another, far from whoever opens it, nor past so many.
+  portalOp(p, msg) {
+    const at = msg.at;
+    if (!this.next || !Array.isArray(at) || at.length !== 3 || !at.every(finite)) return;
+    const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    this.portals ??= [];
+    if (this.portals.length >= 16 || far(at, p.s) > 12 || this.portals.some((o) => far(at, o) < PORTAL_NEAR)) return;
+    this.portals.push([...at]);
+    this.broadcast({ t: 'portal', at });
   }
 
   // Someone walked up to what lies there (ids): theirs, if they are near

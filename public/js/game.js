@@ -49,6 +49,7 @@ import { isBookKey } from './shared/book/stories/index.js';
 import { GigGame } from './gig/gig-game.js';
 import { isGigKey } from './shared/gig/index.js';
 import { LootView } from './loot-view.js';
+import { PortalView } from './portal-view.js';
 import { compass } from './minimap.js';
 import { SantaView } from './santa-view.js';
 import { JEWELS } from './shared/loot.js';
@@ -460,6 +461,8 @@ const LAVA_COLORS = ['#ff7a26', '#ffb13d', '#ff5a1f', '#ffd23f', '#e8481c'];
 const BEAST_SOUND = { rattle: 'rattle', stinger: 'hiss', wolf: 'growl', hawk: 'caw', mimic: 'chomp', goldmimic: 'chomp', woodmimic: 'chomp', oak: 'bellow', wizard: 'chant', hydra: 'hiss', cyclops: 'bellow', rex: 'roar' };
 // How long after the isle's last stage is won its ending film starts (ui.js).
 const ENDING_AFTER_MS = 3500;
+// (It waits for a window open just then to be closed, this long at most.)
+const ENDING_WAIT_MS = 100_000;
 // A stage won: everyone's results come up this long after (once the news
 // of it has had its moment and its toasts are gone; at the end of an
 // episode, as the ending film ends), and the golden key quiz this long
@@ -546,6 +549,8 @@ export class Game extends EventTarget {
     this.flung = [];
     // What popped monsters dropped, lying about (loot-view.js).
     this.loot = new LootView(this);
+    // The portal to the isle's next stage, this one won (portal-view.js).
+    this.portal = new PortalView(this);
     // What has come of it to you lately (lootShown): a run of coins sounds
     // higher and higher.
     this.lootRun = { n: 0, at: 0 };
@@ -609,6 +614,8 @@ export class Game extends EventTarget {
     // The episode whose ticket you have just been given (islandWon), until
     // the page has shown it to you (ui.js ticketDialog); 0 for none.
     this.ticketWon = 0;
+    // An episode's ending film still to come, until then at the latest.
+    this.endingBy = 0;
     this.quiz = null;
     // A dream of the Land of Nod (nod/nod-game.js), on a chapter of the isle's
     // sixth episode: it takes over moving, fighting and the camera (null on
@@ -1171,6 +1178,10 @@ export class Game extends EventTarget {
       case 'next':
         this.setNextStage(msg);
         break;
+      // A portal there opened by a friend (or by you).
+      case 'portal':
+        this.portal.news(msg.at);
+        break;
       // A new game of the isle started, kept apart from this one (server/
       // adventure.js newRun): where it is, to go there (main.js), or why not.
       case 'isle-run':
@@ -1461,6 +1472,7 @@ export class Game extends EventTarget {
     // What popped monsters dropped, lying about as you come (room.js loot),
     // once it is known which way is up here.
     this.loot.reset(msg.loot ?? []);
+    this.portal.reset(msg.portals);
     this.santa.reset(msg.santa ?? null, again);
     this.setEnv(msg.env);
     this.renderer.fires.reset(this.world, msg.fires ?? []);
@@ -4460,14 +4472,17 @@ export class Game extends EventTarget {
       this.emit('toast', { icon: ticket.icon, text: `You got the ${ticket.name}! It lets you into Episode ${this.ticketWon} of Adventure Isle, and it is yours to keep.` });
     }
     // The end of an episode: its ending, once the fireworks have had a moment (ui.js).
-    if (story?.final) setTimeout(() => this.adventure === adv && this.emit('ending'), ENDING_AFTER_MS);
+    if (story?.final) {
+      this.endingBy = now + ENDING_WAIT_MS;
+      setTimeout(() => this.adventure === adv && this.emit('ending'), ENDING_AFTER_MS);
+    }
     else this.emit('toast', { icon: '👑', text: nod ? `${what} Sweet dreams in ${story.name}.` : `${what} ${this.world?.name ?? 'The island'} is free!${story ? '' : thanks}` });
     this.emit('adventure');
   }
 
   // The shared isle's stage conquered, the next one is up: { code, stage }
-  // of its island (server/adventure.js), where the page takes you on to by
-  // itself in a little while (ui.js). Says 'next-stage'.
+  // of its island (server/adventure.js), where the portal that opens by you
+  // leads (ui.js, portal-view.js). Says 'next-stage'.
   setNextStage(msg) {
     const code = typeof msg?.code === 'string' && isValidCode(msg.code) && msg.code !== this.code ? msg.code : '';
     this.nextStage = code ? { code, stage: cleanStage(msg.stage) } : null;
@@ -4859,6 +4874,7 @@ export class Game extends EventTarget {
   // going round the head of anyone dizzy, and the quizzes a conquered island
   // comes offering once the fireworks have had their moment.
   updateAdventure(dt) {
+    this.portal.update(dt);
     const adv = this.adventure;
     const now = performance.now();
     const keyOffer = this.keyOffers[0];
@@ -10898,6 +10914,7 @@ export class Game extends EventTarget {
     for (const id of [...this.monsters.keys()]) this.renderer.removeMonster(id);
     this.clearFlung();
     this.loot.clear();
+    this.portal.shut();
     this.santa.clear();
     this.santaTarget = null;
     this.renderer.clearFlags();

@@ -78,6 +78,13 @@ export class NodDriver {
     this.way = null;
   }
 
+  // Into the portal to the next dream (pilot.js leave).
+  walkTo(at) {
+    this.doing = 'portal';
+    this.way = sub(at, this.nod.w);
+    return { move: this.keys(), run: false };
+  }
+
   step(now, dt) {
     const { g, nod } = this;
     const { fight, w } = nod;

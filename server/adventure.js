@@ -368,7 +368,7 @@ export class PublicAdventure {
     run.playedAt = now;
     run.keptPlayed = now;
     const next = { code: run.entry.code, stage: start };
-    this.retire(run, now, `This game of ${PUBLIC_ISLAND_NAME} starts over from stage 1! 🌟 Off you all go there in a moment.`, done, next);
+    this.retire(run, now, `This game of ${PUBLIC_ISLAND_NAME} starts over from stage 1! 🌟 Step into the portal to go there.`, done, next);
     this.keep();
     this.say(`game ${run.id} started over at ${stageName(start, true)} (code ${next.code}).`);
     return next;
@@ -389,7 +389,7 @@ export class PublicAdventure {
     }
     const to = this.runs[0];
     const next = { code: to.entry.code, stage: to.stage };
-    const text = `This game of ${PUBLIC_ISLAND_NAME} is over — off you all go to another one in a moment!`;
+    const text = `This game of ${PUBLIC_ISLAND_NAME} is over — step into the portal to go on to another one!`;
     this.retire(run, now, text, run.entry, next);
     // Its islands of stages won before, and anyone still on them, go the same way.
     for (const r of run.retired) {
@@ -434,7 +434,7 @@ export class PublicAdventure {
       const adv = room.adventure;
       if (adv?.won) {
         // The next stage's island first, so everyone on this one can be told
-        // where it is: their pages fly them on there by themselves (ui.js).
+        // where it is: a portal to it opens by each of them (ui.js).
         const done = run.entry;
         const won = chapterOf(run.stage);
         const last = run.stage >= STAGES;
@@ -448,7 +448,7 @@ export class PublicAdventure {
           this.retire(run, now, `${won.episode.title} is told! ${to.episode.icon} The story goes on with Episode ${to.episode.n}, ${to.episode.title} — come along when you are ready!`, done, next);
           this.say(`game ${run.id}: episode ${won.episode.n} conquered; ${stageName(next.stage, true)} is up (code ${next.code}).`);
         } else {
-          this.retire(run, now, `On to stage ${to.n}! ${to.episode.icon} Off you all go there in a moment — come and conquer it together!`, done, next);
+          this.retire(run, now, `On to stage ${to.n}! ${to.episode.icon} Step into the portal when you are ready, and conquer it together!`, done, next);
           this.say(`game ${run.id}: stage ${next.stage - 1} conquered; stage ${next.stage} is up (code ${next.code}).`);
         }
         changed = true;

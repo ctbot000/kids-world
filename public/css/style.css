@@ -6891,9 +6891,9 @@ button.go-pt {
 }
 
 
-/* A conquered stage of the shared isle: the countdown to the next stage,
-   standing on the bar of HP and the hotbar (clear of the toasts up top),
-   which a tap cuts short. */
+/* A conquered stage of the shared isle: where the portal there leads,
+   standing on the bar of HP and the hotbar (clear of the toasts up top);
+   a tap goes in. */
 .ride-button.next-stage {
   top: auto;
   left: 50%;
@@ -6903,7 +6903,7 @@ button.go-pt {
 }
 
 /* A key quiz waiting (ui.js keyQuizButton): a gold pill over the hotbar,
-   above the next stage's countdown when both are up. */
+   above the next stage's button when both are up. */
 .ride-button.key-quiz {
   top: auto;
   left: 50%;
@@ -6915,6 +6915,18 @@ button.go-pt {
 
 .ride-button.key-quiz.gold {
   background: linear-gradient(#f3d6ff, #c78cff);
+}
+
+/* On a phone held upright they would lie over the thumbstick and the jump
+   button, which walk you into the portal: above those. */
+@media (max-width: 700px) and (orientation: portrait) {
+  body.touch .ride-button.next-stage {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + var(--bottom-height, 60px) + 176px);
+  }
+
+  body.touch .ride-button.key-quiz {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + var(--bottom-height, 60px) + 234px);
+  }
 }
 
 @keyframes key-quiz-bob {

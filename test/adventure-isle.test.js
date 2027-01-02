@@ -22,6 +22,8 @@ import { NEW_RUN_MS, PUBLIC_ISLAND_NAME, PublicAdventure, RUN_IDLE_MS, RUNS_EACH
 import { isValidCode } from '../public/js/shared/codes.js';
 import { adminHandler } from '../server/admin.js';
 import { createGameServer } from '../server/server.js';
+import { portalSpot } from '../public/js/portal-view.js';
+import { World } from '../public/js/shared/world.js';
 
 // A fake clock that starts at a set noon, not the real time: a test that
 // jumps to "midnight" means the next one, a full half day of its own away,
@@ -144,6 +146,50 @@ test('one public adventure island, on the list even with nobody on it, owned by 
   // starts again: the same day and stage make the same island.
   const again = isle({ time: clock(time.t) });
   assert.equal(again.isle.room.world.seed, one.room.world.seed);
+});
+
+test('a portal to the next stage: told to everyone, one for friends near each other, and none before the win or far from whoever opens it', () => {
+  const { time, isle: one } = isle();
+  const room = one.room;
+  const a = join(room, 'Sunny Otter');
+  const b = join(room, 'Brave Fox');
+  const [x, y, z] = room.players.get(a.pid).s;
+  room.receive(a, { t: 'portal', at: [x + 4, y, z] });
+  assert.equal(b.last('portal'), undefined, 'this one not won yet');
+  room.adventure.win(room.monsters);
+  one.tick(time.now());
+  for (const at of [null, [x, y], [x, y, null], ['4', y, z], [x + 40, y, z]]) room.receive(a, { t: 'portal', at });
+  assert.equal(b.last('portal'), undefined, 'nonsense, or far off');
+  room.receive(a, { t: 'portal', at: [x + 4, y, z] });
+  assert.deepEqual([a.last('portal'), b.last('portal')], [{ t: 'portal', at: [x + 4, y, z] }, { t: 'portal', at: [x + 4, y, z] }]);
+  room.receive(b, { t: 'portal', at: [x, y, z + 4] });
+  assert.deepEqual(room.portals, [[x + 4, y, z]], 'the one there is theirs too');
+  // Far away, one of their own.
+  room.players.get(b.pid).s[0] = x + 40;
+  room.receive(b, { t: 'portal', at: [x + 44, y, z] });
+  assert.equal(room.portals.length, 2);
+  assert.deepEqual(join(room, 'Late Llama').last('welcome').portals, room.portals, 'and whoever comes back hears of them');
+});
+
+test('where a portal opens: ahead of you, on the ground, with room for it and a way to it', () => {
+  const ground = (world) => {
+    for (let x = 0; x < 32; x++) for (let z = 0; z < 32; z++) for (let y = 0; y < 5; y++) world.set(x, y, z, B.STONE);
+    return world;
+  };
+  const me = { x: 16.5, y: 5, z: 16.5 };
+  const open = ground(new World({ W: 32, H: 24, D: 32, sea: 2 }));
+  const ahead = portalSpot(open, me, 0);
+  assert.deepEqual([ahead.x, ahead.y, ahead.z].map((v) => Math.round(v * 10) / 10), [16.5, 5, 12.5]);
+  // A wall ahead, and water to the right: round to where there is room.
+  for (let x = 0; x < 32; x++) for (let y = 5; y < 9; y++) open.set(x, y, 14, B.STONE);
+  for (let z = 15; z < 32; z++) for (let x = 18; x < 32; x++) open.set(x, 4, z, B.WATER);
+  const round = portalSpot(open, me, 0);
+  assert.ok(round.z > 15 && round.x < 18, JSON.stringify(round));
+  assert.equal(round.y, 5);
+  // Shut in on every side: nowhere.
+  const shut = ground(new World({ W: 32, H: 24, D: 32, sea: 2 }));
+  for (let x = 14; x <= 18; x++) for (let z = 14; z <= 18; z++) for (let y = 5; y < 9; y++) if (x === 14 || x === 18 || z === 14 || z === 18) shut.set(x, y, z, B.STONE);
+  assert.equal(portalSpot(shut, me, 0), null);
 });
 
 test('conquered: the next stage is up at once, the conquered one waits for its players', () => {

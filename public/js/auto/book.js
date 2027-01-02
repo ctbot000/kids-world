@@ -392,6 +392,12 @@ export class BookDriver {
     if (any) g.attack();
   }
 
+  // Into the portal to the next story (pilot.js leave).
+  walkTo(at) {
+    this.doing = 'portal';
+    return { move: { x: Math.sign(at.x - this.book.h.x), y: 0 } };
+  }
+
   step(now, dt) {
     const { book, g, way } = this;
     const h = book.h;

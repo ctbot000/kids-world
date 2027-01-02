@@ -34,6 +34,12 @@ const DRINK_MS = 4000;
 // closed after this long (ms): time to read them.
 const READ_MS = { story: 7000, show: 9000, rate: 15000 };
 
+// A portal to the next stage is left open this long to be seen before it
+// walks in (ms), and it goes in from wherever it is after this long, should
+// something be in the way.
+const PORTAL_MS = 4000;
+const PORTAL_LATE_MS = 20000;
+
 // Out of HP this many times on a stage: time for some help.
 const DOWNS = 4;
 
@@ -143,8 +149,20 @@ export class Pilot {
       return input;
     }
     this.sip(g, now);
-    const wish = play.step(now, dt) ?? {};
+    const wish = this.leave(g, play, now) ?? play.step(now, dt) ?? {};
     return this.keys(g, input, wish, dt, now);
+  }
+
+  // The stage won and a portal open to the next (portal-view.js): into it, as
+  // each kind of chapter walks. Null with none to go to yet.
+  leave(g, play, now) {
+    const portal = g.adventure.won ? g.portal : null;
+    if (!portal?.at || now - portal.openedAt < PORTAL_MS) return null;
+    if (now - portal.openedAt > PORTAL_LATE_MS || g.gig) {
+      g.emit('portal-enter');
+      return {};
+    }
+    return play.walkTo?.(portal.at, now) ?? null;
   }
 
   hands(input) {
@@ -246,6 +264,19 @@ class OnFoot {
 
   down(now) {
     this.play.down?.(this.foot, now, this.memo);
+  }
+
+  walkTo(at, now) {
+    const { g, foot } = this;
+    foot.reset();
+    if (g.dizzy) return foot.wish;
+    if (g.riding) g.dismount();
+    if (g.aboard) g.hopOff();
+    if (g.seat) foot.wish.jump = true;
+    this.doing = 'portal';
+    if (Math.hypot(at.x - g.me.body.x, at.z - g.me.body.z) < 1.6) foot.toward(at, false);
+    else foot.go([{ ...at, near: 0.5, tall: 2 }], now);
+    return { ...foot.wish, heading: foot.heading };
   }
 
   step(now, dt) {

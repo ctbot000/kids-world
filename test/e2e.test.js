@@ -10016,14 +10016,12 @@ test('the isle’s intro plays the first time you come, before its story, and th
     room.adventure.credit(p.id, 'boss', 9);
     room.broadcast({ t: 'won', by: [p.id], hero: p.id, x: room.adventure.castle.x, y: room.adventure.castle.y, z: room.adventure.castle.z, board: room.stageBoard() });
     await until(page, () => document.querySelector('#modal.film video')?.getAttribute('src') === 'video/isle-ending.mp4');
-    // Meanwhile the second episode is up: on to its stage 1, held while the film plays.
+    // Meanwhile the second episode is up: a portal to its stage 1, but not while the film plays.
     isle.tick();
     assert.deepEqual([isle.stage, isle.journey], [firstStage(2), 1]);
-    await until(page, () => !document.getElementById('next-stage').hidden);
-    assert.match(await page.$eval('#next-stage', (el) => el.textContent), /Episode 2! Stage 1, Tulip Fields/);
-    await page.evaluate(() => (window.kidsWorld.ui.nextGo.left = 1));
-    await delay(2500);
-    assert.equal(await page.evaluate((code) => window.kidsWorld.game.code === code, room.code), true, 'held while the ending plays');
+    await until(page, () => window.kidsWorld.ui.nextGo);
+    await delay(600);
+    assert.equal(await page.evaluate(() => window.kidsWorld.game.portal.icon ?? null), null, 'no portal while the ending plays');
     await page.click('#modal .film-skip');
     // Straight after it, the ticket to the second episode, over the whole
     // screen: everyone there as the first was told to its end is given one,
@@ -10035,7 +10033,6 @@ test('the isle’s intro plays the first time you come, before its story, and th
     assert.deepEqual(await page.evaluate(() => [window.kidsWorld.isle.data.stats.toldstar, window.kidsWorld.profile.data.stats.toldstar]), [1, 0], 'counted in the isle’s own world of you');
     assert.deepEqual(await page.evaluate(() => window.kidsWorld.isle.data.beaten), [CHAPTERS[stagesOf(1) - 1].key], 'and this stage is one beaten, for 🤖 Auto');
     assert.equal(await page.evaluate((code) => window.kidsWorld.game.code === code, room.code), true, 'held while it shows, too');
-    await page.evaluate(() => (window.kidsWorld.ui.nextGo.left = 60));
     await clickButton(page, 'Hooray!', '.soul-show');
     // Then the stage's results, and its golden key quiz, there and then: not
     // a minute later, as they would have come had the film played to its end.
@@ -10052,7 +10049,9 @@ test('the isle’s intro plays the first time you come, before its story, and th
     assert.equal(await page.$eval('#modal .inv-head[data-pocket="items"] + .inv-grid .inv-item', (el) => el.dataset.item), 'ticket:2', 'first in its pocket');
     await page.evaluate(() => window.kidsWorld.ui.closeModal());
     // … and with it, on to the second episode with everyone else.
-    await page.evaluate(() => (window.kidsWorld.ui.nextGo.left = 1));
+    await until(page, () => !document.getElementById('next-stage').hidden);
+    assert.match(await page.$eval('#next-stage', (el) => el.textContent), /Episode 2! Stage 1, Tulip Fields/);
+    await page.click('#next-stage');
     await until(page, (code) => window.kidsWorld.session?.started && window.kidsWorld.game?.code === code && window.kidsWorld.game.adventure?.stage === 13, isle.room.code);
     assert.equal(isle.room.online, 1);
     assert.deepEqual(pageErrors, []);
@@ -10100,7 +10099,6 @@ test('an episode told to its end asks how you liked it, and the admin page shows
     await page.click('#modal .film-skip');
     // Straight after it: how did you like it? Nothing to send before a star is tapped.
     await until(page, () => document.querySelector('#modal .rate-stars'));
-    await page.evaluate(() => window.kidsWorld.ui.nextGo && (window.kidsWorld.ui.nextGo.left = 60));
     assert.equal(await page.$eval('#modal h2', (el) => el.textContent), 'How did you like Episode 1?');
     assert.equal(await page.$eval('#modal .rate-send', (b) => b.disabled), true);
     assert.deepEqual(await page.$$eval('#modal .rate-star', (els) => els.map((b) => b.getAttribute('aria-label'))), ['1 star: Not for me', '2 stars: It was OK', '3 stars: I liked it', '4 stars: I loved it!', '5 stars: The best ever!']);
@@ -10330,7 +10328,7 @@ test('the isle’s second episode starts from the title in a game of its own, wi
     await until(page, () => [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Red is back') && t.textContent.includes('1 of 7 colours of the rainbow back!')));
     isle.tick();
     await until(page, () => !document.getElementById('next-stage').hidden);
-    assert.match(await page.$eval('#next-stage', (el) => el.textContent), /^🍁Stage 2, Maple Ridge, in/);
+    assert.match(await page.$eval('#next-stage', (el) => el.textContent), /^🍁Stage 2, Maple Ridge🌀 Go in/);
     assert.deepEqual(pageErrors, []);
   } finally {
     await page.browserContext().close();
@@ -11082,7 +11080,7 @@ test('the isle’s second episode is shut to whoever holds no ticket to it, and 
     assert.ok(ask.text.includes(`🔒 ${needs}`) && !ask.text.includes('or begin Episode 2'), ask.text);
     await page.evaluate(() => window.kidsWorld.ui.closeModal());
     // A game going on to the second episode without you (you were not there
-    // as King Grumble was popped): no countdown flies you there only to be
+    // as King Grumble was popped): no portal opens there only for you to be
     // turned away — you are told how to get a ticket instead.
     await noToasts();
     isle.room.broadcast({ t: 'next', code: second.code, stage: firstStage(2) });
@@ -11407,11 +11405,11 @@ test('the shared isle is on the keeper’s list of open islands too, hosted peer
   }
 });
 
-// A stage of the shared isle conquered: a button counts down to the next
-// stage and the page goes on there by itself — peer to peer too, the
-// conquered island staying up for its players meanwhile — holding while a
-// window is open.
-test('a conquered stage of the shared isle goes on to the next stage by itself', { skip }, async () => {
+// A stage of the shared isle conquered: a portal to the next stage opens by
+// you — peer to peer too, the conquered island staying up for its players
+// meanwhile — takes nobody on by itself, and walked into, takes you there,
+// though never while a window is open.
+test('a conquered stage of the shared isle opens a portal to the next stage, to walk into', { skip }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kids-world-e2e-'));
   const identity = await createIdentity(dir);
   const keeper = await keeperOnline(identity, dir);
@@ -11435,17 +11433,26 @@ test('a conquered stage of the shared isle goes on to the next stage by itself',
     await eventually(() => games.publicAdventure.stage === 2);
     const second = games.publicAdventure.room;
     await until(page, () => !document.getElementById('next-stage').hidden);
-    assert.match(await page.$eval('#next-stage', (el) => el.textContent), /Stage 2, Whispering Woods, in \d+/, 'on to the next chapter');
+    assert.match(await page.$eval('#next-stage', (el) => el.textContent), /Stage 2, Whispering Woods🌀 Go in/, 'on to the next chapter');
     assert.equal(await page.evaluate(() => window.kidsWorld.session.link.state), 'online', 'still on the conquered island');
 
-    // Never while a window is open.
-    await page.evaluate(() => (window.kidsWorld.ui.nextGo.left = 1));
+    // A few steps off, its place told to everyone there.
+    await until(page, () => window.kidsWorld.game.portal.at);
+    const far = await page.evaluate(() => Math.hypot(window.kidsWorld.game.portal.at.x - window.kidsWorld.game.me.body.x, window.kidsWorld.game.portal.at.z - window.kidsWorld.game.me.body.z));
+    assert.ok(far > 2 && far < 7, `${far}`);
+    await eventually(() => first.portals?.length === 1);
+    // Into it with a window open: there you stay (it takes nobody on then, nor by itself).
     await page.click('#btn-settings');
     await until(page, () => !document.getElementById('modal').hidden);
-    await delay(2500);
+    await until(page, () => window.kidsWorld.game.portal.ready && performance.now() - window.kidsWorld.game.portal.openedAt > 1000);
+    await page.evaluate(() => {
+      const { portal, me } = window.kidsWorld.game;
+      Object.assign(me.body, { x: portal.at.x, y: portal.at.y + 0.01, z: portal.at.z, vx: 0, vy: 0, vz: 0 });
+    });
+    await delay(1000);
     assert.equal(await page.evaluate(() => window.kidsWorld.game.code), first.code, 'held while the window is open');
 
-    // Closed, and off it goes, onto stage 2.
+    // Closed, and in you go, onto stage 2.
     await page.click('#modal-close');
     await until(page, (code) => window.kidsWorld.game?.code === code && window.kidsWorld.session?.started, second.code);
     await inGame(page);

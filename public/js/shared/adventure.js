@@ -181,10 +181,9 @@ export const QUEST_SKY = { id: 400, r: 10, wake: 12, landing: 16 };
 export const STAGE_GUARDS = 9;
 export const STAGE_KING = 4;
 export const STAGE_RAISE = 2;
-// How long after a stage of Adventure Isle is conquered the page takes
-// everyone there on to the next one by itself (ui.js) — the fireworks
-// first, and never while a window (a quiz, say) is open.
-export const NEXT_STAGE_SECONDS = 15;
+// A stage of Adventure Isle conquered, a portal to the next one opens by you
+// (portal-view.js); friends this near each other have the one portal.
+export const PORTAL_NEAR = 16;
 
 // A stage as told: 1 when it is none or nonsense, and never past 9999.
 export const cleanStage = (stage) => (Number.isInteger(stage) && stage >= 1 ? Math.min(stage, 9999) : 1);
